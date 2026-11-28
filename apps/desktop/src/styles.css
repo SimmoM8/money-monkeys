@@ -181,3 +181,14 @@ h1 { margin: 12px 0; font-size: clamp(2rem, 5vw, 3rem); }
   .chart-income { fill: #8ab886; background: #8ab886; }
   .chart-expense { fill: #d3a27e; background: #d3a27e; }
 }
+
+/* Forecast */
+.forecast-chart { margin: 1rem 0; }
+.forecast-chart svg { width: 100%; height: auto; display: block; }
+.forecast-legend { display: inline-block; width: .75rem; height: .75rem; border-radius: 2px; margin-right: .25rem; }
+.forecast-legend.income { background: #568655; }
+.forecast-legend.expenses { background: #aa7951; margin-left: .75rem; }
+.forecast-table-wrap { overflow-x: auto; margin: 1rem 0; }
+.forecast-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.forecast-table th, .forecast-table td { text-align: right; padding: .65rem; border-bottom: 1px solid currentColor; }
+.forecast-table th:first-child { text-align: left; }
