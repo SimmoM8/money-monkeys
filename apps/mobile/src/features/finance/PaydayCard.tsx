@@ -38,6 +38,7 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
       <Text style={styles.amount}>{money(safe.safeToSpendOre)}</Text>
       <Text style={styles.text}>Available balance: {money(safe.balance?.amount_ore ?? null)}</Text>
       {safe.balance && <Text style={styles.muted}>As of {new Date(safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</Text>}
+      {safe.balanceNeedsReview && <ErrorText message="Balance may be outdated. Confirm the current amount before spending." />}
       <Text style={styles.muted}>Manual snapshot. Update after spending, deposits or payments.</Text>
       {!editing && <Button title="Set current balance" disabled={disabled || payment !== null} onPress={() => { setAmount(snapshot.balance ? balanceInput(snapshot.balance.amount_ore) : ""); setEditing(true); setError(""); }} />}
       {editing && <>
