@@ -8,3 +8,5 @@ See [Release and setup](docs/RELEASE.md), [Grok CLI](docs/GROK.md), [Mobile](app
 See [v1.1 upgrade and features](docs/V1.1.md) for categories, subscriptions and debts. Apply the new database migration before using v1.1 clients.
 
 See [v1.2 forecast and upgrade](docs/V1.2.md) for income sources and 12-month projections. Apply the additive migration before upgrading.
+
+See [v1.3 payday and reminders](docs/V1.3.md) for available-balance snapshots, daily reminders and safe-to-spend estimates. Apply the new migration before upgrading.

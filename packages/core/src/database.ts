@@ -66,10 +66,15 @@ export type SubscriptionUpdate = CatalogUpdate<Subscription>;
 export type DebtInsert = CatalogInsert<Debt>;
 export type DebtUpdate = CatalogUpdate<Debt>;
 
-/** Mirrors the v1 through v1.2 migrations. Regenerate/check against Supabase after applying it. */
+export type CurrentBalance = { user_id: string; amount_ore: AmountOre; as_of: Timestamp };
+export type CurrentBalanceInsert = { user_id?: string; amount_ore: AmountOre; as_of?: Timestamp };
+export type CurrentBalanceUpdate = Partial<Pick<CurrentBalance, "amount_ore" | "as_of">>;
+
+/** Mirrors the v1 through v1.3 migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      current_balances: { Row: CurrentBalance; Insert: CurrentBalanceInsert; Update: CurrentBalanceUpdate; Relationships: [] };
       income_sources: { Row: IncomeSource; Insert: IncomeSourceInsert; Update: IncomeSourceUpdate;
         Relationships: [{ foreignKeyName: "income_sources_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };
       categories: { Row: Category; Insert: CategoryInsert; Update: CategoryUpdate; Relationships: [] };

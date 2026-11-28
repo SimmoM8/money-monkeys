@@ -31,6 +31,8 @@ const SAFE_ERRORS = new Set([
   "Remaining balance cannot exceed original amount.", "Due day must be 1–31.",
   "Could not load managed finances. Check the v1.2 migration.", "Pay day must be 1–31.",
   "Forecast months must be an integer from 1 to 120.", "Forecast exceeds the supported calendar range.",
+  "Could not load balance. Check the v1.3 migration.", "Could not save balance.", "Invalid monetary amount.",
+  "Due days must be an integer from 0 to 366.", "Payday exceeds the supported calendar range.",
   "Bill not found.", "Transaction not found.", "Active bill occurrence not found.",
   "Could not load bills.", "Could not load transactions.", "Could not add the bill.",
   "Could not edit bill. A schedule with payments cannot change its due date or recurrence.",

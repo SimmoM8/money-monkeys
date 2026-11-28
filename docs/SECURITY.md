@@ -52,3 +52,7 @@ The new categories, subscriptions and debts tables enable RLS with explicit owne
 ## v1.2 income sources
 
 The new income_sources table has owner-only RLS on SELECT/INSERT/UPDATE/DELETE, authenticated grants only, a composite owner/category foreign key, positive safe-integer amounts, pay day 1–31 and a boolean active flag. The existing private timestamp helper is reused; no new privileged function, policy changes or migration backfill. Forecast derivation is local and read-only; the CLI still uses standard authenticated owner access. Run supabase/tests/v1_2_rls.sql on a disposable database before deploying.
+
+## v1.3 balance snapshots
+
+current_balances uses user_id as primary key, owner-only SELECT/INSERT/UPDATE policies and authenticated grants only; no DELETE grant. Signed safe-integer amounts are constrained. A private trigger stamps as_of on insert/update, without a new privileged RPC. CLI output omits user IDs and nested payment records for reminder DTOs. Balance snapshots and reminder outputs remain private financial data. The manual snapshot is not a reconciled account balance; cross-client balance edits are last-write-wins. Run supabase/tests/v1_3_rls.sql before deployment. Existing non-atomic bill settlement limitation remains.

@@ -1,4 +1,4 @@
-import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate } from "./database";
+import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
 import { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
@@ -87,9 +87,22 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     if (data.length !== 1) throw new Error("Transaction changed elsewhere. Refresh and retry.");
   }
 
+  async function loadBalance(): Promise<CurrentBalance | null> {
+    const { data, error } = await client.from("current_balances").select("*").eq("user_id", userId).maybeSingle();
+    if (error) throw new Error("Could not load balance. Check the v1.3 migration.");
+    return data;
+  }
+
+  async function setBalance(amountOre: number): Promise<CurrentBalance> {
+    if (!Number.isSafeInteger(amountOre)) throw new Error("Invalid monetary amount.");
+    const { data, error } = await client.from("current_balances").upsert({ user_id: userId, amount_ore: amountOre }, { onConflict: "user_id" }).select("*").single();
+    if (error || !data) throw new Error("Could not save balance.");
+    return data;
+  }
+
   async function load() {
-    const [bills, transactions, managed] = await Promise.all([listBills(), listTransactions(), catalog.loadCatalog()]);
-    return { bills, transactions, ...managed };
+    const [bills, transactions, managed, balance] = await Promise.all([listBills(), listTransactions(), catalog.loadCatalog(), loadBalance()]);
+    return { bills, transactions, ...managed, balance };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {
@@ -133,7 +146,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     if (data.length !== current.payments.length) throw new Error("Payments changed elsewhere. Refresh to see the current balance.");
   }
 
-  return { ...catalog, load, addBill, updateBill, deleteBill, addTransaction, updateTransaction, deleteTransaction, recordPayment, markUnpaid };
+  return { ...catalog, load, loadBalance, setBalance, addBill, updateBill, deleteBill, addTransaction, updateTransaction, deleteTransaction, recordPayment, markUnpaid };
 }
 
 export type FinanceRepository = ReturnType<typeof createFinanceRepository>;
