@@ -3,10 +3,14 @@ import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, t
 export type Command =
   | { kind: "help" }
   | { kind: "login"; refreshToken: boolean }
-  | { kind: "logout" | "whoami" | "overview" | "bills-list" }
+  | { kind: "logout" }
+  | { kind: "whoami" }
+  | { kind: "overview" }
+  | { kind: "bills-list" }
   | { kind: "bills-add"; input: BillInsert }
   | { kind: "bills-update"; id: string; input: BillUpdate }
-  | { kind: "bills-delete" | "tx-delete"; id: string }
+  | { kind: "bills-delete"; id: string }
+  | { kind: "tx-delete"; id: string }
   | { kind: "tx-list"; month: string | null }
   | { kind: "tx-add"; input: TransactionInsert };
 
