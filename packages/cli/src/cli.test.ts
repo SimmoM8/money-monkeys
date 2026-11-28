@@ -17,8 +17,8 @@ const tx: Transaction = { ...base, id: transactionId, description: "Synthetic in
 
 function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [tx]) {
   return {
-    load: vi.fn(async () => ({ bills, transactions, categories: [], subscriptions: [], debts: [] })),
-    loadCatalog: vi.fn<FinanceRepository["loadCatalog"]>().mockResolvedValue({ categories: [], subscriptions: [], debts: [] }),
+    load: vi.fn(async () => ({ bills, transactions, categories: [], subscriptions: [], debts: [], income: [] })),
+    loadCatalog: vi.fn<FinanceRepository["loadCatalog"]>().mockResolvedValue({ categories: [], subscriptions: [], debts: [], income: [] }),
     saveCatalog: vi.fn<FinanceRepository["saveCatalog"]>().mockResolvedValue(billId),
     deleteCatalog: vi.fn<FinanceRepository["deleteCatalog"]>().mockResolvedValue(undefined),
     addBill: vi.fn<FinanceRepository["addBill"]>().mockResolvedValue(undefined),
@@ -142,7 +142,7 @@ describe("v1.1 catalog commands", () => {
   it("validates and merges partial updates against the loaded owned record", async () => {
     const repo = mockRepository();
     const category = { ...base, id: billId, key: "synthetic", name: "Synthetic", kind: "both" as const };
-    repo.loadCatalog.mockResolvedValue({ categories: [category], subscriptions: [], debts: [] });
+    repo.loadCatalog.mockResolvedValue({ categories: [category], subscriptions: [], debts: [], income: [] });
     const parsed = parseArgs(["categories", "update", "--id", billId, "--name", "Renamed"]);
     if (parsed.command.kind !== "catalog-update") throw new Error("Wrong command");
     const result = await executeFinance(parsed.command, repo, "2026-11-28");
@@ -152,7 +152,7 @@ describe("v1.1 catalog commands", () => {
   });
   it("returns annual and monthly totals in JSON and readable tables", async () => {
     const repo = mockRepository();
-    repo.loadCatalog.mockResolvedValue({ categories: [], debts: [], subscriptions: [{
+    repo.loadCatalog.mockResolvedValue({ categories: [], debts: [], income: [], subscriptions: [{
       ...base, id: billId, name: "Synthetic membership", billing_cycle: "yearly", next_renewal: "2026-12-01", amount_ore: 12000, status: "active",
     }] });
     const result = await executeFinance({ kind: "catalog-list", section: "subscriptions" }, repo, "2026-11-28");
@@ -161,7 +161,7 @@ describe("v1.1 catalog commands", () => {
   });
   it("rejects an invalid merged debt balance before calling save", async () => {
     const repo = mockRepository();
-    repo.loadCatalog.mockResolvedValue({ categories: [], subscriptions: [], debts: [{
+    repo.loadCatalog.mockResolvedValue({ categories: [], subscriptions: [], income: [], debts: [{
       ...base, id: billId, creditor: "Synthetic", original_amount_ore: 10000, remaining_balance_ore: 5000,
       instalment_amount_ore: 1000, due_day: 31,
     }] });
