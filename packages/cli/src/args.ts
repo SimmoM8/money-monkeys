@@ -1,4 +1,4 @@
-import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, type CatalogSection, type CatalogDraft } from "@money-monkeys/core";
+import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft } from "@money-monkeys/core";
 
 export type Command =
   | { kind: "catalog-list"; section: CatalogSection }
@@ -144,7 +144,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     case "bills-add": command = { kind, input: {
       title: requireText(get("title"), "title"), amount_ore: parseSek(get("amount")),
       due_date: requireDate(get("due")), recurrence: recurrence(flags.get("recurrence") ?? "none"),
-      category: requireText(flags.get("category") ?? "other", "category"),
+      category: categoryKey(flags.get("category") ?? "other"),
       notes: notes(flags.get("notes") ?? ""),
     } }; break;
     case "bills-update": {
@@ -153,7 +153,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (flags.has("amount")) input.amount_ore = parseSek(get("amount"));
       if (flags.has("due")) input.due_date = requireDate(get("due"));
       if (flags.has("recurrence")) input.recurrence = recurrence(get("recurrence"));
-      if (flags.has("category")) input.category = requireText(get("category"), "category");
+      if (flags.has("category")) input.category = categoryKey(get("category"));
       if (flags.has("notes")) input.notes = notes(get("notes"));
       if (flags.has("status")) {
         const status = get("status");
@@ -176,7 +176,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       const input: TransactionInsert = {
         description: requireText(get("description"), "description"), amount_ore: parseSek(get("amount")),
         transaction_date: requireDate(get("date")), direction: direction(get("direction")),
-        category: requireText(flags.get("category") ?? "other", "category"), notes: notes(flags.get("notes") ?? ""),
+        category: categoryKey(flags.get("category") ?? "other"), notes: notes(flags.get("notes") ?? ""),
       };
       if (flags.has("bill-id") || flags.has("occurrence-date")) {
         if (input.direction !== "expense") throw new Error("A linked bill payment must be an expense.");
