@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { buildOverview, buildOccurrences, upcomingOccurrences, transactionsForMonth,
-  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow, buildForecast, type ForecastMonth } from "@money-monkeys/core";
+  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow, buildForecast, type ForecastMonth, buildDue, buildSafeToSpend, dueItemData, type DueSummary, type SafeToSpend, type CurrentBalance } from "@money-monkeys/core";
 import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
+type BalanceData = { amountOre: number; asOf: string } | null;
+const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.as_of } : null;
+type DueData = Omit<DueSummary, "items"> & { items: ReturnType<typeof dueItemData>[] };
+type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData; items: ReturnType<typeof dueItemData>[] };
 export type Result =
+  | { kind: "due"; data: DueData }
+  | { kind: "safe-to-spend"; data: SafeData }
+  | { kind: "balance-show" | "balance-set"; data: { balance: BalanceData } }
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
   | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
   | { kind: "forecast"; data: { months: ForecastMonth[] } }
@@ -18,6 +25,16 @@ export type Result =
 
 export async function executeFinance(command: FinanceCommand, repository: FinanceRepository, today: string): Promise<Result> {
   switch (command.kind) {
+    case "balance-show": return { kind: command.kind, data: { balance: balanceData(await repository.loadBalance()) } };
+    case "balance-set": return { kind: command.kind, data: { balance: balanceData(await repository.setBalance(command.amountOre)) } };
+    case "due": {
+      const due = buildDue(await repository.load(), today, command.days);
+      return { kind: command.kind, data: { ...due, items: due.items.map(dueItemData) } };
+    }
+    case "safe-to-spend": {
+      const safe = buildSafeToSpend(await repository.load(), today);
+      return { kind: command.kind, data: { ...safe, balance: balanceData(safe.balance), items: safe.items.map(dueItemData) } };
+    }
     case "forecast": return { kind: command.kind, data: { months: buildForecast(await repository.load(), today, command.months) } };
     case "catalog-list": {
       const data = await repository.loadCatalog();
