@@ -41,3 +41,36 @@ h1 { margin: 12px 0; font-size: clamp(2rem, 5vw, 3rem); }
   .eyebrow { color: #a9bf91; }
   .status { color: #b6b9b0; }
 }
+
+.auth-form { display: grid; gap: 12px; margin-top: 24px; }
+.auth-form h2 { font-size: 1.25rem; margin: 0 0 8px; }
+.auth-form label { font-size: 0.875rem; font-weight: 600; }
+.auth-form input, .auth-form button {
+  font: inherit;
+  border-radius: 8px;
+  padding: 11px 12px;
+}
+.auth-form input {
+  color: inherit;
+  background: transparent;
+  border: 1px solid #92968a;
+}
+.auth-form button {
+  color: white;
+  background: #334631;
+  border: 1px solid #334631;
+  cursor: pointer;
+}
+.auth-form button.secondary {
+  color: inherit;
+  background: transparent;
+  border-color: #92968a;
+}
+.auth-form button:disabled { opacity: 0.6; cursor: default; }
+.auth-form :focus-visible { outline: 2px solid #789565; outline-offset: 3px; }
+.auth-form p { margin: 0; overflow-wrap: anywhere; }
+.auth-form .error { color: #a72c2c; }
+.account { font-size: 0.875rem; }
+@media (prefers-color-scheme: dark) {
+  .auth-form .error { color: #ffb4ad; }
+}
