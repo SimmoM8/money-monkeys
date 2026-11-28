@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bill, Transaction } from "./database";
 import { parseSek, formatSek, sekInput, checkedAdd } from "./money";
-import { addDays, isDateOnly, monthBounds, swedenToday } from "./dates";
+import { addDays, isDateOnly, monthBounds, swedenToday, shiftMonth } from "./dates";
 import { buildOccurrences, dueLabel, occurrenceDates, paymentForOccurrence, upcomingOccurrences } from "./bills";
 import { monthlySummary, transactionsForMonth } from "./cash-flow";
 
@@ -43,6 +43,11 @@ describe("dates", () => {
     expect(isDateOnly("2026-1-01")).toBe(false);
     expect(monthBounds("2024-02")).toEqual({ start: "2024-02-01", end: "2024-02-29" });
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+  });
+  it("navigates months across year boundaries", () => {
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftMonth("0001-01", -1)).toBe("0001-01");
   });
   it("uses Sweden's calendar even before UTC midnight", () => {
     expect(swedenToday(new Date("2026-07-01T22:30:00Z"))).toBe("2026-07-02");
