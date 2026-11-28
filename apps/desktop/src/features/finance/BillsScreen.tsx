@@ -1,4 +1,5 @@
 import { useState } from "react";
+import MonthPicker from "./MonthPicker";
 import { buildOccurrences, dueLabel, formatSek, monthBounds, upcomingOccurrences,
   type Bill, type BillOccurrence, type FinanceRepository, type FinanceSnapshot } from "@money-monkeys/core";
 import BillForm from "./BillForm";
@@ -35,7 +36,7 @@ export default function BillsScreen({ snapshot, repository, today, busy, run }: 
         <button type="button" aria-pressed={view === "month"} onClick={() => changeView("month")} disabled={busy}>By month</button>
         <button type="button" aria-pressed={view === "schedules"} onClick={() => changeView("schedules")} disabled={busy}>All schedules</button>
       </div>
-      {view === "month" && <label className="month-field">Month<input type="month" value={month} disabled={busy} onChange={(e) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value) && !e.target.value.startsWith("0000")) setMonth(e.target.value); }} /></label>}
+      {view === "month" && <MonthPicker month={month} busy={busy} onChange={(value) => { setMonth(value); setEditor(null); setPayment(null); }} />}
       {editor && <BillForm key={editor === "new" ? "new" : editor.id} bill={editor === "new" ? null : editor}
         today={today} hasPayments={editor !== "new" && linked(editor)} busy={busy} onCancel={() => setEditor(null)}
         onSave={async (input) => {
