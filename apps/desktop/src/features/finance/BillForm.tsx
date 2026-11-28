@@ -28,7 +28,7 @@ export default function BillForm({ bill, categories, today, hasPayments, busy, o
     try {
       if (!title.trim() || !category.trim()) throw new Error("Title and category are required.");
       await onSave({ title: title.trim(), amount_ore: parseSek(amount), due_date: requireDate(date),
-        recurrence, category: category.trim(), notes: notes.trim() || null });
+        recurrence, category, notes: notes.trim() || null });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid bill."); }
   }
 
