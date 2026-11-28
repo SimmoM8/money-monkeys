@@ -4,7 +4,6 @@ import { buildOverview, buildOccurrences, upcomingOccurrences, transactionsForMo
 import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
-// The grouped auth union also contains overview/bills-list; exclude auth at runtime.
 export type Result =
   | { kind: "help"; data: { usage: string } }
   | { kind: "login" | "whoami"; data: { userId: string; email: string | null } }
@@ -58,8 +57,10 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
         const occurrence = buildOccurrences(data.bills.filter((bill) => bill.id === input.bill_id),
           data.transactions, input.occurrence_date, input.occurrence_date)[0];
         if (!occurrence) throw new Error("Active bill occurrence not found.");
-        // Linked payments deliberately use the schedule's title/category; no custom notes.
-        await repository.recordPayment(occurrence, input.amount_ore, input.transaction_date, id);
+        await repository.recordPayment(occurrence, input.amount_ore, input.transaction_date, {
+          id, description: input.description, category: input.category ?? occurrence.bill.category,
+          notes: input.notes ?? null,
+        });
       } else {
         await repository.addTransaction({ ...input, id });
       }
