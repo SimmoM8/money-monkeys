@@ -1,0 +1,146 @@
+import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert } from "@money-monkeys/core";
+
+export type Command =
+  | { kind: "help" }
+  | { kind: "login"; refreshToken: boolean }
+  | { kind: "logout" | "whoami" | "overview" | "bills-list" }
+  | { kind: "bills-add"; input: BillInsert }
+  | { kind: "bills-update"; id: string; input: BillUpdate }
+  | { kind: "bills-delete" | "tx-delete"; id: string }
+  | { kind: "tx-list"; month: string | null }
+  | { kind: "tx-add"; input: TransactionInsert };
+
+export type Parsed = { json: boolean; command: Command };
+
+const specs: Record<string, { values: string[]; switches?: string[] }> = {
+  login: { values: [], switches: ["refresh-token"] },
+  logout: { values: [] }, whoami: { values: [] }, overview: { values: [] },
+  "bills-list": { values: [] },
+  "bills-add": { values: ["title", "amount", "due", "recurrence", "category", "notes"] },
+  "bills-update": { values: ["id", "title", "amount", "due", "recurrence", "category", "notes", "status"] },
+  "bills-delete": { values: ["id"], switches: ["yes"] },
+  "tx-list": { values: ["month"] },
+  "tx-add": { values: ["description", "amount", "date", "direction", "category", "notes", "bill-id", "occurrence-date"] },
+  "tx-delete": { values: ["id"], switches: ["yes"] },
+};
+
+export const HELP = [
+  "money-monkeys [--json] <command>",
+  "login [--refresh-token]   (token only from stdin or MONEY_MONKEYS_REFRESH_TOKEN)",
+  "logout | whoami | overview",
+  "bills list",
+  "bills add --title TEXT --amount SEK --due YYYY-MM-DD [--recurrence none|monthly] [--category TEXT] [--notes TEXT]",
+  "bills update --id UUID [--title TEXT] [--amount SEK] [--due YYYY-MM-DD] [--recurrence none|monthly] [--category TEXT] [--notes TEXT] [--status pending|cancelled]",
+  "bills delete --id UUID --yes",
+  "tx list [--month YYYY-MM]",
+  "tx add --description TEXT --amount SEK --date YYYY-MM-DD --direction income|expense [--category TEXT] [--notes TEXT]",
+  "       [--bill-id UUID --occurrence-date YYYY-MM-DD] (linked expense only)",
+  "tx delete --id UUID --yes",
+  "Use --json anywhere for one JSON result. No credentials in arguments.",
+].join("\n");
+
+function requireText(value: string, field: string, max = 500): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > max || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(trimmed)) {
+    throw new Error("Invalid " + field + ".");
+  }
+  return trimmed;
+}
+
+function notes(value: string): string | null {
+  return value.trim() ? requireText(value, "notes", 2000) : null;
+}
+
+function uuid(value: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new Error("Invalid UUID.");
+  return value.toLowerCase();
+}
+
+function recurrence(value: string): "none" | "monthly" {
+  if (value !== "none" && value !== "monthly") throw new Error("Recurrence must be none or monthly.");
+  return value;
+}
+
+function direction(value: string): "income" | "expense" {
+  if (value !== "income" && value !== "expense") throw new Error("Direction must be income or expense.");
+  return value;
+}
+
+export function parseArgs(argv: readonly string[]): Parsed {
+  const json = argv.includes("--json");
+  if (argv.filter((arg) => arg === "--json").length > 1) throw new Error("Duplicate --json.");
+  const args = argv.filter((arg) => arg !== "--json");
+  if (!args.length || (args.length === 1 && ["help", "--help", "-h"].includes(args[0]!))) return { json, command: { kind: "help" } };
+  const top = args.shift();
+  const kind = top === "bills" || top === "tx" ? top + "-" + args.shift() : top;
+  if (!kind || !Object.hasOwn(specs, kind)) throw new Error("Unknown command. Use --help.");
+  const spec = specs[kind]!;
+  const flags = new Map<string, string>();
+  while (args.length) {
+    const flag = args.shift()!;
+    if (!flag.startsWith("--")) throw new Error("Unexpected positional argument. Credentials must never be passed in arguments.");
+    const name = flag.slice(2);
+    if (flags.has(name)) throw new Error("Duplicate option.");
+    if (spec.switches?.includes(name)) { flags.set(name, "true"); continue; }
+    if (!spec.values.includes(name)) throw new Error("Unknown option for this command.");
+    const value = args.shift();
+    if (value === undefined || value.startsWith("--")) throw new Error("Option requires a value.");
+    flags.set(name, value);
+  }
+  const get = (name: string) => {
+    const value = flags.get(name);
+    if (value === undefined) throw new Error("Missing required --" + name + ".");
+    return value;
+  };
+  let command: Command;
+  switch (kind) {
+    case "login": command = { kind, refreshToken: flags.has("refresh-token") }; break;
+    case "logout": case "whoami": case "overview": case "bills-list": command = { kind }; break;
+    case "bills-add": command = { kind, input: {
+      title: requireText(get("title"), "title"), amount_ore: parseSek(get("amount")),
+      due_date: requireDate(get("due")), recurrence: recurrence(flags.get("recurrence") ?? "none"),
+      category: requireText(flags.get("category") ?? "other", "category"),
+      notes: notes(flags.get("notes") ?? ""),
+    } }; break;
+    case "bills-update": {
+      const input: BillUpdate = {};
+      if (flags.has("title")) input.title = requireText(get("title"), "title");
+      if (flags.has("amount")) input.amount_ore = parseSek(get("amount"));
+      if (flags.has("due")) input.due_date = requireDate(get("due"));
+      if (flags.has("recurrence")) input.recurrence = recurrence(get("recurrence"));
+      if (flags.has("category")) input.category = requireText(get("category"), "category");
+      if (flags.has("notes")) input.notes = notes(get("notes"));
+      if (flags.has("status")) {
+        const status = get("status");
+        if (status !== "pending" && status !== "cancelled") throw new Error("Status must be pending or cancelled; record an expense to settle a bill.");
+        input.status = status;
+      }
+      if (!Object.keys(input).length) throw new Error("Provide at least one field to update.");
+      command = { kind, id: uuid(get("id")), input };
+      break;
+    }
+    case "bills-delete": case "tx-delete":
+      if (!flags.has("yes")) throw new Error("Deletion requires explicit --yes.");
+      command = { kind, id: uuid(get("id")) }; break;
+    case "tx-list": {
+      const month = flags.get("month") ?? null;
+      if (month !== null) monthBounds(month);
+      command = { kind, month }; break;
+    }
+    case "tx-add": {
+      const input: TransactionInsert = {
+        description: requireText(get("description"), "description"), amount_ore: parseSek(get("amount")),
+        transaction_date: requireDate(get("date")), direction: direction(get("direction")),
+        category: requireText(flags.get("category") ?? "other", "category"), notes: notes(flags.get("notes") ?? ""),
+      };
+      if (flags.has("bill-id") || flags.has("occurrence-date")) {
+        if (input.direction !== "expense") throw new Error("A linked bill payment must be an expense.");
+        input.bill_id = uuid(get("bill-id"));
+        input.occurrence_date = requireDate(get("occurrence-date"));
+      }
+      command = { kind, input }; break;
+    }
+    default: throw new Error("Unknown command.");
+  }
+  return { json, command };
+}
