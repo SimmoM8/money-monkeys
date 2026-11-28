@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, lstat, open, rename, rm } from "node:fs/promises";
+import { mkdir, lstat, open, rename, rm, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -100,9 +100,5 @@ export async function withSessionLock<T>(directory: string, operation: () => Pro
   try { await mkdir(lock, { mode: 0o700 }); }
   catch { throw new Error("CLI session is locked. Finish the other command before retrying."); }
   try { return await operation(); }
-  finally { await rm(lock, { recursive: false, force: true }).catch(async () => {
-    // rm without recursive cannot remove directories on Node; rmdir is intentional.
-    const { rmdir } = await import("node:fs/promises");
-    await rmdir(lock);
-  }); }
+  finally { await rmdir(lock); }
 }
