@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFinanceRepository, swedenToday, type FinanceSnapshot, type MoneyMonkeysClient } from "@money-monkeys/core";
 import BillsScreen from "./BillsScreen";
+import OverviewScreen from "./OverviewScreen";
 import CashFlowScreen from "./CashFlowScreen";
 
 type Props = {
@@ -14,7 +15,7 @@ type Props = {
 
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
-  const [screen, setScreen] = useState<"bills" | "cash-flow">("bills");
+  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow">("overview");
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [stale, setStale] = useState(false);
@@ -102,6 +103,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
           <button disabled={busy || signingOut} className="secondary" onClick={onSignOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>
       </header>
       <nav className="finance-nav" aria-label="Finance navigation">
+        <button aria-pressed={screen === "overview"} disabled={busy || signingOut} onClick={() => setScreen("overview")}>Overview</button>
         <button aria-pressed={screen === "bills"} disabled={busy || signingOut} onClick={() => setScreen("bills")}>Bills</button>
         <button aria-pressed={screen === "cash-flow"} disabled={busy || signingOut} onClick={() => setScreen("cash-flow")}>Cash flow</button>
         <button className="secondary refresh" disabled={busy || signingOut} onClick={() => void refresh()}>Refresh</button>
@@ -110,7 +112,9 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
       {error && <p className="error" role="alert">{error}</p>}
       {busy && <p className="muted" role="status">{snapshot ? "Updating finances…" : "Loading finances…"}</p>}
       {!snapshot && !busy && <p className="empty">Refresh to load your finances.</p>}
-      {snapshot && (screen === "bills"
+      {snapshot && (screen === "overview"
+        ? <OverviewScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
+        : screen === "bills"
         ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}
     </main>
