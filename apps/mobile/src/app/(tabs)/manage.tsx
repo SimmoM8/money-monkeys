@@ -6,7 +6,7 @@ import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../com
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
 
-const titles = { categories: "Categories", subscriptions: "Subscriptions", debts: "Debts" };
+const titles = { categories: "Categories", subscriptions: "Subscriptions", debts: "Debts", income: "Income sources" };
 
 function Editor({ section, row, close }: { section: CatalogSection; row: CatalogRow | undefined; close: () => void }) {
   const { snapshot, repository, today, disabled, run } = useFinance();
@@ -42,7 +42,7 @@ export default function Manage() {
   const debts = debtTotals(snapshot?.debts ?? []);
   return <Page refresh={() => void refresh()} refreshing={busy}>
     <Text style={styles.title}>Manage finances</Text><ErrorText message={error} />
-    <View style={styles.row}>{(["categories", "subscriptions", "debts"] as const).map((value) =>
+    <View style={styles.row}>{(["categories", "subscriptions", "debts", "income"] as const).map((value) =>
       <Button key={value} title={titles[value]} secondary={section !== value} disabled={busy} onPress={() => { setSection(value); setEditor(null); }} />)}</View>
     {!snapshot && busy && <Loading />}
     {snapshot && <>
@@ -54,10 +54,11 @@ export default function Manage() {
       {rows.map((row) => <Card key={row.id}>
         {"kind" in row ? <><Text style={styles.heading}>{row.name}</Text><Text style={styles.muted}>{row.kind} · {row.key}</Text></>
           : "billing_cycle" in row ? <><Text style={styles.heading}>{row.name}</Text><Text style={styles.text}>{formatSek(row.amount_ore)} / {row.billing_cycle === "monthly" ? "month" : "year"}</Text><Text style={styles.muted}>{row.next_renewal} · {categoryLabel(snapshot.categories, row.category)} · {row.status}</Text></>
+          : "pay_day" in row ? <><Text style={styles.heading}>{row.name}</Text><Text style={styles.text}>{formatSek(row.amount_ore)} / month</Text><Text style={styles.muted}>Pay day {row.pay_day} · {categoryLabel(snapshot.categories, row.category)} · {row.active ? "Active" : "Inactive"}</Text></>
           : <><Text style={styles.heading}>{row.creditor}</Text><Text style={styles.text}>{formatSek(row.remaining_balance_ore)} of {formatSek(row.original_amount_ore)}</Text><Text style={styles.muted}>{formatSek(row.instalment_amount_ore)} / month · Day {row.due_day} · {payoffMonths(row)} months</Text>{row.notes && <Text style={styles.text}>{row.notes}</Text>}</>}
         <Button title="Edit" secondary disabled={disabled} onPress={() => setEditor(row)} />
         {!("kind" in row) && <Button title="Delete" secondary disabled={disabled} onPress={() => Alert.alert("Delete record?", "Actual transactions are unchanged.", [
-          { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void run(() => repository.deleteCatalog("billing_cycle" in row ? "subscriptions" : "debts", row)) },
+          { text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void run(() => repository.deleteCatalog("billing_cycle" in row ? "subscriptions" : "pay_day" in row ? "income" : "debts", row)) },
         ])} />}
       </Card>)}
     </>}
