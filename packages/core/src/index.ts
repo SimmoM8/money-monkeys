@@ -7,3 +7,11 @@ export type AmountOre = number;
 export type { Bill, BillInsert, BillUpdate, BillRecurrence, BillStatus, Transaction, TransactionInsert, TransactionUpdate, DateOnly, Timestamp, Database } from "./database";
 export { createSupabaseClient } from "./supabase";
 export type { MoneyMonkeysClient, SupabaseOptions, Session, User } from "./supabase";
+
+export { parseSek, formatSek, sekInput, checkedAdd } from "./money";
+export { daysInMonth, isDateOnly, requireDate, monthBounds, swedenToday, addDays, occurrenceInMonth } from "./dates";
+export { occurrenceDates, buildOccurrences, compareOccurrences, dueLabel, upcomingOccurrences, paymentForOccurrence } from "./bills";
+export type { BillOccurrence } from "./bills";
+export { transactionsForMonth, monthlySummary } from "./cash-flow";
+export { createFinanceRepository } from "./finance-repository";
+export type { FinanceRepository, FinanceSnapshot } from "./finance-repository";
