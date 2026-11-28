@@ -41,6 +41,7 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
       </form>}
       <p>Available balance: {money(safe.balance?.amount_ore ?? null)}</p>
       {safe.balance && <p className="muted">As of {new Date(safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</p>}
+      {safe.balanceNeedsReview && <p className="negative" role="status">Balance may be outdated. Confirm the current amount before spending.</p>}
       <p className="muted">Manual snapshot. Update after spending, deposits or paying a bill; it does not automatically track your money.</p>
       {!safe.payday && <p>Add an active income source to calculate payday.</p>}
       {safe.payday && <>
