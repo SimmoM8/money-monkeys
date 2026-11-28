@@ -19,7 +19,7 @@ function AddTransaction({ month, onClose }: { month: string; onClose: (date?: st
     try {
       if (!description.trim() || !category.trim()) throw new Error("Description and category are required.");
       const input = { description: description.trim(), amount_ore: parseSek(amount), direction,
-        transaction_date: requireDate(date), category: category.trim(), notes: notes.trim() || null };
+        transaction_date: requireDate(date), category, notes: notes.trim() || null };
       if (await run(() => repository.addTransaction(input))) onClose(input.transaction_date);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid transaction."); }
   }
