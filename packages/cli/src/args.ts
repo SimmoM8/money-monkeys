@@ -180,6 +180,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       };
       if (flags.has("bill-id") || flags.has("occurrence-date")) {
         if (input.direction !== "expense") throw new Error("A linked bill payment must be an expense.");
+        if (!flags.has("category")) delete input.category;
         input.bill_id = uuid(get("bill-id"));
         input.occurrence_date = requireDate(get("occurrence-date"));
       }
