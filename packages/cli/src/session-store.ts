@@ -67,6 +67,7 @@ export async function readConfig(directory: string, env: NodeJS.ProcessEnv): Pro
 }
 
 export async function readSession(directory: string): Promise<StoredSession | null> {
+  await assertLease(directory);
   const value = await readPrivateJson(join(directory, "session.json"));
   if (value === null) return null;
   const row = object(value);
@@ -143,7 +144,9 @@ async function clearStaleLock(lock: string): Promise<void> {
   try { metadata = object(await readPrivateJson(owner)); } catch { /* malformed metadata ages out */ }
   const pid = metadata?.pid;
   const validPid = typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && pid <= 2147483647;
-  const stale = Date.now() - details.mtimeMs > LOCK_MAX_AGE_MS;
+  const latest = await lstat(owner).catch(() => { throw new Error(LOCKED); });
+  if (latest.ino !== details.ino || latest.dev !== details.dev) throw new Error(LOCKED);
+  const stale = Date.now() - latest.mtimeMs > LOCK_MAX_AGE_MS;
   if (!stale && (!validPid || pidAlive(pid))) throw new Error(LOCKED);
   // Only the process that removes this unique owner file may remove the directory.
   // A successor's directory is published nonempty, so rmdir cannot remove it.
@@ -174,13 +177,23 @@ export async function withSessionLock<T>(directory: string, operation: () => Pro
     void utimes(owner, now, now).catch(() => undefined);
   }, HEARTBEAT_MS);
   heartbeat.unref();
-  try { return await lease.run({ directory, owner }, operation); }
+  try {
+    return await lease.run({ directory, owner }, async () => {
+      const result = await operation();
+      await assertLease(directory);
+      return result;
+    });
+  }
   finally {
     clearInterval(heartbeat);
     // If our lease was recovered, never delete a successor's lock.
     let removed = false;
     try { await unlink(owner); removed = true; }
     catch (error) { if (!missing(error)) throw error; }
-    if (removed) await rmdir(lock).catch((error: unknown) => { if (!missing(error)) throw error; });
+    if (removed) await rmdir(lock).catch((error: unknown) => {
+      // A new process may already have published a nonempty successor directory.
+      if (!missing(error) && !(typeof error === "object" && error !== null && "code" in error &&
+        (error.code === "ENOTEMPTY" || error.code === "EEXIST"))) throw error;
+    });
   }
 }
