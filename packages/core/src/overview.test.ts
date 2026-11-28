@@ -64,6 +64,10 @@ describe("overview", () => {
     expect(rows[5]?.incomeOre).toBe(1000);
   });
 
+  it("handles the lower bound of supported calendar months", () => {
+    expect(lastSixMonths([], "0001-03").map((row) => row.month)).toEqual(["0001-01", "0001-02", "0001-03"]);
+  });
+
   it("returns zero values for a new account", () => {
     const data = buildOverview([], [], "2026-11-28");
     expect(data.stillToPayOre).toBe(0);
