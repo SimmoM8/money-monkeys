@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — Payday and reminders
+
+- Manual available-balance snapshot with server timestamp and owner-only RLS.
+- Next expected payday, reserved obligations, safe-to-spend estimate and daily allowance; balance review warning.
+- Unified due and overdue bill, subscription and debt reminders on desktop/mobile, with existing capped bill payment action.
+- CLI due, safe-to-spend and balance commands with documented JSON; regression and RLS tests. See docs/V1.3.md.
+
+
 ## 1.2.0 — 12-month forecast
 
 - Monthly expected income sources with pay-day clamping, category and active status.
