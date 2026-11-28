@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 12-month forecast
+
+- Monthly expected income sources with pay-day clamping, category and active status.
+- Deterministic full-month income, expense, savings and cumulative savings projections, with annual renewal and final partial debt instalment logic.
+- Desktop forecast chart, table and dated item detail; mobile forecast list and income management; CLI forecast and income commands.
+- Lazy-loaded desktop screens and separate React/Supabase vendor chunks; no new dependencies.
+- Additive income_sources migration, RLS tests and forecast/CLI regressions. See docs/V1.2.md for upgrade and assumptions.
+
+
 ## 1.1.0 — categories, subscriptions and debts
 
 - Managed default and custom income/expense categories with stable assignment keys, editable labels and actual monthly category breakdowns.
