@@ -29,7 +29,7 @@ export const styles = StyleSheet.create({
 export function Page({ children, refresh, refreshing = false }: { children: ReactNode; refresh?: () => void; refreshing?: boolean }) {
   return <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled"
-      refreshControl={refresh ? <RefreshControl refreshing={refreshing} onRefresh={refresh} /> : undefined}>
+      {...(refresh ? { refreshControl: <RefreshControl refreshing={refreshing} onRefresh={refresh} /> } : {})}>
       {children}
     </ScrollView>
   </SafeAreaView>;
