@@ -1,0 +1,28 @@
+{
+  "name": "@money-monkeys/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm run icons && tauri dev",
+    "build": "pnpm run icons && tauri build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev:web": "vite",
+    "build:web": "pnpm typecheck && vite build",
+    "icons": "tauri icon ./src-tauri/app-icon.svg",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@money-monkeys/core": "workspace:*",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "5.9.3",
+    "vite": "^6.3.5"
+  }
+}
