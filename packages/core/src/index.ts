@@ -9,7 +9,7 @@ export { createSupabaseClient } from "./supabase";
 export type { MoneyMonkeysClient, SupabaseOptions, Session, User } from "./supabase";
 
 export { parseSek, formatSek, sekInput, checkedAdd } from "./money";
-export { daysInMonth, isDateOnly, requireDate, monthBounds, swedenToday, addDays, occurrenceInMonth } from "./dates";
+export { daysInMonth, isDateOnly, requireDate, monthBounds, swedenToday, addDays, occurrenceInMonth, shiftMonth } from "./dates";
 export { occurrenceDates, buildOccurrences, compareOccurrences, dueLabel, upcomingOccurrences, paymentForOccurrence } from "./bills";
 export type { BillOccurrence } from "./bills";
 export { transactionsForMonth, monthlySummary } from "./cash-flow";
