@@ -1,6 +1,7 @@
-import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert } from "./database";
+import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert, Transaction } from "./database";
 import { requireDate, daysInMonth } from "./dates";
 import { parseSek, sekInput, checkedAdd } from "./money";
+import { transactionsForMonth } from "./cash-flow";
 
 export type CatalogSection = "categories" | "subscriptions" | "debts";
 export type CatalogRow = Category | Subscription | Debt;
@@ -84,11 +85,13 @@ export function subscriptionTotals(rows: readonly Subscription[]) {
   for (const row of rows) if (row.status === "active") {
     yearlyOre = checkedAdd(yearlyOre, row.billing_cycle === "monthly" ? row.amount_ore * 12 : row.amount_ore);
   }
-  return { yearlyOre, monthlyOre: Math.round(yearlyOre / 12) };
+  return { yearlyOre, monthlyOre: Number((BigInt(yearlyOre) + 6n) / 12n) };
 }
 
 export function payoffMonths(debt: Debt): number {
-  return Math.ceil(debt.remaining_balance_ore / debt.instalment_amount_ore);
+  const balance = BigInt(debt.remaining_balance_ore);
+  const instalment = BigInt(debt.instalment_amount_ore);
+  return Number((balance + instalment - 1n) / instalment);
 }
 export function debtTotals(rows: readonly Debt[]) {
   return rows.reduce((totals, row) => ({
@@ -100,4 +103,15 @@ export function debtTotals(rows: readonly Debt[]) {
 export function debtDueDate(debt: Debt, month: string): string {
   requireDate(month + "-01");
   return month + "-" + String(Math.min(debt.due_day, daysInMonth(Number(month.slice(0,4)), Number(month.slice(5,7))))).padStart(2, "0");
+}
+
+export function categoryTotals(transactions: readonly Transaction[], month: string) {
+  const totals = new Map<string, { key: string; incomeOre: number; expenseOre: number }>();
+  for (const row of transactionsForMonth(transactions, month)) {
+    const total = totals.get(row.category) ?? { key: row.category, incomeOre: 0, expenseOre: 0 };
+    if (row.direction === "income") total.incomeOre = checkedAdd(total.incomeOre, row.amount_ore);
+    else total.expenseOre = checkedAdd(total.expenseOre, row.amount_ore);
+    totals.set(row.category, total);
+  }
+  return [...totals.values()].sort((a,b) => a.key.localeCompare(b.key));
 }
