@@ -22,6 +22,27 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 export function renderResult(result: Result, json: boolean): string {
   if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
   switch (result.kind) {
+    case "balance-show": case "balance-set": return result.data.balance
+      ? "Available balance: " + formatSek(result.data.balance.amountOre) + " (as of " + result.data.balance.asOf + ")"
+      : "No balance snapshot. Use balance set SEK.";
+    case "due": return [
+      "Due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
+      table(["Type", "ID", "Name", "Due", "Amount", "Status"], result.data.items.map((row) =>
+        [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
+    ].join("\n");
+    case "safe-to-spend": {
+      const data = result.data;
+      const money = (value: number | null) => value === null ? "Unavailable" : formatSek(value);
+      return [
+        "Next payday: " + (data.payday ?? "No active income sources") + (data.daysUntilPayday === null ? "" : " (" + data.daysUntilPayday + " days)"),
+        "Balance: " + (data.balance ? money(data.balance.amountOre) + " as of " + data.balance.asOf : "Not set"),
+        "Due before payday: " + money(data.dueOre),
+        "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
+        "Manual snapshot — update after spending, deposits or payments. Planned commitments may overlap.",
+        table(["Type", "Name", "Due", "Amount", "Status"], data.items.map((row) =>
+          [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
+      ].join("\n");
+    }
     case "forecast": return ["Full calendar month projections (not actual transactions)", table(
       ["Month", "Expected income", "Expected expenses", "Savings", "Cumulative"],
       result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.expenseOre), formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
