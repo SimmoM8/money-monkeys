@@ -1,10 +1,21 @@
-import { useState } from "react";
-import { CURRENCY, type Currency, type MoneyMonkeysClient } from "@money-monkeys/core";
+import { useState, type ReactNode } from "react";
+import type { MoneyMonkeysClient } from "@money-monkeys/core";
 import { supabase } from "./lib/supabase";
 import { useAuth } from "./features/auth/use-auth";
 import SignIn from "./features/auth/SignIn";
+import FinanceWorkspace from "./features/finance/FinanceWorkspace";
 
-const currency: Currency = CURRENCY;
+function Welcome({ children }: { children: ReactNode }) {
+  return (
+    <main className="shell">
+      <section className="welcome" aria-labelledby="welcome-title">
+        <p className="eyebrow">PERSONAL FINANCE</p>
+        <h1 id="welcome-title">Money Monkeys</h1>
+        {children}
+      </section>
+    </main>
+  );
+}
 
 function AuthGate({ client }: { client: MoneyMonkeysClient }) {
   const { session, loading, callbackError } = useAuth(client);
@@ -24,36 +35,18 @@ function AuthGate({ client }: { client: MoneyMonkeysClient }) {
     }
   }
 
-  if (loading) return <p role="status">Restoring session…</p>;
-  if (!session) return <SignIn client={client} callbackError={callbackError} />;
+  if (loading) return <Welcome><p role="status">Restoring session…</p></Welcome>;
+  if (!session) return <Welcome><SignIn client={client} callbackError={callbackError} /></Welcome>;
 
-  return (
-    <div className="auth-form">
-      <p>Upcoming bills and monthly cash flow.</p>
-      <p className="status">Signed in · Currency: {currency}</p>
-      {session.user.email && <p className="account">{session.user.email}</p>}
-      {signOutError && <p className="error" role="alert">{signOutError}</p>}
-      <button className="secondary" type="button" disabled={signingOut}
-        onClick={() => void signOut()}>
-        {signingOut ? "Signing out…" : "Sign out"}
-      </button>
-    </div>
-  );
+  return <FinanceWorkspace key={session.user.id} client={client} userId={session.user.id}
+    email={session.user.email} signingOut={signingOut} signOutError={signOutError}
+    onSignOut={() => void signOut()} />;
 }
 
 export default function App() {
-  return (
-    <main className="shell">
-      <section className="welcome" aria-labelledby="welcome-title">
-        <p className="eyebrow">PERSONAL FINANCE</p>
-        <h1 id="welcome-title">Money Monkeys</h1>
-        {supabase ? <AuthGate client={supabase} /> : (
-          <p role="alert">
-            Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in
-            apps/desktop/.env, then restart Money Monkeys.
-          </p>
-        )}
-      </section>
-    </main>
-  );
+  if (supabase) return <AuthGate client={supabase} />;
+  return <Welcome><p role="alert">
+    Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in
+    apps/desktop/.env, then restart Money Monkeys.
+  </p></Welcome>;
 }
