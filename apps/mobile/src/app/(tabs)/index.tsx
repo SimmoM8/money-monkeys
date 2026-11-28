@@ -4,7 +4,7 @@ import { buildOverview, formatSek } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Loading, Page, styles } from "../../components/ui";
 import { useAuth } from "../../features/auth/auth";
 import { useFinance } from "../../features/finance/finance";
-import PaymentList from "../../features/finance/PaymentList";
+import PaydayCard from "../../features/finance/PaydayCard";
 
 export default function Overview() {
   const { client, session } = useAuth();
@@ -31,8 +31,7 @@ export default function Overview() {
         <Text style={styles.muted}>Net cash flow</Text><Text style={styles.amount}>{formatSek(overview.summary.netOre)}</Text>
         <Text style={styles.muted}>Still to pay this month (excluding older overdue bills)</Text>
         <Text style={styles.amount}>{formatSek(overview.stillToPayOre)}</Text></Card>
-      <PaymentList title="Overdue" rows={overview.overdue} empty="No overdue bills." />
-      <PaymentList title="Due in the next 7 days" rows={overview.dueSoon} empty="No bills due soon." />
+      {snapshot && <PaydayCard snapshot={snapshot} />}
     </>}
     <Button title="Refresh" secondary disabled={busy || signingOut} onPress={() => void refresh()} />
     <Text style={styles.muted}>{session?.user.email}</Text>
