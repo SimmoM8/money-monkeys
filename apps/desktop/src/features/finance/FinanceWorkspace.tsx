@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFinanceRepository, swedenToday, type FinanceSnapshot, type MoneyMonkeysClient } from "@money-monkeys/core";
-import BillsScreen from "./BillsScreen";
-import OverviewScreen from "./OverviewScreen";
-import CashFlowScreen from "./CashFlowScreen";
-import CatalogScreen from "./CatalogScreen";
+const BillsScreen = lazy(() => import("./BillsScreen"));
+const OverviewScreen = lazy(() => import("./OverviewScreen"));
+const CashFlowScreen = lazy(() => import("./CashFlowScreen"));
+const CatalogScreen = lazy(() => import("./CatalogScreen"));
+const ForecastScreen = lazy(() => import("./ForecastScreen"));
 
 type Props = {
   client: MoneyMonkeysClient;
@@ -16,7 +17,7 @@ type Props = {
 
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
-  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts">("overview");
+  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast">("overview");
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [stale, setStale] = useState(false);
@@ -110,19 +111,23 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         <button aria-pressed={screen === "categories"} disabled={busy || signingOut} onClick={() => setScreen("categories")}>Categories</button>
         <button aria-pressed={screen === "subscriptions"} disabled={busy || signingOut} onClick={() => setScreen("subscriptions")}>Subscriptions</button>
         <button aria-pressed={screen === "debts"} disabled={busy || signingOut} onClick={() => setScreen("debts")}>Debts</button>
+        <button aria-pressed={screen === "forecast"} disabled={busy || signingOut} onClick={() => setScreen("forecast")}>Forecast</button>
+        <button aria-pressed={screen === "income"} disabled={busy || signingOut} onClick={() => setScreen("income")}>Income sources</button>
         <button className="secondary refresh" disabled={busy || signingOut} onClick={() => void refresh()}>Refresh</button>
       </nav>
       {signOutError && <p className="error" role="alert">{signOutError}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {busy && <p className="muted" role="status">{snapshot ? "Updating finances…" : "Loading finances…"}</p>}
       {!snapshot && !busy && <p className="empty">Refresh to load your finances.</p>}
-      {snapshot && (screen === "overview"
+      <Suspense fallback={<p className="muted" role="status">Loading screen…</p>}>{snapshot && (screen === "overview"
         ? <OverviewScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "bills"
         ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "cash-flow"
         ? <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
-        : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}
+        : screen === "forecast"
+        ? <ForecastScreen snapshot={snapshot} today={today} onManageIncome={() => setScreen("income")} />
+        : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}</Suspense>
     </main>
   );
 }
