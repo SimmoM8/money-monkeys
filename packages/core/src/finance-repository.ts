@@ -106,7 +106,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     return current;
   }
 
-  async function recordPayment(occurrence: BillOccurrence, amountOre: number, paidOn: string, metadata: Pick<TransactionInsert, "id" | "description" | "category" | "notes"> = {}) {
+  async function recordPayment(occurrence: BillOccurrence, amountOre: number, paidOn: string, metadata: Partial<Pick<TransactionInsert, "id" | "description" | "category" | "notes">> = {}) {
     const current = await currentOccurrence(occurrence);
     await addTransaction({ ...paymentForOccurrence(current, amountOre, paidOn), ...metadata });
   }
