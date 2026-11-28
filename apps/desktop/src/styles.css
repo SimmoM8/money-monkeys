@@ -74,3 +74,80 @@ h1 { margin: 12px 0; font-size: clamp(2rem, 5vw, 3rem); }
 @media (prefers-color-scheme: dark) {
   .auth-form .error { color: #ffb4ad; }
 }
+
+/* Finance workspace */
+.finance-shell {
+  max-width: 1200px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 28px clamp(18px, 4vw, 48px) 48px;
+  --panel: #fff;
+  --line: #dfded7;
+  --muted: #65695f;
+  --green: #334631;
+  --positive: #34683a;
+  --danger: #a72c2c;
+}
+.finance-shell h1 { font-size: 2rem; margin: 4px 0; }
+.finance-shell h2 { margin: 0 0 6px; font-size: 1.5rem; }
+.finance-shell h3 { margin: 0 0 6px; font-size: 1rem; }
+.finance-shell p { margin: 4px 0; overflow-wrap: anywhere; }
+.finance-header, .section-heading, .account-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.finance-header { margin-bottom: 20px; }
+.account-actions { justify-content: flex-end; font-size: 0.875rem; }
+.finance-nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.finance-nav { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 24px; }
+.finance-shell button, .finance-shell input, .finance-shell select, .finance-shell textarea {
+  font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+}
+.finance-shell button { cursor: pointer; color: white; background: var(--green); border-color: var(--green); }
+.finance-shell button.secondary, .finance-nav button, .tabs button {
+  background: var(--panel); color: inherit; border-color: var(--line);
+}
+.finance-shell button[aria-pressed="true"] { background: var(--green); color: white; border-color: var(--green); }
+.finance-shell button:disabled { opacity: 0.55; cursor: default; }
+.finance-shell button.danger, .finance-shell .error, .finance-shell .negative { color: var(--danger); }
+.finance-shell .positive { color: var(--positive); }
+.finance-shell .muted { color: var(--muted); font-size: 0.875rem; }
+.finance-shell :focus-visible { outline: 2px solid #789565; outline-offset: 3px; }
+.refresh { margin-left: auto; }
+.tabs { margin: 18px 0; }
+.month-field { display: flex; align-items: center; gap: 12px; margin: 16px 0; font-size: 0.875rem; }
+.finance-shell input, .finance-shell select, .finance-shell textarea {
+  min-width: 0; background: var(--panel); color: inherit;
+}
+.finance-form, .record, .summary-grid > div, .empty {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+}
+.finance-form { margin: 18px 0; }
+.finance-form fieldset {
+  border: 0; padding: 0; margin: 12px 0 0; min-width: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;
+}
+.finance-form label { display: grid; gap: 5px; font-size: 0.875rem; }
+.finance-form textarea { resize: vertical; min-height: 42px; }
+.finance-form fieldset > p, .finance-form fieldset > .actions { grid-column: 1 / -1; }
+.record-list { display: grid; gap: 10px; margin-top: 16px; }
+.record { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.record > .actions { grid-column: 1 / -1; }
+.amount { text-align: right; display: grid; gap: 6px; }
+.amount small { color: var(--muted); font-size: 0.75rem; }
+.pill { display: inline-block; font-size: 0.75rem; font-weight: 600; border: 1px solid var(--line); padding: 3px 8px; border-radius: 999px; }
+.pill[data-tone="Overdue"] { color: var(--danger); }
+.pill[data-tone="Paid"] { color: var(--positive); }
+.pill[data-tone="Due soon"], .pill[data-tone="Due today"] { color: #966018; }
+.summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 24px; }
+.summary-grid strong { font-size: clamp(1rem, 2.5vw, 1.5rem); overflow-wrap: anywhere; }
+.summary-grid p { font-size: 0.875rem; color: var(--muted); }
+@media (max-width: 680px) {
+  .summary-grid { grid-template-columns: 1fr; }
+  .record { grid-template-columns: 1fr; }
+  .amount { text-align: left; }
+}
+@media (prefers-color-scheme: dark) {
+  .finance-shell { --panel: #22251f; --line: #3a4035; --muted: #b6b9b0; --green: #42613d; --positive: #a9d0a0; --danger: #ffb4ad; }
+  .pill[data-tone="Due soon"], .pill[data-tone="Due today"] { color: #f0c27b; }
+  .finance-shell { color-scheme: dark; }
+}
