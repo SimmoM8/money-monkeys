@@ -208,3 +208,52 @@ describe("v1.2 CLI forecast and income", () => {
     expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "income-update", data: { id: billId } });
   });
 });
+
+describe("v1.3 payday commands", () => {
+  it("parses due horizons and balance commands strictly", () => {
+    expect(parseArgs(["due", "--json"]).command).toEqual({ kind: "due", days: 3 });
+    expect(parseArgs(["due", "--days", "0"]).command).toEqual({ kind: "due", days: 0 });
+    expect(parseArgs(["safe-to-spend"]).command).toEqual({ kind: "safe-to-spend" });
+    expect(parseArgs(["balance", "show"]).command).toEqual({ kind: "balance-show" });
+    expect(parseArgs(["balance", "set", "-12,34", "--json"]).command).toEqual({ kind: "balance-set", amountOre: -1234 });
+    for (const value of ["-1", "367", "1.5", "1e1", "abc"]) expect(() => parseArgs(["due", "--days", value])).toThrow();
+    expect(() => parseArgs(["balance", "set", "1.001"])).toThrow();
+    expect(() => parseArgs(["balance", "show", "extra"])).toThrow();
+  });
+  it("returns stable due item DTOs without nested owner/payment data", async () => {
+    const repo = mockRepository([bill], []);
+    const result = await executeFinance({ kind: "due", days: 3 }, repo, "2026-02-25");
+    expect(JSON.parse(renderResult(result, true))).toEqual({ ok: true, command: "due", data: {
+      today: "2026-02-25", through: "2026-02-28", days: 3, totalOre: 12000,
+      items: [{ source: "bill", id: billId, name: bill.title, dueDate: "2026-02-28", amountOre: 12000, overdue: false, canMarkPaid: true }],
+    } });
+    expect(renderResult(result, false)).toContain("Due through");
+  });
+  it("shows unset balance and returns server-stamped updates without user IDs", async () => {
+    const repo = mockRepository([], []);
+    expect(JSON.parse(renderResult(await executeFinance({ kind: "balance-show" }, repo, "2026-02-25"), true)))
+      .toEqual({ ok: true, command: "balance-show", data: { balance: null } });
+    const result = await executeFinance({ kind: "balance-set", amountOre: -1234 }, repo, "2026-02-25");
+    expect(repo.setBalance).toHaveBeenCalledWith(-1234);
+    expect(JSON.parse(renderResult(result, true))).toEqual({ ok: true, command: "balance-set", data: {
+      balance: { amountOre: -1234, asOf: "2026-02-25T10:00:00Z" },
+    } });
+  });
+  it("returns nullable safe-to-spend fields without income and computes exact allowance with income", async () => {
+    const repo = mockRepository([bill], []);
+    const missing = await executeFinance({ kind: "safe-to-spend" }, repo, "2026-02-25");
+    expect(JSON.parse(renderResult(missing, true))).toMatchObject({ command: "safe-to-spend", data: {
+      payday: null, daysUntilPayday: null, balance: null, dueOre: null, safeToSpendOre: null, perDayOre: null, items: [],
+    } });
+    repo.load.mockResolvedValue({ bills: [bill], transactions: [], categories: [], subscriptions: [], debts: [],
+      balance: { user_id: "synthetic-owner", amount_ore: 15000, as_of: "2026-02-25T10:00:00Z" },
+      income: [{ ...base, id: billId, name: "Synthetic income", amount_ore: 10000, pay_day: 1, active: true }],
+    });
+    const result = await executeFinance({ kind: "safe-to-spend" }, repo, "2026-02-25");
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "safe-to-spend", data: {
+      today: "2026-02-25", payday: "2026-03-01", daysUntilPayday: 4, dueOre: 12000, safeToSpendOre: 3000, perDayOre: 750,
+      balance: { amountOre: 15000, asOf: "2026-02-25T10:00:00Z" },
+    } });
+    expect(renderResult(result, false)).toContain("Safe to spend");
+  });
+});
