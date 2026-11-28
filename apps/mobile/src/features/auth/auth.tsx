@@ -26,7 +26,7 @@ export function AuthProvider({ client, children }: { client: MoneyMonkeysClient;
     }).catch(() => {
       if (active && !received) { setLoading(false); setError("Could not restore the session."); }
     });
-    const updateRefresh = (state: string | null) => {
+    const updateRefresh = (state: string | null | undefined) => {
       if (state === "active") void client.auth.startAutoRefresh().catch(() => undefined);
       else void client.auth.stopAutoRefresh().catch(() => undefined);
     };
