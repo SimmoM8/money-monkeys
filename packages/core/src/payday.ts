@@ -1,6 +1,6 @@
 import type { CurrentBalance, IncomeSource, Transaction, Subscription, Debt, Bill } from "./database";
 import { buildOccurrences, type BillOccurrence } from "./bills";
-import { addDays, monthBounds, occurrenceInMonth, requireDate, shiftMonth } from "./dates";
+import { addDays, monthBounds, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
 import { debtDueDate, parseBalance } from "./catalog";
 import { checkedAdd, sekInput } from "./money";
 
@@ -17,7 +17,7 @@ export type DueItem = (DueBase & { source: "bill"; occurrence: BillOccurrence })
 export type DueSummary = { today: string; through: string; days: number; totalOre: number; items: DueItem[] };
 export type SafeToSpend = {
   today: string; payday: string | null; daysUntilPayday: number | null;
-  balance: CurrentBalance | null; dueOre: number | null; safeToSpendOre: number | null;
+  balance: CurrentBalance | null; balanceNeedsReview: boolean; dueOre: number | null; safeToSpendOre: number | null;
   perDayOre: number | null; items: DueItem[];
 };
 
@@ -110,15 +110,21 @@ export function buildDue(input: PaydayInput, today: string, days = DEFAULT_DUE_D
 
 export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend {
   const payday = nextPayday(input.income, today);
-  if (!payday) return { today, payday: null, daysUntilPayday: null, balance: input.balance,
+  // A manual snapshot can be outdated even on the same day after recording a payment.
+  const balanceNeedsReview = input.balance !== null && (
+    swedenToday(new Date(input.balance.as_of)) !== today ||
+    input.transactions.some((row) => Date.parse(row.updated_at) > Date.parse(input.balance!.as_of) ||
+      Date.parse(row.created_at) > Date.parse(input.balance!.as_of))
+  );
+  if (!payday) return { today, payday: null, daysUntilPayday: null, balance: input.balance, balanceNeedsReview,
     dueOre: null, safeToSpendOre: null, perDayOre: null, items: [] };
   const daysUntilPayday = (Date.parse(payday + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000;
   // Payday itself is excluded, even when payday is today. Earlier unpaid obligations still count.
   const items = dueThrough(input, today, addDays(payday, -1));
   const dueOre = totalDue(items);
   const safeToSpendOre = input.balance === null ? null : checkedAdd(input.balance.amount_ore, -dueOre);
-  const perDayOre = safeToSpendOre === null || daysUntilPayday === 0 ? null : Math.floor(Math.max(0, safeToSpendOre) / daysUntilPayday);
-  return { today, payday, daysUntilPayday, balance: input.balance, dueOre, safeToSpendOre, perDayOre, items };
+  const perDayOre = safeToSpendOre === null || daysUntilPayday === 0 ? null : Number(BigInt(Math.max(0, safeToSpendOre)) / BigInt(daysUntilPayday));
+  return { today, payday, daysUntilPayday, balance: input.balance, balanceNeedsReview, dueOre, safeToSpendOre, perDayOre, items };
 }
 
 /** Reminder DTO deliberately excludes nested payment records and user identifiers. */
