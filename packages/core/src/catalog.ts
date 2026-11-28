@@ -1,19 +1,23 @@
-import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert, Transaction } from "./database";
+import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert, Transaction, IncomeSource, IncomeSourceInsert } from "./database";
 import { requireDate, daysInMonth } from "./dates";
 import { parseSek, sekInput, checkedAdd } from "./money";
 import { transactionsForMonth } from "./cash-flow";
 
-export type CatalogSection = "categories" | "subscriptions" | "debts";
-export type CatalogRow = Category | Subscription | Debt;
+export type CatalogSection = "categories" | "subscriptions" | "debts" | "income";
+export type CatalogRow = Category | Subscription | Debt | IncomeSource;
 export type CatalogDraft = Record<string, string>;
 export type CatalogWrite =
   | { section: "categories"; input: CategoryInsert }
   | { section: "subscriptions"; input: SubscriptionInsert }
-  | { section: "debts"; input: DebtInsert };
-export type CatalogSnapshot = { categories: Category[]; subscriptions: Subscription[]; debts: Debt[] };
+  | { section: "debts"; input: DebtInsert }
+  | { section: "income"; input: IncomeSourceInsert };
+export type CatalogSnapshot = { categories: Category[]; subscriptions: Subscription[]; debts: Debt[]; income: IncomeSource[] };
 export type CatalogField = { key: string; label: string; options?: readonly string[]; numeric?: boolean; optional?: boolean };
 
 export const CATALOG_FIELDS: Record<CatalogSection, readonly CatalogField[]> = {
+  income: [{ key: "name", label: "Name" }, { key: "amount", label: "Monthly amount (SEK)", numeric: true },
+    { key: "pay-day", label: "Pay day (1–31)", numeric: true }, { key: "category", label: "Category" },
+    { key: "active", label: "Active", options: ["true", "false"] }],
   categories: [{ key: "name", label: "Name" }, { key: "kind", label: "Used for", options: ["expense", "income", "both"] }],
   subscriptions: [{ key: "name", label: "Name" }, { key: "amount", label: "Amount (SEK)", numeric: true },
     { key: "cycle", label: "Billing cycle", options: ["monthly", "yearly"] },
@@ -27,12 +31,15 @@ export const CATALOG_FIELDS: Record<CatalogSection, readonly CatalogField[]> = {
 };
 
 export function catalogDraft(section: CatalogSection, today: string, row?: CatalogRow): CatalogDraft {
+  if (row && "pay_day" in row) return { name: row.name, amount: sekInput(row.amount_ore),
+    "pay-day": String(row.pay_day), category: row.category, active: String(row.active) };
   if (row && "kind" in row) return { name: row.name, kind: row.kind };
   if (row && "billing_cycle" in row) return { name: row.name, amount: sekInput(row.amount_ore),
     cycle: row.billing_cycle, renewal: row.next_renewal, category: row.category, status: row.status };
   if (row && "creditor" in row) return { creditor: row.creditor, original: sekInput(row.original_amount_ore),
     remaining: sekInput(row.remaining_balance_ore), instalment: sekInput(row.instalment_amount_ore),
     "due-day": String(row.due_day), notes: row.notes ?? "" };
+  if (section === "income") return { name: "", amount: "", "pay-day": "25", category: "other-income", active: "true" };
   if (section === "categories") return { name: "", kind: "both" };
   if (section === "subscriptions") return { name: "", amount: "", cycle: "monthly", renewal: today, category: "subscriptions", status: "active" };
   return { creditor: "", original: "", remaining: "", instalment: "", "due-day": "1", notes: "" };
@@ -60,6 +67,12 @@ export function parseBalance(value: string): number {
 
 /** Parse complete drafts. For updates, merge existing draft with changed fields first. */
 export function parseCatalog(section: CatalogSection, draft: CatalogDraft, existing?: CatalogRow): CatalogWrite {
+  if (section === "income") {
+    const day = Number(draft["pay-day"]);
+    if (!/^\d{1,2}$/.test(draft["pay-day"] ?? "") || day < 1 || day > 31) throw new Error("Pay day must be 1–31.");
+    return { section, input: { name: text(draft.name, "name"), amount_ore: parseSek(draft.amount ?? ""),
+      pay_day: day, category: categoryKey(draft.category ?? ""), active: choice(draft.active, ["true", "false"], "active") === "true" } };
+  }
   if (section === "categories") {
     const name = text(draft.name, "name", 100);
     const kind = choice<CategoryKind>(draft.kind, ["income", "expense", "both"], "kind");
