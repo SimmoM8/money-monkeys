@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfig, readSession, saveSession, removeSession, withSessionLock } from "./session-store";
@@ -29,6 +29,45 @@ describe("private CLI session files", () => {
       throw new Error("synthetic failure");
     })).rejects.toThrow("synthetic failure");
     await expect(withSessionLock(directory, async () => "ok")).resolves.toBe("ok");
+  });
+  it("writes PID and timestamp and refreshes lock ownership", async () => {
+    await withSessionLock(directory, async () => {
+      const lock = join(directory, "session.lock");
+      const [name] = await readdir(lock);
+      expect(name).toMatch(/^owner-/);
+      const data = JSON.parse(await readFile(join(lock, name!), "utf8"));
+      expect(data.pid).toBe(process.pid);
+      expect(data.timestamp).toBeGreaterThan(Date.now() - 10_000);
+    });
+  });
+  async function fakeLock(pid: number, ageMs: number) {
+    const lock = join(directory, "session.lock");
+    await mkdir(lock, { mode: 0o700 });
+    const path = join(lock, "owner-00000000-0000-4000-8000-000000000001.json");
+    await writeFile(path, JSON.stringify({ pid, timestamp: Date.now() - ageMs }), { mode: 0o600 });
+    const time = new Date(Date.now() - ageMs);
+    await utimes(path, time, time);
+  }
+  it("recovers a dead PID even when the lock is recent", async () => {
+    await fakeLock(2147483647, 1000);
+    await expect(withSessionLock(directory, async () => "recovered")).resolves.toBe("recovered");
+  });
+  it("recovers an expired heartbeat even if the PID exists", async () => {
+    await fakeLock(process.pid, 121_000);
+    await expect(withSessionLock(directory, async () => "recovered")).resolves.toBe("recovered");
+  });
+  it("recovers an old empty legacy lock", async () => {
+    const lock = join(directory, "session.lock");
+    await mkdir(lock, { mode: 0o700 });
+    const past = new Date(Date.now() - 121_000);
+    await utimes(lock, past, past);
+    await expect(withSessionLock(directory, async () => "recovered")).resolves.toBe("recovered");
+  });
+  it("does not allow a concurrent fresh lock to be removed", async () => {
+    await withSessionLock(directory, async () => {
+      await expect(withSessionLock(directory, async () => undefined)).rejects.toThrow("locked");
+      expect((await readdir(join(directory, "session.lock"))).length).toBe(1);
+    });
   });
   it("rejects permissive session files and symlinks", async () => {
     const path = join(directory, "session.json");
