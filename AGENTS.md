@@ -10,6 +10,7 @@ Track upcoming bills and monthly cash flow. Mac desktop is primary, Expo mobile 
 - `apps/desktop`: Tauri v2, React, Vite.
 - `apps/mobile`: Expo, React Native, Expo Router.
 - `packages/core`: framework-agnostic shared types, business logic, validation and Supabase client factory.
+- `packages/cli`: local Node CLI for authorised assistant access using the shared repository and normal Supabase Auth.
 - `supabase`: versioned SQL migrations, Edge Functions and security tests.
 - Keep platform-specific UI and session storage outside core. Avoid unnecessary frameworks and abstractions.
 
@@ -45,6 +46,7 @@ Track upcoming bills and monthly cash flow. Mac desktop is primary, Expo mobile 
 - Enforce RLS on every user-data table; test anonymous access and cross-user isolation.
 - Never put sensitive data in logs, fixtures, PR descriptions or Git history.
 - Treat Grok and external integrations as untrusted callers requiring authentication and authorisation. Use least privilege and user-scoped access; never disable RLS to fix permission errors.
+- The CLI must never accept credential values in argv or expose session data. Keep its mode-600 session file outside the repository; serialize refreshes and require explicit IDs for writes/deletes. RLS, not the CLI command allowlist, is the security boundary.
 
 ## Database conventions
 

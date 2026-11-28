@@ -10,8 +10,8 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 - [ ] 4. Desktop authentication — sign-in and platform-appropriate session handling. Done when sign-in survives reopening the app.
 - [x] 5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
 - [x] 6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
-- [ ] 7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
-- [ ] 8. Grok integration — authenticated, restricted read/write API with user-scoped RLS; no service-role key shared with Grok. Done when synthetic test records can be created and listed without bypassing RLS.
+- [x] 7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
+- [ ] 8. Grok integration — local Node CLI using normal owner Supabase Auth and user-scoped RLS; no Edge Function, service-role key or raw SQL. Done when synthetic test records can be created and listed without bypassing RLS.
 - [ ] 9. Expo mobile — reuse core and Supabase for a basic mobile view. Done when the same data is available on phone and Mac.
 - [ ] 10. Test and release — test recurrence, dates, totals, permissions and package the Mac app. Done when a verified usable v1 build is ready.
 
@@ -21,7 +21,9 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 
 **Milestones 5–6 status:** PR #4 merged. Owner verified installation, 19 Vitest tests, typecheck, Vite build and rolled-back live-schema write smoke tests (month-end clamping, payment dates, optimistic locking and schedule protection).
 
-**Milestone 7 status:** Overview is the default signed-in screen. Current-month cash flow, outstanding bills due this month, overdue and seven-day due windows, six-month history and quick payment actions implemented. Linked payment edits are capped in the form and rechecked before updating. Keep milestone 7 open until the new tests, build and desktop smoke checks are verified.
+**Milestone 7 status:** PR #5 merged. Owner verified 31 tests, typecheck, Vite build, overview math, month-end due window and linked payment cap.
+
+**Milestone 8 status:** Local Grok CLI implemented with validated commands, JSON/table output, private rotated session storage and tests. Keep milestone 8 open until dependency installation, test/typecheck and authenticated synthetic acceptance checks in docs/GROK.md pass. No database migration or Edge Function needed.
 
 ## Data decisions
 
