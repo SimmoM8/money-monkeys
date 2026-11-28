@@ -1,4 +1,5 @@
 import { useState } from "react";
+import MonthPicker from "./MonthPicker";
 import { formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
   type Transaction } from "@money-monkeys/core";
 import TransactionForm from "./TransactionForm";
@@ -22,9 +23,7 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
     <section aria-labelledby="cash-flow-title">
       <div className="section-heading"><div><h2 id="cash-flow-title">Monthly cash flow</h2><p className="muted">Actual money in and out, based on transaction dates.</p></div>
         <button disabled={busy} onClick={() => setEditor("new")}>Add transaction</button></div>
-      <label className="month-field">Month<input type="month" value={month} disabled={busy} onChange={(e) => {
-        if (/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value) && !e.target.value.startsWith("0000")) setMonth(e.target.value);
-      }} /></label>
+      <MonthPicker month={month} busy={busy} onChange={(value) => { setMonth(value); setEditor(null); }} />
       <div className="summary-grid">
         <div><p>Money in</p><strong className="positive">{formatSek(summary.incomeOre)}</strong></div>
         <div><p>Money out</p><strong>{formatSek(summary.expenseOre)}</strong></div>
