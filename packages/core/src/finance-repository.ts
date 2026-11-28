@@ -106,9 +106,9 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     return current;
   }
 
-  async function recordPayment(occurrence: BillOccurrence, amountOre: number, paidOn: string, id?: string) {
+  async function recordPayment(occurrence: BillOccurrence, amountOre: number, paidOn: string, metadata: Pick<TransactionInsert, "id" | "description" | "category" | "notes"> = {}) {
     const current = await currentOccurrence(occurrence);
-    await addTransaction({ ...paymentForOccurrence(current, amountOre, paidOn), ...(id ? { id } : {}) });
+    await addTransaction({ ...paymentForOccurrence(current, amountOre, paidOn), ...metadata });
   }
 
   /** Correction only: removes the selected occurrence's existing payment records. */
