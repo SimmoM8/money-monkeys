@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { formatSek, linkedPaymentLimit, validatePaymentEdit, parseSek, requireDate, sekInput, type FinanceSnapshot, type Transaction, type TransactionDirection, type TransactionInsert } from "@money-monkeys/core";
 
+import CategorySelect from "./CategorySelect";
+
 type Props = {
   row: Transaction | null;
   snapshot: FinanceSnapshot;
@@ -49,7 +51,7 @@ export default function TransactionForm({ row, snapshot, today, busy, onSave, on
         </select></label>
         <label>Amount (SEK)<input required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
         <label>Actual transaction date<input required type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label>Category<input required value={category} onChange={(e) => setCategory(e.target.value)} /></label>
+        <CategorySelect categories={snapshot.categories} value={category} onChange={setCategory} />
         <label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {row?.bill_id && <p className="muted">Linked payment for {row.occurrence_date}. Editing the amount also updates that bill's outstanding balance. The link cannot be changed here.</p>}
         {!row && <p className="muted">For a bill payment, use the Bills screen instead to link the expense to its occurrence.</p>}
