@@ -1,0 +1,118 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createFinanceRepository, swedenToday, type FinanceSnapshot, type MoneyMonkeysClient } from "@money-monkeys/core";
+import BillsScreen from "./BillsScreen";
+import CashFlowScreen from "./CashFlowScreen";
+
+type Props = {
+  client: MoneyMonkeysClient;
+  userId: string;
+  email: string | undefined;
+  signingOut: boolean;
+  signOutError: string;
+  onSignOut: () => void;
+};
+
+export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
+  const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
+  const [screen, setScreen] = useState<"bills" | "cash-flow">("bills");
+  const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [stale, setStale] = useState(false);
+  const [error, setError] = useState("");
+  const [today, setToday] = useState(swedenToday);
+  const active = useRef(false);
+  const locked = useRef(false);
+  const version = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (locked.current) return;
+    locked.current = true;
+    const request = ++version.current;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await repository.load();
+      if (active.current && request === version.current) {
+        setSnapshot(result);
+        setToday(swedenToday());
+        setStale(false);
+      }
+    } catch {
+      if (active.current && request === version.current) {
+        setError("Could not load your finances. Check your connection and refresh.");
+        setStale(true);
+      }
+    } finally {
+      if (request === version.current) {
+        locked.current = false;
+        if (active.current) setBusy(false);
+      }
+    }
+  }, [repository]);
+
+  useEffect(() => {
+    active.current = true;
+    void refresh();
+    return () => { active.current = false; version.current++; locked.current = false; };
+  }, [refresh]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(swedenToday()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function run(operation: () => Promise<void>): Promise<boolean> {
+    if (locked.current || stale || signingOut) return false;
+    locked.current = true;
+    setBusy(true);
+    setError("");
+    let saved = false;
+    try {
+      await operation();
+      saved = true;
+    } catch (reason) {
+      if (active.current) setError(reason instanceof Error ? reason.message : "Could not save your change.");
+    }
+    try {
+      const result = await repository.load();
+      if (active.current) {
+        setSnapshot(result);
+        setToday(swedenToday());
+        setStale(false);
+      }
+    } catch {
+      if (active.current) {
+        setStale(true);
+        setError(saved ? "Change saved, but refresh failed. Refresh before making another change." :
+          "Change could not be confirmed. Refresh before retrying.");
+      }
+    } finally {
+      locked.current = false;
+      if (active.current) setBusy(false);
+    }
+    return saved;
+  }
+
+  const disabled = busy || stale || signingOut;
+  return (
+    <main className="finance-shell">
+      <header className="finance-header">
+        <div><p className="eyebrow">PERSONAL FINANCE · SEK</p><h1>Money Monkeys</h1></div>
+        <div className="account-actions"><span className="muted">{email}</span>
+          <button disabled={busy || signingOut} className="secondary" onClick={onSignOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>
+      </header>
+      <nav className="finance-nav" aria-label="Finance navigation">
+        <button aria-pressed={screen === "bills"} disabled={busy || signingOut} onClick={() => setScreen("bills")}>Bills</button>
+        <button aria-pressed={screen === "cash-flow"} disabled={busy || signingOut} onClick={() => setScreen("cash-flow")}>Cash flow</button>
+        <button className="secondary refresh" disabled={busy || signingOut} onClick={() => void refresh()}>Refresh</button>
+      </nav>
+      {signOutError && <p className="error" role="alert">{signOutError}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {busy && <p className="muted" role="status">{snapshot ? "Updating finances…" : "Loading finances…"}</p>}
+      {!snapshot && !busy && <p className="empty">Refresh to load your finances.</p>}
+      {snapshot && (screen === "bills"
+        ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
+        : <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}
+    </main>
+  );
+}
