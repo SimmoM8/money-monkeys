@@ -76,6 +76,9 @@ export function parseArgs(argv: readonly string[]): Parsed {
   const args = argv.filter((arg) => arg !== "--json");
   if (!args.length || (args.length === 1 && ["help", "--help", "-h"].includes(args[0]!))) return { json, command: { kind: "help" } };
   const top = args.shift();
+  if (!top || !["login", "logout", "whoami", "overview", "bills", "tx"].includes(top)) {
+    throw new Error("Unknown command. Use --help.");
+  }
   const kind = top === "bills" || top === "tx" ? top + "-" + args.shift() : top;
   if (!kind || !Object.hasOwn(specs, kind)) throw new Error("Unknown command. Use --help.");
   const spec = specs[kind]!;
