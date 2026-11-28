@@ -34,3 +34,7 @@ After the original v1 migration, apply migrations/20261128040000_v1_1_categories
 ## v1.2 upgrade
 
 Apply migrations/20261128050000_v1_2_income_sources.sql once after v1.1. The live v1.1 migration is recorded as 20261128033336; do not reapply the previous migration. The new migration only creates income_sources, its index, constraints, timestamp trigger, grants and RLS. Test all three RLS scripts in a disposable project. Apply before upgrading clients. See ../docs/V1.2.md.
+
+## v1.3 upgrade
+
+Apply migrations/20261128060000_v1_3_current_balance.sql once after v1.2 (recorded live as 20261128034707). Do not reapply earlier migrations. It only creates current_balances, grants, RLS and a server timestamp trigger; no backfill or changes to existing data. Test all RLS scripts in a disposable project before deploying. Apply before upgrading clients. See ../docs/V1.3.md.
