@@ -7,7 +7,7 @@ function clean(value: string): string {
 
 export function table(headers: string[], rows: string[][]): string {
   const cleanRows = [headers, ...rows].map((row) => row.map(clean));
-  const widths = headers.map((_, i) => Math.max(...cleanRows.map((row) => row[i]?.length ?? 0)));
+  const widths = headers.map((_, i) => cleanRows.reduce((max, row) => Math.max(max, row[i]?.length ?? 0), 0));
   const line = (row: string[]) => widths.map((width, i) => (row[i] ?? "").padEnd(width)).join("  ").trimEnd();
   return [line(cleanRows[0]!), widths.map((width) => "-".repeat(width)).join("  "),
     ...cleanRows.slice(1).map(line)].join("\n");
