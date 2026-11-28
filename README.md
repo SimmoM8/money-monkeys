@@ -6,3 +6,5 @@ Personal finance app for Benjamin and Grok: bills, due dates and monthly money i
 See [Release and setup](docs/RELEASE.md), [Grok CLI](docs/GROK.md), [Mobile](apps/mobile/README.md), and [Security](docs/SECURITY.md). The desktop release targets an unsigned macOS DMG with optional Expo mobile and local CLI clients.
 
 See [v1.1 upgrade and features](docs/V1.1.md) for categories, subscriptions and debts. Apply the new database migration before using v1.1 clients.
+
+See [v1.2 forecast and upgrade](docs/V1.2.md) for income sources and 12-month projections. Apply the additive migration before upgrading.
