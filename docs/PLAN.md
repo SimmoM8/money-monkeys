@@ -45,6 +45,6 @@ Bank links (Enable Banking, Handelsbanken and Klarna), automatic import, budgets
 ## Approved post-v1 roadmap
 
 - [x] v1.1 — managed spending/income categories; subscriptions and memberships; debts and payoff estimates. PR #10 merged (5798624); owner verified 112 tests, typecheck, desktop web build and CI; live migration recorded as 20261128033336.
-- [ ] v1.2 — 12-month forecast of expected income, expenses (recurring bills, subscriptions, debt instalments) and savings; income sources, desktop chart/table, mobile list and CLI. Implemented in feat/v1.2; pending tests and migration/runtime acceptance. Overlap deduplication not required in v1.2; assumption documented in V1.2.md.
-- [ ] v1.3 — payday safe-to-spend view and CLI due-soon commands for reminders.
+- [x] v1.2 — 12-month forecast and income sources. PR #11 merged (69e0c38); owner verified 141 tests, typecheck, build, largest chunk 230 kB and CI; live migration recorded as 20261128034707.
+- [ ] v1.3 — payday safe-to-spend, manual balance, unified due-soon view and Grok CLI reminders. Implemented in feat/v1.3; pending tests, migration and runtime acceptance (V1.3.md).
 - [ ] v2 — bank sync, explicitly outside the present release.
