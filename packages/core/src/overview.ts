@@ -8,9 +8,15 @@ export type MonthlyCashFlow = ReturnType<typeof monthlySummary> & { month: strin
 
 export function lastSixMonths(transactions: readonly Transaction[], month: string): MonthlyCashFlow[] {
   monthBounds(month);
-  const months = new Set(Array.from({ length: 6 }, (_, index) => shiftMonth(month, index - 5)));
-  // shiftMonth clamps out-of-range dates; omit duplicates and months outside the interval.
-  return [...months].filter((value) => value <= month).sort().map((value) => ({
+  const months = [month];
+  let cursor = month;
+  for (let index = 1; index < 6; index++) {
+    const previous = shiftMonth(cursor, -1);
+    if (previous === cursor) break;
+    months.unshift(previous);
+    cursor = previous;
+  }
+  return months.map((value) => ({
     month: value, ...monthlySummary(transactions, value),
   }));
 }
