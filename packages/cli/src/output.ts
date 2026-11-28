@@ -22,8 +22,14 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 export function renderResult(result: Result, json: boolean): string {
   if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
   switch (result.kind) {
+    case "forecast": return ["Full calendar month projections (not actual transactions)", table(
+      ["Month", "Expected income", "Expected expenses", "Savings", "Cumulative"],
+      result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.expenseOre), formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
+    )].join("\n");
     case "catalog-list": {
       const { section, rows, totals } = result.data;
+      if (section === "income") return table(["ID", "Name", "Monthly amount", "Pay day", "Category", "Active"], rows.flatMap((row) =>
+        "pay_day" in row ? [[row.id, row.name, formatSek(row.amount_ore), String(row.pay_day), row.category, String(row.active)]] : []));
       if (section === "categories") return table(["ID", "Key", "Name", "Kind"], rows.flatMap((row) =>
         "kind" in row ? [[row.id, row.key, row.name, row.kind]] : []));
       if (section === "subscriptions") return [
