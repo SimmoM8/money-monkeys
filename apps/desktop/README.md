@@ -46,11 +46,11 @@ Set VITE_SUPABASE_URL to your hosted project URL and VITE_SUPABASE_PUBLISHABLE_K
 
 ## Bills and cash flow
 
-After authentication, Bills opens with outstanding overdue occurrences and the next 30 days. Due soon means within seven calendar days. Use By month for historical/future occurrences and All schedules to edit or cancel future or cancelled schedules. Add bills with their first due date; monthly recurrence clamps short months to the last day without drifting.
+After authentication, Overview opens by default. Bills lists outstanding overdue occurrences and the next 30 days. Due soon means within seven calendar days. Use By month for historical/future occurrences and All schedules to edit or cancel future or cancelled schedules. Add bills with their first due date; monthly recurrence clamps short months to the last day without drifting.
 
 Record payment defaults to the outstanding amount; enter the actual payment date and reduce the amount for a partial payment. This creates a linked expense once. Mark unpaid is a correction only: it deletes that occurrence's recorded payments after confirmation. It is not a refund. A one-off bill's stored paid flag does not create cash movement; its displayed balance comes from linked expenses. Do not separately enter a manual expense for a linked bill payment. Cancel schedules with existing payments rather than deleting them. Editing a schedule's amount affects all occurrences; cancel and create a replacement if terms change. The existing schema has no effective-dated amount history.
 
-Cash flow filters transactions by actual calendar month in Sweden and shows income, expenses and net. Add/edit/delete manual transactions; linked bill expenses can be edited/deleted here as well, updating the derived bill balance. Refresh pulls any changes from external clients. The desktop serialises writes and refreshes before recording payments, but the current schema has no atomic cross-device settlement operation; avoid simultaneous edits of the same occurrence from another client.
+Cash flow filters transactions by actual calendar month in Sweden and shows income, expenses and net. Add/edit/delete manual transactions; linked bill expenses can be edited/deleted here as well, updating the derived bill balance. Edited linked amounts cannot exceed the bill amount minus all other payments for the same occurrence; the repository rechecks the limit before updating. Refresh pulls any changes from external clients. The desktop serialises writes and refreshes before recording payments, but the current schema has no atomic cross-device settlement operation; avoid simultaneous edits of the same occurrence from another client.
 
 ## Milestones 5–6 verification
 
@@ -63,3 +63,13 @@ pnpm --filter @money-monkeys/desktop dev
 ```
 
 Use a disposable Supabase project/test account with synthetic records; do not test destructive operations on real financial data. Verify bill CRUD, cancellation, short-month recurrence, late/partial payment, mark unpaid, transaction CRUD, refresh, sign-out and monthly totals. No additional database migration is required.
+
+## Overview (milestone 7)
+
+Overview shows the current Swedish calendar month's actual income, expenses and net, plus the outstanding amount of all bill occurrences due within that month. Older overdue balances are listed separately, not added to the monthly outstanding total. The next-seven-days list includes today through seven calendar days ahead, even across a month boundary. Paid and cancelled occurrences are excluded from both lists. Mark paid opens the existing payment form with the remaining amount and today's actual payment date prefilled; confirm or adjust before saving.
+
+The six-month chart includes the current month and five preceding calendar months, including zero-activity months. It uses SVG with a shared scale for both series and an exact-value table, without adding dependencies. Current-month totals follow the existing cash flow definition (all recorded transactions dated in that calendar month).
+
+Verification: run pnpm test, pnpm typecheck and pnpm --filter @money-monkeys/desktop build:web. Open the signed-in desktop app with a disposable test account. Check empty data, partial and late payments, dates across month boundaries, refresh, overview navigation and the chart. Test editing a linked payment with other payments present: the maximum is the original bill amount less the other payments, not less the payment being edited. The original amount is permitted if within that cap. If other payments already cover the bill, delete an incorrect extra payment instead. Client-side checks are not an atomic multi-client database settlement operation.
+
+No database migration, new dependency or lockfile change is needed for milestone 7.
