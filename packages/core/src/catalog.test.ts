@@ -38,8 +38,8 @@ describe("subscriptions", () => {
   it("validates money, cycle, renewal and status", () => {
     const draft = { ...catalogDraft("subscriptions", "2026-11-28"), name: "Synthetic", amount: "12,34" };
     expect(parseCatalog("subscriptions", draft)).toMatchObject({ input: { amount_ore: 1234, billing_cycle: "monthly", next_renewal: "2026-11-28" } });
-    for (const patch of [{ amount: "0" }, { cycle: "weekly" }, { renewal: "2026-02-29" }, { status: "paused" }]) {
-      expect(() => parseCatalog("subscriptions", { ...draft, ...patch })).toThrow();
+    for (const [field, value] of [["amount", "0"], ["cycle", "weekly"], ["renewal", "2026-02-29"], ["status", "paused"]] as const) {
+      expect(() => parseCatalog("subscriptions", { ...draft, [field]: value })).toThrow();
     }
   });
   it("annualizes active costs and rounds the monthly equivalent once", () => {
