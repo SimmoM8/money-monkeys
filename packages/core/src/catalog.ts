@@ -48,6 +48,12 @@ function choice<T extends string>(value: string | undefined, allowed: readonly T
   return value as T;
 }
 
+/** Preserve existing assignment keys exactly; labels, not keys, are renamed. */
+export function categoryKey(value: string): string {
+  text(value, "category");
+  return value;
+}
+
 export function parseBalance(value: string): number {
   return /^0+(?:[.,]0{1,2})?$/.test(value.trim()) ? 0 : parseSek(value);
 }
@@ -62,7 +68,7 @@ export function parseCatalog(section: CatalogSection, draft: CatalogDraft, exist
   if (section === "subscriptions") return { section, input: {
     name: text(draft.name, "name"), amount_ore: parseSek(draft.amount ?? ""),
     billing_cycle: choice(draft.cycle, ["monthly", "yearly"], "billing cycle"),
-    next_renewal: requireDate(draft.renewal ?? ""), category: text(draft.category, "category"),
+    next_renewal: requireDate(draft.renewal ?? ""), category: categoryKey(draft.category ?? ""),
     status: choice(draft.status, ["active", "cancelled"], "status"),
   } };
   const original = parseSek(draft.original ?? "");
