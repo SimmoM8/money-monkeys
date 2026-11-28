@@ -69,6 +69,17 @@ describe("private CLI session files", () => {
       expect((await readdir(join(directory, "session.lock"))).length).toBe(1);
     });
   });
+  it("prevents a recovered owner from persisting a rotated session", async () => {
+    await expect(withSessionLock(directory, async () => {
+      const lock = join(directory, "session.lock");
+      const [name] = await readdir(lock);
+      const old = new Date(Date.now() - 121_000);
+      await utimes(join(lock, name!), old, old);
+      await withSessionLock(directory, async () => { await saveSession(directory, session); });
+      await saveSession(directory, { ...session, refreshToken: "obsolete" });
+    })).rejects.toThrow("lock expired");
+    expect(await readSession(directory)).toEqual(session);
+  });
   it("rejects permissive session files and symlinks", async () => {
     const path = join(directory, "session.json");
     await writeFile(path, JSON.stringify(session), { mode: 0o600 });
