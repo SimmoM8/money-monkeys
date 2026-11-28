@@ -1,6 +1,6 @@
 import { useState } from "react";
 import MonthPicker from "./MonthPicker";
-import { formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
+import { categoryLabel, formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
   type Transaction } from "@money-monkeys/core";
 import TransactionForm from "./TransactionForm";
 
@@ -45,7 +45,7 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
       {rows.length === 0 && <p className="empty">No transactions recorded for this month.</p>}
       <div className="record-list">{rows.map((row) => (
         <article className="record" key={row.id}>
-          <div><h3>{row.description}</h3><p className="muted">{row.transaction_date} · {row.category} · {row.direction === "income" ? "Income" : "Expense"}</p>
+          <div><h3>{row.description}</h3><p className="muted">{row.transaction_date} · {categoryLabel(snapshot.categories, row.category)} · {row.direction === "income" ? "Income" : "Expense"}</p>
             {row.bill_id && <p className="muted">Bill: {billTitles.get(row.bill_id) ?? "Linked bill"} · due {row.occurrence_date}</p>}
             {row.notes && <p>{row.notes}</p>}</div>
           <strong className={row.direction === "income" ? "positive" : ""}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</strong>
