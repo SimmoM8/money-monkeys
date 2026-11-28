@@ -34,7 +34,7 @@ const storage = {
     return chunks.join("");
   },
   async setItem(key: string, value: string): Promise<void> {
-    const old = await manifest(key);
+    const old = await manifest(key).catch(() => null);
     const generation = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
     // Encode UTF-16 as ASCII to avoid splitting a surrogate pair across native calls.
     const encoded = encodeURIComponent(value);
@@ -54,7 +54,7 @@ const storage = {
     await clearChunks(key, old).catch(() => undefined);
   },
   async removeItem(key: string): Promise<void> {
-    const old = await manifest(key);
+    const old = await manifest(key).catch(() => null);
     await SecureStore.deleteItemAsync(key, STORE_OPTIONS);
     await clearChunks(key, old);
   },
