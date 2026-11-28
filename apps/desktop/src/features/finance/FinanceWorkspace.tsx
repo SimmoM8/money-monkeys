@@ -3,6 +3,7 @@ import { createFinanceRepository, swedenToday, type FinanceSnapshot, type MoneyM
 import BillsScreen from "./BillsScreen";
 import OverviewScreen from "./OverviewScreen";
 import CashFlowScreen from "./CashFlowScreen";
+import CatalogScreen from "./CatalogScreen";
 
 type Props = {
   client: MoneyMonkeysClient;
@@ -15,7 +16,7 @@ type Props = {
 
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
-  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow">("overview");
+  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts">("overview");
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [stale, setStale] = useState(false);
@@ -106,6 +107,9 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         <button aria-pressed={screen === "overview"} disabled={busy || signingOut} onClick={() => setScreen("overview")}>Overview</button>
         <button aria-pressed={screen === "bills"} disabled={busy || signingOut} onClick={() => setScreen("bills")}>Bills</button>
         <button aria-pressed={screen === "cash-flow"} disabled={busy || signingOut} onClick={() => setScreen("cash-flow")}>Cash flow</button>
+        <button aria-pressed={screen === "categories"} disabled={busy || signingOut} onClick={() => setScreen("categories")}>Categories</button>
+        <button aria-pressed={screen === "subscriptions"} disabled={busy || signingOut} onClick={() => setScreen("subscriptions")}>Subscriptions</button>
+        <button aria-pressed={screen === "debts"} disabled={busy || signingOut} onClick={() => setScreen("debts")}>Debts</button>
         <button className="secondary refresh" disabled={busy || signingOut} onClick={() => void refresh()}>Refresh</button>
       </nav>
       {signOutError && <p className="error" role="alert">{signOutError}</p>}
@@ -116,7 +120,9 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         ? <OverviewScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "bills"
         ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
-        : <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}
+        : screen === "cash-flow"
+        ? <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
+        : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}
     </main>
   );
 }
