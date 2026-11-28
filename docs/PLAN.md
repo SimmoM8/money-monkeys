@@ -8,8 +8,8 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 - [x] 2. Desktop shell — scaffold Tauri v2 with React, Vite and TypeScript. Done when a window opens on macOS.
 - [x] 3. Supabase setup — create project, migration, Auth and RLS tests. Done when the owner can access their data and anonymous and other-user access is denied.
 - [ ] 4. Desktop authentication — sign-in and platform-appropriate session handling. Done when sign-in survives reopening the app.
-- [ ] 5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
-- [ ] 6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
+- [x] 5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
+- [x] 6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
 - [ ] 7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
 - [ ] 8. Grok integration — authenticated, restricted read/write API with user-scoped RLS; no service-role key shared with Grok. Done when synthetic test records can be created and listed without bypassing RLS.
 - [ ] 9. Expo mobile — reuse core and Supabase for a basic mobile view. Done when the same data is available on phone and Mac.
@@ -19,7 +19,9 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 
 **Milestones 3–4 status:** PR #3 merged. Owner confirmed install, typecheck, Vite build, applied migration and RLS checks. Auth redirect configuration and native sign-in/restart/magic-link checks still need confirmation; keep milestone 4 open until verified.
 
-**Milestones 5–6 status:** Bills and monthly cash flow screens, shared calculations, CRUD repository and Vitest cases implemented; awaiting local install, tests, typecheck, build and synthetic CRUD verification. Regenerate the pnpm lockfile before merging.
+**Milestones 5–6 status:** PR #4 merged. Owner verified installation, 19 Vitest tests, typecheck, Vite build and rolled-back live-schema write smoke tests (month-end clamping, payment dates, optimistic locking and schedule protection).
+
+**Milestone 7 status:** Overview is the default signed-in screen. Current-month cash flow, outstanding bills due this month, overdue and seven-day due windows, six-month history and quick payment actions implemented. Linked payment edits are capped in the form and rechecked before updating. Keep milestone 7 open until the new tests, build and desktop smoke checks are verified.
 
 ## Data decisions
 

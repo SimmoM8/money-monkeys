@@ -15,3 +15,7 @@ export type { BillOccurrence } from "./bills";
 export { transactionsForMonth, monthlySummary } from "./cash-flow";
 export { createFinanceRepository } from "./finance-repository";
 export type { FinanceRepository, FinanceSnapshot } from "./finance-repository";
+
+export { buildOverview, lastSixMonths } from "./overview";
+export type { FinanceOverview, MonthlyCashFlow } from "./overview";
+export { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";

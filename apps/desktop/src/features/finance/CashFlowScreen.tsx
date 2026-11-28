@@ -30,7 +30,7 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
         <div><p>Net cash flow</p><strong className={summary.netOre < 0 ? "negative" : "positive"}>{formatSek(summary.netOre)}</strong></div>
       </div>
       {editor && <TransactionForm key={editor === "new" ? "new" : editor.id}
-        row={editor === "new" ? null : editor} today={month === today.slice(0, 7) ? today : month + "-01"} busy={busy}
+        row={editor === "new" ? null : editor} snapshot={snapshot} today={month === today.slice(0, 7) ? today : month + "-01"} busy={busy}
         onCancel={() => setEditor(null)} onSave={async (input) => {
           const success = await run(() => editor === "new" ? repository.addTransaction(input) :
             repository.updateTransaction(editor, {

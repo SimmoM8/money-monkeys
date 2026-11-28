@@ -151,3 +151,33 @@ h1 { margin: 12px 0; font-size: clamp(2rem, 5vw, 3rem); }
   .pill[data-tone="Due soon"], .pill[data-tone="Due today"] { color: #f0c27b; }
   .finance-shell { color-scheme: dark; }
 }
+
+/* Overview */
+.overview-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.overview-due-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.overview-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+.overview-due-list { margin-top: 12px; }
+.overview-due-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.overview-due-row button { grid-column: 1 / -1; justify-self: start; font-size: 0.875rem; }
+.overview-bill-name { min-width: 0; overflow-wrap: anywhere; }
+.overview-due-row > strong { max-width: 100%; overflow-wrap: anywhere; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.875rem; }
+.chart-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.chart-legend i { width: 10px; height: 10px; border-radius: 2px; }
+.chart-income { fill: #568655; background: #568655; }
+.chart-expense { fill: #a77753; background: #a77753; }
+.chart-scale { margin-top: 16px !important; }
+.cash-flow-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.chart-gridline { stroke: var(--line); stroke-width: 1; }
+.chart-label { fill: var(--muted); font-size: 11px; }
+.chart-details { margin-top: 8px; font-size: 0.875rem; }
+.chart-details summary { cursor: pointer; }
+.chart-details table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.chart-details th, .chart-details td { padding: 8px; border-top: 1px solid var(--line); text-align: right; overflow-wrap: anywhere; }
+.chart-details th:first-child { text-align: left; }
+@media (max-width: 840px) { .overview-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .overview-due-grid { grid-template-columns: 1fr; } }
+@media (prefers-color-scheme: dark) {
+  .chart-income { fill: #8ab886; background: #8ab886; }
+  .chart-expense { fill: #d3a27e; background: #d3a27e; }
+}
