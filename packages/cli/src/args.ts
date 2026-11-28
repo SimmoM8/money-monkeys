@@ -1,9 +1,13 @@
-import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft, requireForecastMonths, DEFAULT_FORECAST_MONTHS } from "@money-monkeys/core";
+import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft, requireForecastMonths, DEFAULT_FORECAST_MONTHS, DEFAULT_DUE_DAYS, requireDueDays, parseCurrentBalance } from "@money-monkeys/core";
 
 export type Command =
   | { kind: "catalog-list"; section: CatalogSection }
   | { kind: "catalog-add"; section: CatalogSection; draft: CatalogDraft }
   | { kind: "catalog-update"; section: CatalogSection; id: string; draft: CatalogDraft }
+  | { kind: "due"; days: number }
+  | { kind: "safe-to-spend" }
+  | { kind: "balance-show" }
+  | { kind: "balance-set"; amountOre: number }
   | { kind: "forecast"; months: number }
   | { kind: "help" }
   | { kind: "login"; refreshToken: boolean }
@@ -24,6 +28,7 @@ const specs: Record<string, { values: string[]; switches?: string[] }> = {
   login: { values: [], switches: ["refresh-token"] },
   logout: { values: [] }, whoami: { values: [] }, overview: { values: [] },
   forecast: { values: ["months"] },
+  due: { values: ["days"] }, "safe-to-spend": { values: [] },
   "bills-list": { values: [] },
   "bills-add": { values: ["title", "amount", "due", "recurrence", "category", "notes"] },
   "bills-update": { values: ["id", "title", "amount", "due", "recurrence", "category", "notes", "status"] },
@@ -51,6 +56,7 @@ export const HELP = [
   "debts list | add --creditor TEXT --original SEK --remaining SEK --instalment SEK --due-day 1..31 [--notes TEXT]",
   "debts update --id UUID [any add field]",
   "forecast [--months 1..120]",
+  "due [--days 0..366] | safe-to-spend | balance show | balance set SEK",
   "income list | add --name TEXT --amount SEK --pay-day 1..31 [--category KEY] [--active true|false]",
   "income update --id UUID [any add field]",
   "Use --json anywhere for one JSON result. No credentials in arguments.",
@@ -89,6 +95,11 @@ export function parseArgs(argv: readonly string[]): Parsed {
   const args = argv.filter((arg) => arg !== "--json");
   if (!args.length || (args.length === 1 && ["help", "--help", "-h"].includes(args[0]!))) return { json, command: { kind: "help" } };
   const top = args.shift();
+  if (top === "balance") {
+    if (args.length === 1 && args[0] === "show") return { json, command: { kind: "balance-show" } };
+    if (args.length === 2 && args[0] === "set") return { json, command: { kind: "balance-set", amountOre: parseCurrentBalance(args[1]!) } };
+    throw new Error("Use balance show or balance set SEK.");
+  }
   if (top === "categories" || top === "subscriptions" || top === "debts" || top === "income") {
     const action = args.shift();
     if (action === "list" && args.length === 0) return { json, command: { kind: "catalog-list", section: top } };
@@ -119,7 +130,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     if (!id || !Object.keys(draft).length) throw new Error("Provide --id and at least one field to update.");
     return { json, command: { kind: "catalog-update", section: top, id, draft } };
   }
-  if (!top || !["login", "logout", "whoami", "overview", "forecast", "bills", "tx"].includes(top)) {
+  if (!top || !["login", "logout", "whoami", "overview", "forecast", "due", "safe-to-spend", "bills", "tx"].includes(top)) {
     throw new Error("Unknown command. Use --help.");
   }
   const kind = top === "bills" || top === "tx" ? top + "-" + args.shift() : top;
@@ -144,6 +155,13 @@ export function parseArgs(argv: readonly string[]): Parsed {
   };
   let command: Command;
   switch (kind) {
+    case "due": {
+      const value = flags.get("days");
+      if (value !== undefined && !/^\d+$/.test(value)) throw new Error("Due days must be an integer from 0 to 366.");
+      command = { kind, days: requireDueDays(value === undefined ? DEFAULT_DUE_DAYS : Number(value)) };
+      break;
+    }
+    case "safe-to-spend": command = { kind }; break;
     case "forecast": {
       const value = flags.get("months");
       if (value !== undefined && !/^\d+$/.test(value)) throw new Error("Forecast months must be an integer from 1 to 120.");
