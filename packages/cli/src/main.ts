@@ -1,0 +1,83 @@
+import { createFinanceRepository, swedenToday } from "@money-monkeys/core";
+import { parseArgs, HELP } from "./args";
+import { executeFinance, type Result } from "./commands";
+import { renderResult, renderError } from "./output";
+import { authClient, login, logout, restore } from "./auth";
+import { configDirectory, readConfig, withSessionLock } from "./session-store";
+
+// Never emit raw SDK, filesystem or network errors: they can contain credentials.
+const SAFE_ERRORS = new Set([
+  "CLI config directory must be owned by you and have mode 700.",
+  "Could not open private CLI file.", "CLI files must be owned by you, regular files with mode 600.",
+  "Invalid private CLI file.", "Invalid CLI configuration or session.",
+  "Configure a Supabase URL and sb_publishable_ key using env or config.json. Secret keys are not accepted.",
+  "Invalid Supabase project URL.", "Use an HTTPS hosted Supabase project URL without a path.",
+  "Invalid stored session. Remove it locally and sign in again.",
+  "CLI session is locked. Finish the other command before retrying.",
+  "Interactive login requires a terminal. Use --refresh-token for noninteractive login.", "Login cancelled.",
+  "Provide the refresh token via a secure stdin pipe or environment, not argv.", "Invalid refresh token input.",
+  "Session owner changed. Sign in again.", "Could not verify the authenticated user. Sign in again.",
+  "Already signed in locally. Log out before starting another session.",
+  "Refresh-token login failed. Obtain a fresh token securely.", "Enter a valid email address.",
+  "Password is required.", "Sign-in failed. Check your credentials.",
+  "Not signed in. Run money-monkeys login.",
+  "Saved session belongs to another Supabase project. Restore the original config before logout.",
+  "Saved session belongs to another project. Restore the original config before logout.",
+  "Could not refresh session. Check connectivity or sign in again.",
+  "Local session removed, but server revocation could not be confirmed.",
+  "Bill not found.", "Transaction not found.", "Active bill occurrence not found.",
+  "Could not load bills.", "Could not load transactions.", "Could not add the bill.",
+  "Could not edit bill. A schedule with payments cannot change its due date or recurrence.",
+  "Bill changed elsewhere. Refresh and retry.",
+  "Could not delete bill. Cancel a schedule with linked payments instead.",
+  "Could not add transaction.", "Could not delete transaction.", "Transaction changed elsewhere. Refresh and retry.",
+  "Bill or payments changed elsewhere. Refresh and retry.",
+  "Payment must be positive and no greater than the outstanding amount.",
+  "Amount exceeds the supported integer range.",
+]);
+
+function safeError(reason: unknown): string {
+  return reason instanceof Error && SAFE_ERRORS.has(reason.message)
+    ? reason.message : "Command failed. Check your configuration and connection; refresh before retrying a write.";
+}
+
+export async function main(argv: string[]): Promise<void> {
+  const json = argv.includes("--json");
+  const fail = (message: string) => {
+    (json ? process.stdout : process.stderr).write(renderError(message, json) + "\n");
+    process.exitCode = 1;
+  };
+  let parsed;
+  try { parsed = parseArgs(argv); }
+  catch (reason) {
+    // All parser errors are fixed messages with no user-provided values.
+    fail(reason instanceof Error ? reason.message : "Invalid arguments.");
+    return;
+  }
+  try {
+    const { command } = parsed;
+    if (command.kind === "help") {
+      process.stdout.write(renderResult({ kind: "help", data: { usage: HELP } }, json) + "\n");
+      return;
+    }
+    const directory = configDirectory();
+    const result = await withSessionLock(directory, async (): Promise<Result> => {
+      const config = await readConfig(directory, process.env);
+      const client = authClient(config);
+      if (command.kind === "login") {
+        const user = await login(client, config, directory, command.refreshToken);
+        return { kind: "login", data: { userId: user.id, email: user.email ?? null } };
+      }
+      if (command.kind === "logout") {
+        await logout(client, config, directory);
+        return { kind: "logout", data: { signedOut: true } };
+      }
+      const user = await restore(client, config, directory);
+      if (command.kind === "whoami") {
+        return { kind: "whoami", data: { userId: user.id, email: user.email ?? null } };
+      }
+      return executeFinance(command, createFinanceRepository(client, user.id), swedenToday());
+    });
+    process.stdout.write(renderResult(result, json) + "\n");
+  } catch (reason) { fail(safeError(reason)); }
+}
