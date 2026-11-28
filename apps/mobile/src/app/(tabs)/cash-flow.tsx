@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
+import { categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
@@ -59,6 +59,11 @@ export default function CashFlow() {
       <Card><Text style={styles.muted}>Money in</Text><Text style={styles.amount}>{formatSek(summary.incomeOre)}</Text>
         <Text style={styles.muted}>Money out</Text><Text style={styles.amount}>{formatSek(summary.expenseOre)}</Text>
         <Text style={styles.muted}>Net cash flow</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
+      <Text style={styles.heading}>By category</Text>
+      {categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
+        <Text style={styles.heading}>{categoryLabel(snapshot?.categories ?? [], row.key)}</Text>
+        <Text style={styles.text}>In {formatSek(row.incomeOre)} · Out {formatSek(row.expenseOre)}</Text>
+      </Card>)}
       {!adding && <Button title="Add transaction" disabled={disabled} onPress={() => setAdding(true)} />}
       {adding && <AddTransaction month={month} onClose={(date) => { setAdding(false); if (date) setMonth(date.slice(0, 7)); }} />}
       {rows.length === 0 && <Text style={styles.muted}>No transactions in this month.</Text>}
