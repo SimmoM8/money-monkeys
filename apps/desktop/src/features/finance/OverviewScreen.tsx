@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { buildOverview, dueLabel, formatSek, type BillOccurrence, type FinanceRepository,
+import { buildOverview, formatSek, type BillOccurrence, type FinanceRepository,
   type FinanceSnapshot } from "@money-monkeys/core";
 import CashFlowChart from "./CashFlowChart";
 import PaymentForm from "./PaymentForm";
+import PaydayCard from "./PaydayCard";
 
 type Props = {
   snapshot: FinanceSnapshot;
@@ -11,29 +12,6 @@ type Props = {
   busy: boolean;
   run: (operation: () => Promise<void>) => Promise<boolean>;
 };
-
-function DueList({ title, empty, rows, today, busy, onPay }: {
-  title: string; empty: string; rows: BillOccurrence[]; today: string; busy: boolean;
-  onPay: (row: BillOccurrence) => void;
-}) {
-  return (
-    <section className="overview-panel">
-      <h3>{title} <span className="muted">({rows.length})</span></h3>
-      {rows.length === 0 ? <p className="muted">{empty}</p> : (
-        <div className="overview-due-list">{rows.map((row) => (
-          <article className="overview-due-row" key={row.bill.id + ":" + row.dueDate}>
-            <div className="overview-bill-name">
-              <strong>{row.bill.title}</strong>
-              <p className="muted">{row.dueDate} · {dueLabel(row, today)}{row.status === "partial" ? " · Partially paid" : ""}</p>
-            </div>
-            <strong>{formatSek(row.remainingOre)}</strong>
-            <button type="button" disabled={busy} onClick={() => onPay(row)}>Mark paid</button>
-          </article>
-        ))}</div>
-      )}
-    </section>
-  );
-}
 
 export default function OverviewScreen({ snapshot, repository, today, busy, run }: Props) {
   const data = useMemo(() => buildOverview(snapshot.bills, snapshot.transactions, today), [snapshot, today]);
@@ -59,12 +37,8 @@ export default function OverviewScreen({ snapshot, repository, today, busy, run 
           if (success) setPayment(null);
           return success;
         }} />}
-      <div className="overview-due-grid">
-        <DueList title="Overdue bills" empty="No overdue bills." rows={data.overdue}
-          today={today} busy={busy || payment !== null} onPay={setPayment} />
-        <DueList title="Due in the next 7 days" empty="No outstanding bills due in the next seven days."
-          rows={data.dueSoon} today={today} busy={busy || payment !== null} onPay={setPayment} />
-      </div>
+      <PaydayCard snapshot={snapshot} repository={repository} today={today} busy={busy} run={run}
+        onPay={setPayment} paymentOpen={payment !== null} />
       <CashFlowChart history={data.history} />
     </section>
   );
