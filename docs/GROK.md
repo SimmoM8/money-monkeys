@@ -127,3 +127,33 @@ See [V1.1.md](V1.1.md) for all nine categories/subscriptions/debts list, add and
 ## v1.2 forecast and income
 
 Use forecast [--months N] --json (default 12, range 1–120), income list, income add and income update with the existing authenticated local runner. See [V1.2.md](V1.2.md) for flags, exact JSON amounts and full-calendar-month assumptions. The forecast is read-only and income sources never post transactions. Apply the v1.2 migration first.
+
+## v1.3 daily reminders and payday
+
+After applying the v1.3 migration, use the existing trusted local authenticated runner:
+
+```sh
+mm due --days 3 --json
+mm safe-to-spend --json
+mm balance show --json
+mm balance set 123.45 --json
+```
+
+All successful JSON responses are single-line objects with ok=true, command and data. Errors retain ok=false, error and a nonzero exit status. No secrets or owner identifiers are included in these new DTOs. All amounts are signed integer öre (inputs are SEK strings), all dates YYYY-MM-DD in Europe/Stockholm except asOf, a server ISO timestamp. Example synthetic responses:
+
+```json
+{"ok":true,"command":"due","data":{"today":"2026-02-25","through":"2026-02-28","days":3,"totalOre":12000,"items":[{"source":"bill","id":"00000000-0000-4000-8000-000000000001","name":"Synthetic bill","dueDate":"2026-02-28","amountOre":12000,"overdue":false,"canMarkPaid":true}]}}
+```
+
+```json
+{"ok":true,"command":"safe-to-spend","data":{"today":"2026-02-25","payday":"2026-03-01","daysUntilPayday":4,"balance":{"amountOre":15000,"asOf":"2026-02-25T10:00:00Z"},"balanceNeedsReview":false,"dueOre":12000,"safeToSpendOre":3000,"perDayOre":750,"items":[{"source":"bill","id":"00000000-0000-4000-8000-000000000001","name":"Synthetic bill","dueDate":"2026-02-28","amountOre":12000,"overdue":false,"canMarkPaid":true}]}}
+```
+
+```json
+{"ok":true,"command":"balance-show","data":{"balance":null}}
+{"ok":true,"command":"balance-set","data":{"balance":{"amountOre":12345,"asOf":"2026-02-25T10:00:00Z"}}}
+```
+
+The due horizon defaults to 3, accepts integers 0–366, includes today through today + days inclusive and all known overdue items. Items are ordered by dueDate, source, id; use source + id + dueDate as a stable reminder deduplication key. source is bill, subscription or debt. canMarkPaid is true only for bill occurrences; use existing linked expense command with bill-id and occurrence-date after owner confirmation, never automatically pay/record a reminder. A reminder can remain overdue on later runs. Subscription next_renewal is the next unpaid renewal; debt has no historical settlement tracking. Read V1.3.md for assumptions.
+
+Safe-to-spend returns null payday/daysUntilPayday/dueOre/safeToSpendOre/perDayOre and an empty items array when no active income sources exist. Missing balance is null; if payday exists, dueOre/items are still available but spending amounts are null. On payday today perDayOre is null. A negative safeToSpendOre is a shortfall; perDayOre is zero when days remain and there is a shortfall. balanceNeedsReview warns about older snapshots or later transaction creation/update, not every possible external balance change. Never present a stale or unconfirmed manual snapshot as guaranteed spendable cash. Do not silently set a balance or change a commitment from a reminder. Daily scheduling is the caller's responsibility; no background process is added.
