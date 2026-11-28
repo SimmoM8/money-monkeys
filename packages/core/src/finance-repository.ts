@@ -1,0 +1,111 @@
+import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate } from "./database";
+import type { MoneyMonkeysClient } from "./supabase";
+import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
+
+const PAGE_SIZE = 200;
+
+export function createFinanceRepository(client: MoneyMonkeysClient, userId: string) {
+  async function listBills(): Promise<Bill[]> {
+    const rows: Bill[] = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const { data, error } = await client.from("bills").select("*").eq("user_id", userId)
+        .order("id").range(offset, offset + PAGE_SIZE - 1);
+      if (error) throw new Error("Could not load bills.");
+      rows.push(...data);
+      if (data.length < PAGE_SIZE) return rows;
+    }
+  }
+
+  async function listTransactions(): Promise<Transaction[]> {
+    const rows: Transaction[] = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const { data, error } = await client.from("transactions").select("*").eq("user_id", userId)
+        .order("id").range(offset, offset + PAGE_SIZE - 1);
+      if (error) throw new Error("Could not load transactions.");
+      rows.push(...data);
+      if (data.length < PAGE_SIZE) return rows;
+    }
+  }
+
+  async function addBill(input: BillInsert) {
+    const { error } = await client.from("bills").insert({ ...input, user_id: userId });
+    if (error) throw new Error("Could not add the bill.");
+  }
+
+  async function updateBill(bill: Bill, input: BillUpdate) {
+    const { data, error } = await client.from("bills").update(input)
+      .eq("user_id", userId).eq("id", bill.id).eq("updated_at", bill.updated_at).select("id");
+    if (error) throw new Error("Could not edit bill. A schedule with payments cannot change its due date or recurrence.");
+    if (data.length !== 1) throw new Error("Bill changed elsewhere. Refresh and retry.");
+  }
+
+  async function deleteBill(bill: Bill) {
+    const { data, error } = await client.from("bills").delete()
+      .eq("user_id", userId).eq("id", bill.id).eq("updated_at", bill.updated_at).select("id");
+    if (error) throw new Error("Could not delete bill. Cancel a schedule with linked payments instead.");
+    if (data.length !== 1) throw new Error("Bill changed elsewhere. Refresh and retry.");
+  }
+
+  async function addTransaction(input: TransactionInsert) {
+    const { error } = await client.from("transactions").insert({ ...input, user_id: userId });
+    if (error) throw new Error("Could not add transaction.");
+  }
+
+  async function updateTransaction(row: Transaction, input: TransactionUpdate) {
+    const { data, error } = await client.from("transactions").update(input)
+      .eq("user_id", userId).eq("id", row.id).eq("updated_at", row.updated_at).select("id");
+    if (error) throw new Error("Could not edit transaction.");
+    if (data.length !== 1) throw new Error("Transaction changed elsewhere. Refresh and retry.");
+  }
+
+  async function deleteTransaction(row: Transaction) {
+    const { data, error } = await client.from("transactions").delete()
+      .eq("user_id", userId).eq("id", row.id).eq("updated_at", row.updated_at).select("id");
+    if (error) throw new Error("Could not delete transaction.");
+    if (data.length !== 1) throw new Error("Transaction changed elsewhere. Refresh and retry.");
+  }
+
+  async function load() {
+    const [bills, transactions] = await Promise.all([listBills(), listTransactions()]);
+    return { bills, transactions };
+  }
+
+  async function currentOccurrence(occurrence: BillOccurrence) {
+    const snapshot = await load();
+    const current = buildOccurrences(
+      snapshot.bills.filter((bill) => bill.id === occurrence.bill.id),
+      snapshot.transactions, occurrence.dueDate, occurrence.dueDate,
+    )[0];
+    if (!current || current.bill.updated_at !== occurrence.bill.updated_at ||
+      current.paidOre !== occurrence.paidOre ||
+      current.payments.length !== occurrence.payments.length ||
+      current.payments.some((row) => !occurrence.payments.some((old) =>
+        old.id === row.id && old.updated_at === row.updated_at))) {
+      throw new Error("Bill or payments changed elsewhere. Refresh and retry.");
+    }
+    return current;
+  }
+
+  async function recordPayment(occurrence: BillOccurrence, amountOre: number, paidOn: string) {
+    const current = await currentOccurrence(occurrence);
+    await addTransaction(paymentForOccurrence(current, amountOre, paidOn));
+  }
+
+  /** Correction only: removes the selected occurrence's existing payment records. */
+  async function markUnpaid(occurrence: BillOccurrence) {
+    const current = await currentOccurrence(occurrence);
+    if (!current.payments.length) return;
+    // Keep the delete a single statement; constrain it to the reviewed payment IDs.
+    const { data, error } = await client.from("transactions").delete()
+      .eq("user_id", userId).eq("bill_id", current.bill.id)
+      .eq("occurrence_date", current.dueDate)
+      .in("id", current.payments.map((row) => row.id)).select("id");
+    if (error) throw new Error("Could not remove payment records.");
+    if (data.length !== current.payments.length) throw new Error("Payments changed elsewhere. Refresh to see the current balance.");
+  }
+
+  return { load, addBill, updateBill, deleteBill, addTransaction, updateTransaction, deleteTransaction, recordPayment, markUnpaid };
+}
+
+export type FinanceRepository = ReturnType<typeof createFinanceRepository>;
+export type FinanceSnapshot = Awaited<ReturnType<FinanceRepository["load"]>>;
