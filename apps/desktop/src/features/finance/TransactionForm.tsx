@@ -37,7 +37,7 @@ export default function TransactionForm({ row, snapshot, today, busy, onSave, on
       const amountOre = parseSek(amount);
       validatePaymentEdit(amountOre, limit);
       await onSave({ description: description.trim(), amount_ore: amountOre, direction,
-        transaction_date: requireDate(date), category: category.trim(), notes: notes.trim() || null });
+        transaction_date: requireDate(date), category, notes: notes.trim() || null });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid transaction."); }
   }
 
