@@ -4,16 +4,18 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 
 ## Milestones
 
-1. Bootstrap monorepo — pnpm workspaces, strict TypeScript, shared package and project rules. Done when pnpm install and pnpm typecheck work.
-2. Desktop shell — scaffold Tauri v2 with React, Vite and TypeScript. Done when a window opens on macOS.
-3. Supabase setup — create project, migration, Auth and RLS tests. Done when the owner can access their data and anonymous and other-user access is denied.
-4. Desktop authentication — sign-in and platform-appropriate session handling. Done when sign-in survives reopening the app.
-5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
-6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
-7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
-8. Grok integration — authenticated, restricted read/write API with user-scoped RLS; no service-role key shared with Grok. Done when synthetic test records can be created and listed without bypassing RLS.
-9. Expo mobile — reuse core and Supabase for a basic mobile view. Done when the same data is available on phone and Mac.
-10. Test and release — test recurrence, dates, totals, permissions and package the Mac app. Done when a verified usable v1 build is ready.
+- [x] 1. Bootstrap monorepo — pnpm workspaces, strict TypeScript, shared package and project rules. Done when pnpm install and pnpm typecheck work.
+- [ ] 2. Desktop shell — scaffold Tauri v2 with React, Vite and TypeScript. Done when a window opens on macOS.
+- [ ] 3. Supabase setup — create project, migration, Auth and RLS tests. Done when the owner can access their data and anonymous and other-user access is denied.
+- [ ] 4. Desktop authentication — sign-in and platform-appropriate session handling. Done when sign-in survives reopening the app.
+- [ ] 5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
+- [ ] 6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
+- [ ] 7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
+- [ ] 8. Grok integration — authenticated, restricted read/write API with user-scoped RLS; no service-role key shared with Grok. Done when synthetic test records can be created and listed without bypassing RLS.
+- [ ] 9. Expo mobile — reuse core and Supabase for a basic mobile view. Done when the same data is available on phone and Mac.
+- [ ] 10. Test and release — test recurrence, dates, totals, permissions and package the Mac app. Done when a verified usable v1 build is ready.
+
+**Milestone 2 status:** Desktop scaffold implemented; awaiting local macOS verification (`pnpm install --no-frozen-lockfile`, `pnpm typecheck`, `pnpm --filter @money-monkeys/desktop dev`, and native build). Keep the checkbox open until the window launches. The root pnpm lockfile is intentionally unchanged in the scaffold PR; regenerate it and commit the generated Rust Cargo.lock before merging.
 
 ## Data decisions
 
