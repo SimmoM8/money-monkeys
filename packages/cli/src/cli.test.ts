@@ -169,3 +169,40 @@ describe("v1.1 catalog commands", () => {
     expect(repo.saveCatalog).not.toHaveBeenCalled();
   });
 });
+
+describe("v1.2 CLI forecast and income", () => {
+  it("defaults forecast to twelve months and validates horizons", () => {
+    expect(parseArgs(["forecast", "--json"]).command).toEqual({ kind: "forecast", months: 12 });
+    expect(parseArgs(["forecast", "--months", "3"]).command).toEqual({ kind: "forecast", months: 3 });
+    for (const value of ["0", "121", "1.5", "1e1", "abc"]) expect(() => parseArgs(["forecast", "--months", value])).toThrow();
+  });
+  it("parses income add and rejects missing or invalid fields", () => {
+    expect(parseArgs(["income", "list"]).command).toEqual({ kind: "catalog-list", section: "income" });
+    expect(parseArgs(["income", "add", "--name", "Synthetic", "--amount", "10.25", "--pay-day", "31"]).command)
+      .toMatchObject({ kind: "catalog-add", section: "income" });
+    expect(() => parseArgs(["income", "add", "--name", "Synthetic", "--amount", "10"])).toThrow();
+    expect(() => parseArgs(["income", "add", "--name", "Synthetic", "--amount", "10", "--pay-day", "32"])).toThrow();
+  });
+  it("returns forecast amounts and dates in JSON and readable tables", async () => {
+    const repo = mockRepository([], []);
+    repo.load.mockResolvedValue({ bills: [], transactions: [], categories: [], subscriptions: [], debts: [], income: [{
+      ...base, id: billId, name: "Synthetic income", amount_ore: 1200, pay_day: 31, active: true,
+    }] });
+    const result = await executeFinance({ kind: "forecast", months: 2 }, repo, "2026-02-28");
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "forecast", data: { months: [
+      { month: "2026-02", incomeOre: 1200, savingsOre: 1200, cumulativeSavingsOre: 1200, items: [{ date: "2026-02-28" }] },
+      { month: "2026-03", cumulativeSavingsOre: 2400, items: [{ date: "2026-03-31" }] },
+    ] } });
+    expect(renderResult(result, false)).toContain("Cumulative");
+  });
+  it("merges income update, preserving original category and amount", async () => {
+    const repo = mockRepository();
+    const source = { ...base, id: billId, name: "Synthetic income", amount_ore: 1200, pay_day: 25, active: true };
+    repo.loadCatalog.mockResolvedValue({ categories: [], subscriptions: [], debts: [], income: [source] });
+    const command = parseArgs(["income", "update", "--id", billId, "--active", "false"]).command;
+    if (command.kind !== "catalog-update") throw new Error("Wrong command");
+    const result = await executeFinance(command, repo, "2026-02-28");
+    expect(repo.saveCatalog).toHaveBeenCalledWith({ section: "income", input: { name: source.name, amount_ore: 1200, pay_day: 25, category: "other", active: false } }, source);
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "income-update", data: { id: billId } });
+  });
+});
