@@ -1,0 +1,75 @@
+name: Release macOS
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Dispatch from main or an existing version tag only.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node -e 'const fs=require("node:fs");const version=require("./package.json").version; if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid release version"); for (const p of ["packages/core/package.json","packages/cli/package.json","apps/desktop/package.json","apps/mobile/package.json","apps/desktop/src-tauri/tauri.conf.json"]) {if(require("./"+p).version!==version) throw Error("Version mismatch: "+p)} if(require("./apps/mobile/app.json").expo.version!==version) throw Error("Expo version mismatch"); if(!fs.readFileSync("apps/desktop/src-tauri/Cargo.toml","utf8").includes("version = \""+version+"\"")) throw Error("Cargo version mismatch");'
+          tag="v$version"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "Tag does not match app version." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Validate public Supabase configuration
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          node -e 'const url=process.env.VITE_SUPABASE_URL;const key=process.env.VITE_SUPABASE_PUBLISHABLE_KEY; if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url||"") || url.includes("your-project") || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key||"") || key.includes("placeholder")) { console.error("Set the two public Supabase Actions variables before building."); process.exit(1); }'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm typecheck
+      - name: Generate Tauri icons
+        run: pnpm --filter @money-monkeys/desktop icons
+      - name: Build universal macOS DMG and upload to draft release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          args: --target universal-apple-darwin --bundles dmg
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseCommitish: ${{ github.sha }}
+          releaseName: Money Monkeys ${{ steps.version.outputs.tag }}
+          releaseBody: 'Unsigned and unnotarized personal macOS build. Review CHANGELOG.md and docs/RELEASE.md before installing or publishing.'
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false

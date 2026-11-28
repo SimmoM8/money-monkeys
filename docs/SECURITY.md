@@ -1,0 +1,46 @@
+# Money Monkeys — v1 security model and review
+
+## Trust boundaries
+
+The public repository and application binaries are not confidential. The Supabase URL and publishable key are public client configuration; the database is protected by authenticated JWTs and RLS, not by secrecy of those values. Never commit actual personal finance data, passwords, refresh/access tokens, management tokens, secret/service-role keys, signing keys or private .env files.
+
+The existing v1 migration grants authenticated CRUD only on public.bills and public.transactions, enables RLS on both, and enforces auth.uid() = user_id through SELECT/INSERT/UPDATE/DELETE policies. The composite bill/user foreign key prevents a payment referencing a different user's bill. Constraints enforce positive safe-integer amounts, finite dates, valid direction/recurrence/status and linked expense occurrence shape. Private trigger helpers validate occurrence dates and protect schedule anchors. They are not API endpoints. The deployed schema is assumed to match the reviewed migration. No migration changes in this release.
+
+These are per-user policies, not a hardcoded single-account allowlist. Provision the intended owner, disable public signups and anonymous sign-in, and remove unused accounts. Do not expose the private schema or create permissive grants/policies, security-definer RPCs or service-role proxies. Verify live settings independently; SQL tests and clean security advisors were previously reported by the owner, not rerun by this review.
+
+## Clients
+
+- Desktop: only HTTPS hosted project URLs and publishable keys, PKCE with exact callback matching, no callback URL/token logging, constrained Tauri CSP and main-window capabilities. The session persists in webview localStorage, not encrypted Keychain storage. A trusted local machine is required. Native callback registration/handling and release binary sign-in still need actual runtime verification.
+- Mobile: native SecureStore, device-only Keychain accessibility on iOS, chunked session storage and foreground refresh with Supabase process lock. Interrupted writes or corrupted manifests may leave encrypted orphan chunks; do not assume secure deletion or that uninstall clears every iOS Keychain item. No browser fallback.
+- CLI: normal Supabase Auth and same owner-level RLS permissions, mode-600 refresh-only file outside repo, mode-700 directory, project/user binding, rotation and a renewable process lock. Credentials never accepted in argv. A same-user process can read the stored token; no separately scoped AI identity. Only grant Grok a trusted local command runner. Command allowlists are not a security boundary. Do not log sensitive output or real financial details passed as arguments.
+
+## Known correctness and operational limits
+
+- Payment cap is checked by shared client logic and fresh reads, not a transactional database sum constraint. A concurrent writer or a direct authenticated API caller can overpay or bypass client validation. RLS isolates accounts; it does not prevent an owner from modifying their own records. Do not edit the same occurrence simultaneously across clients. A future atomic settlement RPC/constraint and idempotent writes should be considered before wider access.
+- Schedule amount changes affect historical occurrence calculations; cancel/recreate for changed terms. Mark unpaid deletes payment records as a correction, not a refund.
+- A recovered expired CLI lease can coexist briefly with an old suspended process's in-flight network operation. Session storage fencing is best effort; never share refresh tokens across clients.
+- Local storage and logs are sensitive. Revoke compromised sessions in Supabase; issued access tokens can remain valid until expiry. Rotate compromised credentials immediately, including those accidentally committed to history.
+- Native release is unsigned/unnotarized by Developer ID. Only install a build from a trusted source; do not disable Gatekeeper globally. No auto-updater or signing keys in v1.
+
+## Release and supply-chain review
+
+The CI workflow runs frozen installs, unit tests, recursive typecheck and desktop web build with read-only repository permissions and no Supabase config. Release workflow is limited to main/manual or version-tag refs, validates version and public settings, and grants contents write only to its release job. It uses the automatic GitHub token, not a personal token. No privileged Supabase secrets are required. Dependency lifecycle scripts are allowlisted for esbuild rather than globally enabled. Third-party actions use version references; pin reviewed immutable SHAs for stronger supply-chain assurance before expanding distribution.
+
+Release-branch review: enumerated and pattern-scanned all 90 tracked files (including the pnpm lockfile) for common Supabase secret/publishable key literals, JWTs, private keys, GitHub tokens and real Supabase project URLs; no matches. The checked-in environment examples contain placeholders only. Reviewed the RLS migration, client auth/session implementations, capabilities, repository ownership checks and new workflows. This is a working-tree source review, not a full-history secret scan or live penetration test.
+
+Review tracked files and examples for credentials, validate ignore rules, and scan full Git history before publication. Run locally from the root (do not paste any detected secret into chat or logs):
+
+```sh
+git status --short
+git ls-files
+pnpm audit --prod
+pnpm audit
+# Optional: with gitleaks installed, review full history and working tree:
+gitleaks git --redact
+gitleaks dir --redact
+# After generating Cargo.lock, with cargo-audit installed:
+cd apps/desktop/src-tauri
+cargo audit
+```
+
+A source review/regex scan cannot prove the absence of all secrets or vulnerabilities. Dependency audits, history scanning, live dashboard review, native builds and cross-device runtime checks are release acceptance items, not claimed completed here. For RLS tests use supabase/tests/v1_rls.sql only in a disposable project. Verify anonymous denial, cross-user denial, owner CRUD and payment linkage. Do not test destructive operations on real financial data.
