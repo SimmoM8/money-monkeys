@@ -1,8 +1,9 @@
 import { constants } from "node:fs";
-import { mkdir, lstat, open, rename, rm, rmdir } from "node:fs/promises";
+import { mkdir, lstat, open, rename, rm, rmdir, readdir, unlink, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export type Config = { url: string; publishableKey: string };
 export type StoredSession = { url: string; userId: string; refreshToken: string };
@@ -77,6 +78,7 @@ export async function readSession(directory: string): Promise<StoredSession | nu
 }
 
 export async function saveSession(directory: string, session: StoredSession): Promise<void> {
+  await assertLease(directory);
   const temp = join(directory, ".session-" + randomUUID());
   try {
     const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -85,20 +87,100 @@ export async function saveSession(directory: string, session: StoredSession): Pr
       await file.writeFile(JSON.stringify(session) + "\n", "utf8");
       await file.sync();
     } finally { await file.close(); }
+    await assertLease(directory);
     await rename(temp, join(directory, "session.json"));
   } finally { await rm(temp, { force: true }); }
 }
 
 export async function removeSession(directory: string): Promise<void> {
+  await assertLease(directory);
   await rm(join(directory, "session.json"), { force: true });
 }
 
-/** Refresh tokens rotate. Never let two CLI processes use one session concurrently. */
+const LOCK_MAX_AGE_MS = 120_000;
+const HEARTBEAT_MS = 15_000;
+const LOCKED = "CLI session is locked. Finish the other command before retrying.";
+const lease = new AsyncLocalStorage<{ directory: string; owner: string }>();
+
+async function assertLease(directory: string) {
+  const current = lease.getStore();
+  if (current?.directory === directory) {
+    try { await lstat(current.owner); }
+    catch { throw new Error("CLI session lock expired. Retry after the other command finishes."); }
+  }
+}
+
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; }
+  catch (error) {
+    // EPERM means it exists but cannot be signalled. Unknown errors fail closed.
+    return !(typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH");
+  }
+}
+
+async function clearStaleLock(lock: string): Promise<void> {
+  const stat = await lstat(lock).catch((error: unknown) => {
+    if (missing(error)) return null;
+    throw error;
+  });
+  if (!stat) return;
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0 ||
+      (process.getuid && stat.uid !== process.getuid())) throw new Error(LOCKED);
+  const names = await readdir(lock);
+  if (!names.length) {
+    // Legacy empty lock directories: recover only once stale.
+    if (Date.now() - stat.mtimeMs <= LOCK_MAX_AGE_MS) throw new Error(LOCKED);
+    await rmdir(lock).catch((error: unknown) => { if (!missing(error)) throw new Error(LOCKED); });
+    return;
+  }
+  if (names.length !== 1 || !/^owner-[0-9a-f-]{36}\.json$/.test(names[0]!)) throw new Error(LOCKED);
+  const owner = join(lock, names[0]!);
+  const details = await lstat(owner).catch((error: unknown) => {
+    if (missing(error)) throw new Error(LOCKED);
+    throw error;
+  });
+  let metadata: Record<string, unknown> | null = null;
+  try { metadata = object(await readPrivateJson(owner)); } catch { /* malformed metadata ages out */ }
+  const pid = metadata?.pid;
+  const validPid = typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && pid <= 2147483647;
+  const stale = Date.now() - details.mtimeMs > LOCK_MAX_AGE_MS;
+  if (!stale && (!validPid || pidAlive(pid))) throw new Error(LOCKED);
+  // Only the process that removes this unique owner file may remove the directory.
+  // A successor's directory is published nonempty, so rmdir cannot remove it.
+  try { await unlink(owner); }
+  catch { throw new Error(LOCKED); }
+  await rmdir(lock).catch((error: unknown) => { if (!missing(error)) throw new Error(LOCKED); });
+}
+
+/** Refresh tokens rotate. Publish a nonempty lock atomically; renew its lease while active. */
 export async function withSessionLock<T>(directory: string, operation: () => Promise<T>): Promise<T> {
   await ensureDirectory(directory);
   const lock = join(directory, "session.lock");
-  try { await mkdir(lock, { mode: 0o700 }); }
-  catch { throw new Error("CLI session is locked. Finish the other command before retrying."); }
-  try { return await operation(); }
-  finally { await rmdir(lock); }
+  await clearStaleLock(lock);
+  const id = randomUUID();
+  const staging = join(directory, ".lock-" + id);
+  const name = "owner-" + id + ".json";
+  const owner = join(lock, name);
+  await mkdir(staging, { mode: 0o700 });
+  try {
+    await writeFile(join(staging, name), JSON.stringify({ pid: process.pid, timestamp: Date.now() }) + "\n",
+      { mode: 0o600, flag: "wx" });
+    try { await rename(staging, lock); }
+    catch { throw new Error(LOCKED); }
+  } finally { await rm(staging, { recursive: true, force: true }); }
+
+  const heartbeat = setInterval(() => {
+    const now = new Date();
+    void utimes(owner, now, now).catch(() => undefined);
+  }, HEARTBEAT_MS);
+  heartbeat.unref();
+  try { return await lease.run({ directory, owner }, operation); }
+  finally {
+    clearInterval(heartbeat);
+    // If our lease was recovered, never delete a successor's lock.
+    let removed = false;
+    try { await unlink(owner); removed = true; }
+    catch (error) { if (!missing(error)) throw error; }
+    if (removed) await rmdir(lock).catch((error: unknown) => { if (!missing(error)) throw error; });
+  }
 }
