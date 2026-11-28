@@ -17,7 +17,7 @@ const tx: Transaction = { ...base, id: transactionId, description: "Synthetic in
 
 function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [tx]) {
   return {
-    load: vi.fn(async () => ({ bills, transactions, categories: [], subscriptions: [], debts: [], income: [] })),
+    load: vi.fn<FinanceRepository["load"]>().mockResolvedValue({ bills, transactions, categories: [], subscriptions: [], debts: [], income: [] }),
     loadCatalog: vi.fn<FinanceRepository["loadCatalog"]>().mockResolvedValue({ categories: [], subscriptions: [], debts: [], income: [] }),
     saveCatalog: vi.fn<FinanceRepository["saveCatalog"]>().mockResolvedValue(billId),
     deleteCatalog: vi.fn<FinanceRepository["deleteCatalog"]>().mockResolvedValue(undefined),
