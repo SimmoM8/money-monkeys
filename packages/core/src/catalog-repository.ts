@@ -1,4 +1,4 @@
-import type { Category, Subscription, Debt } from "./database";
+import type { Category, Subscription, Debt, IncomeSource } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import type { CatalogSnapshot, CatalogWrite, CatalogRow } from "./catalog";
 
@@ -9,17 +9,18 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
       const rows: T[] = [];
       for (let offset = 0; ; offset += PAGE_SIZE) {
         const { data, error } = await fetch(offset);
-        if (error || !data) throw new Error("Could not load categories, subscriptions or debts. Check the v1.1 migration.");
+        if (error || !data) throw new Error("Could not load managed finances. Check the v1.2 migration.");
         rows.push(...data);
         if (data.length < PAGE_SIZE) return rows;
       }
     }
-    const [categories, subscriptions, debts] = await Promise.all([
+    const [categories, subscriptions, debts, income] = await Promise.all([
       pages<Category>((offset) => client.from("categories").select("*").eq("user_id", userId).order("id").range(offset, offset + PAGE_SIZE - 1)),
       pages<Subscription>((offset) => client.from("subscriptions").select("*").eq("user_id", userId).order("id").range(offset, offset + PAGE_SIZE - 1)),
       pages<Debt>((offset) => client.from("debts").select("*").eq("user_id", userId).order("id").range(offset, offset + PAGE_SIZE - 1)),
+      pages<IncomeSource>((offset) => client.from("income_sources").select("*").eq("user_id", userId).order("id").range(offset, offset + PAGE_SIZE - 1)),
     ]);
-    return { categories: categories.sort((a,b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)),
+    return { income: income.sort((a,b) => a.pay_day - b.pay_day || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), categories: categories.sort((a,b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)),
       subscriptions: subscriptions.sort((a,b) => a.next_renewal.localeCompare(b.next_renewal) || a.id.localeCompare(b.id)),
       debts: debts.sort((a,b) => a.creditor.localeCompare(b.creditor) || a.id.localeCompare(b.id)) };
   }
@@ -28,7 +29,11 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
     const target = existing;
     if (target && target.user_id !== userId) throw new Error("Catalog record not found.");
     const { section, input } = write;
-    const result = await (section === "categories"
+    const result = await (section === "income"
+      ? target ? client.from("income_sources").update({ name: input.name, amount_ore: input.amount_ore, pay_day: input.pay_day, category: input.category, active: input.active })
+        .eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
+        : client.from("income_sources").insert({ ...input, user_id: userId }).select("id")
+      : section === "categories"
       ? target ? client.from("categories").update({ name: input.name, kind: input.kind })
         .eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
         : client.from("categories").insert({ key: input.key, name: input.name, kind: input.kind, user_id: userId }).select("id")
@@ -45,8 +50,8 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
     if (result.data?.length !== 1 || !result.data[0]) throw new Error("Catalog record changed elsewhere. Refresh and retry.");
     return result.data[0].id;
   }
-  async function deleteCatalog(section: "subscriptions" | "debts", row: Subscription | Debt): Promise<void> {
-    const { data, error } = await client.from(section).delete().eq("user_id", userId)
+  async function deleteCatalog(section: "subscriptions" | "debts" | "income", row: Subscription | Debt | IncomeSource): Promise<void> {
+    const { data, error } = await client.from(section === "income" ? "income_sources" : section).delete().eq("user_id", userId)
       .eq("id", row.id).eq("updated_at", row.updated_at).select("id");
     if (error || data?.length !== 1) throw new Error("Could not delete catalog record. Refresh and retry.");
   }

@@ -123,3 +123,7 @@ Unit tests mock the repository and use temporary local directories; they require
 ## v1.1 catalog commands
 
 See [V1.1.md](V1.1.md) for all nine categories/subscriptions/debts list, add and update commands and examples. Every command uses the same authenticated owner session and supports JSON. Use immutable category keys from categories list with --category, and exact UUIDs for updates. Apply the v1.1 migration before running the new CLI. Planned records do not post actual transactions.
+
+## v1.2 forecast and income
+
+Use forecast [--months N] --json (default 12, range 1–120), income list, income add and income update with the existing authenticated local runner. See [V1.2.md](V1.2.md) for flags, exact JSON amounts and full-calendar-month assumptions. The forecast is read-only and income sources never post transactions. Apply the v1.2 migration first.

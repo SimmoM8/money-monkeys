@@ -64,3 +64,7 @@ No production data was used for this scaffold. Commit the regenerated root pnpm-
 ## v1.1 management
 
 Apply the v1.1 migration before starting this version. The Manage tab contains category, subscription and debt lists and add/edit forms; subscriptions/debts also support confirmed deletion. Bill and transaction creation use category selectors, and Cash flow shows a monthly category breakdown. See ../../docs/V1.1.md for validation and calculation semantics.
+
+## v1.2 forecast
+
+Use Manage > Income sources and the Forecast tab after applying the v1.2 migration. All totals use shared core and the same full-month assumptions as desktop/CLI. See ../../docs/V1.2.md.

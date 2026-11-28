@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { buildOverview, buildOccurrences, upcomingOccurrences, transactionsForMonth,
-  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow } from "@money-monkeys/core";
+  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow, buildForecast, type ForecastMonth } from "@money-monkeys/core";
 import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
 export type Result =
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
   | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
+  | { kind: "forecast"; data: { months: ForecastMonth[] } }
   | { kind: "help"; data: { usage: string } }
   | { kind: "login" | "whoami"; data: { userId: string; email: string | null } }
   | { kind: "logout"; data: { signedOut: true } }
@@ -17,6 +18,7 @@ export type Result =
 
 export async function executeFinance(command: FinanceCommand, repository: FinanceRepository, today: string): Promise<Result> {
   switch (command.kind) {
+    case "forecast": return { kind: command.kind, data: { months: buildForecast(await repository.load(), today, command.months) } };
     case "catalog-list": {
       const data = await repository.loadCatalog();
       return { kind: command.kind, data: { section: command.section, rows: data[command.section],

@@ -1,9 +1,10 @@
-import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft } from "@money-monkeys/core";
+import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft, requireForecastMonths, DEFAULT_FORECAST_MONTHS } from "@money-monkeys/core";
 
 export type Command =
   | { kind: "catalog-list"; section: CatalogSection }
   | { kind: "catalog-add"; section: CatalogSection; draft: CatalogDraft }
   | { kind: "catalog-update"; section: CatalogSection; id: string; draft: CatalogDraft }
+  | { kind: "forecast"; months: number }
   | { kind: "help" }
   | { kind: "login"; refreshToken: boolean }
   | { kind: "logout" }
@@ -22,6 +23,7 @@ export type Parsed = { json: boolean; command: Command };
 const specs: Record<string, { values: string[]; switches?: string[] }> = {
   login: { values: [], switches: ["refresh-token"] },
   logout: { values: [] }, whoami: { values: [] }, overview: { values: [] },
+  forecast: { values: ["months"] },
   "bills-list": { values: [] },
   "bills-add": { values: ["title", "amount", "due", "recurrence", "category", "notes"] },
   "bills-update": { values: ["id", "title", "amount", "due", "recurrence", "category", "notes", "status"] },
@@ -48,6 +50,9 @@ export const HELP = [
   "subscriptions update --id UUID [any add field]",
   "debts list | add --creditor TEXT --original SEK --remaining SEK --instalment SEK --due-day 1..31 [--notes TEXT]",
   "debts update --id UUID [any add field]",
+  "forecast [--months 1..120]",
+  "income list | add --name TEXT --amount SEK --pay-day 1..31 [--category KEY] [--active true|false]",
+  "income update --id UUID [any add field]",
   "Use --json anywhere for one JSON result. No credentials in arguments.",
 ].join("\n");
 
@@ -84,7 +89,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   const args = argv.filter((arg) => arg !== "--json");
   if (!args.length || (args.length === 1 && ["help", "--help", "-h"].includes(args[0]!))) return { json, command: { kind: "help" } };
   const top = args.shift();
-  if (top === "categories" || top === "subscriptions" || top === "debts") {
+  if (top === "categories" || top === "subscriptions" || top === "debts" || top === "income") {
     const action = args.shift();
     if (action === "list" && args.length === 0) return { json, command: { kind: "catalog-list", section: top } };
     if (action !== "add" && action !== "update") throw new Error("Unknown catalog command.");
@@ -106,7 +111,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     }
     if (action === "add") {
       // Required fields cannot silently default to today's date or first due day.
-      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : ["creditor", "original", "remaining", "instalment", "due-day"];
+      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : top === "income" ? ["name", "amount", "pay-day"] : ["creditor", "original", "remaining", "instalment", "due-day"];
       if (required.some((field) => !Object.hasOwn(draft, field))) throw new Error("Missing required catalog field.");
       parseCatalog(top, { ...catalogDraft(top, "2000-01-01"), ...draft });
       return { json, command: { kind: "catalog-add", section: top, draft } };
@@ -114,7 +119,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     if (!id || !Object.keys(draft).length) throw new Error("Provide --id and at least one field to update.");
     return { json, command: { kind: "catalog-update", section: top, id, draft } };
   }
-  if (!top || !["login", "logout", "whoami", "overview", "bills", "tx"].includes(top)) {
+  if (!top || !["login", "logout", "whoami", "overview", "forecast", "bills", "tx"].includes(top)) {
     throw new Error("Unknown command. Use --help.");
   }
   const kind = top === "bills" || top === "tx" ? top + "-" + args.shift() : top;
@@ -139,6 +144,12 @@ export function parseArgs(argv: readonly string[]): Parsed {
   };
   let command: Command;
   switch (kind) {
+    case "forecast": {
+      const value = flags.get("months");
+      if (value !== undefined && !/^\d+$/.test(value)) throw new Error("Forecast months must be an integer from 1 to 120.");
+      command = { kind, months: requireForecastMonths(value === undefined ? DEFAULT_FORECAST_MONTHS : Number(value)) };
+      break;
+    }
     case "login": command = { kind, refreshToken: flags.has("refresh-token") }; break;
     case "logout": case "whoami": case "overview": case "bills-list": command = { kind }; break;
     case "bills-add": command = { kind, input: {

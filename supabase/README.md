@@ -30,3 +30,7 @@ If using CLI migrations later, initialise/link the local Supabase CLI separately
 ## v1.1 upgrade
 
 After the original v1 migration, apply migrations/20261128040000_v1_1_categories_subscriptions_debts.sql once in a transaction using the existing migration process. Back up first and test on a disposable copy. It seeds defaults for all existing auth users, imports existing category strings, adds owner-linked category foreign keys, and creates subscriptions and debts with RLS. The private auth.users trigger seeds future accounts. Do not edit or reapply the deployed v1 migration. Run tests/v1_rls.sql and tests/v1_1_rls.sql in a disposable project. New clients require the v1.1 schema; deploy it before upgrading. Existing arbitrary category keys must already exist in categories before creating bills or transactions. See ../docs/V1.1.md.
+
+## v1.2 upgrade
+
+Apply migrations/20261128050000_v1_2_income_sources.sql once after v1.1. The live v1.1 migration is recorded as 20261128033336; do not reapply the previous migration. The new migration only creates income_sources, its index, constraints, timestamp trigger, grants and RLS. Test all three RLS scripts in a disposable project. Apply before upgrading clients. See ../docs/V1.2.md.

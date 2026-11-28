@@ -54,8 +54,11 @@ export type Debt = CatalogOwned & {
   creditor: string; original_amount_ore: AmountOre; remaining_balance_ore: AmountOre;
   instalment_amount_ore: AmountOre; due_day: number; notes: string | null;
 };
+export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean };
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
+export type IncomeSourceInsert = CatalogInsert<IncomeSource>;
+export type IncomeSourceUpdate = CatalogUpdate<IncomeSource>;
 export type CategoryInsert = CatalogInsert<Category>;
 export type CategoryUpdate = Pick<Category, "name" | "kind">;
 export type SubscriptionInsert = CatalogInsert<Subscription>;
@@ -63,10 +66,12 @@ export type SubscriptionUpdate = CatalogUpdate<Subscription>;
 export type DebtInsert = CatalogInsert<Debt>;
 export type DebtUpdate = CatalogUpdate<Debt>;
 
-/** Mirrors the v1 and v1.1 migrations. Regenerate/check against Supabase after applying it. */
+/** Mirrors the v1 through v1.2 migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      income_sources: { Row: IncomeSource; Insert: IncomeSourceInsert; Update: IncomeSourceUpdate;
+        Relationships: [{ foreignKeyName: "income_sources_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };
       categories: { Row: Category; Insert: CategoryInsert; Update: CategoryUpdate; Relationships: [] };
       subscriptions: { Row: Subscription; Insert: SubscriptionInsert; Update: SubscriptionUpdate;
         Relationships: [{ foreignKeyName: "subscriptions_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };
