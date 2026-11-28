@@ -2,10 +2,12 @@ import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, Tran
 import type { MoneyMonkeysClient } from "./supabase";
 import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
 import { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
+import { createCatalogRepository } from "./catalog-repository";
 
 const PAGE_SIZE = 200;
 
 export function createFinanceRepository(client: MoneyMonkeysClient, userId: string) {
+  const catalog = createCatalogRepository(client, userId);
   async function listBills(): Promise<Bill[]> {
     const rows: Bill[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
@@ -86,8 +88,8 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
   }
 
   async function load() {
-    const [bills, transactions] = await Promise.all([listBills(), listTransactions()]);
-    return { bills, transactions };
+    const [bills, transactions, managed] = await Promise.all([listBills(), listTransactions(), catalog.loadCatalog()]);
+    return { bills, transactions, ...managed };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {
@@ -131,7 +133,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     if (data.length !== current.payments.length) throw new Error("Payments changed elsewhere. Refresh to see the current balance.");
   }
 
-  return { load, addBill, updateBill, deleteBill, addTransaction, updateTransaction, deleteTransaction, recordPayment, markUnpaid };
+  return { ...catalog, load, addBill, updateBill, deleteBill, addTransaction, updateTransaction, deleteTransaction, recordPayment, markUnpaid };
 }
 
 export type FinanceRepository = ReturnType<typeof createFinanceRepository>;
