@@ -25,7 +25,9 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 
 **Milestone 8 status:** PR #6 merged. Owner verified 31 core and 25 CLI tests, typecheck, build and rejection of unauthenticated calls, bad input and secret keys against the live project.
 
-**Milestone 9 status:** Expo SDK 58 mobile scaffold, protected password authentication with SecureStore, Overview, Bills and Cash flow screens implemented using shared core and existing RLS. CLI launcher mode and lock recovery updated. Keep milestone 9 open until install, workspace checks, Metro bundling, native runtime and cross-device synthetic acceptance pass. Regenerate pnpm-lock.yaml before merging.
+**Milestone 9 status:** PR #7 merged. Owner verified 62 tests, all typechecks, desktop web build, Expo doctor 20/20 and both Metro exports. Native mobile sign-in/persistence and cross-device acceptance still need confirmation.
+
+**Milestone 10 status:** v1.0.0 versions, regression tests, CI and universal macOS draft-release workflow implemented. See RELEASE.md and SECURITY.md. Keep release acceptance open until frozen install, CI, dependency/history review, native build/auth and mobile runtime checks pass. No tag or published release created yet.
 
 ## Data decisions
 
