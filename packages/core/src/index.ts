@@ -5,7 +5,7 @@ export type TransactionDirection = "income" | "expense";
 export type AmountOre = number;
 
 export type { Bill, BillInsert, BillUpdate, BillRecurrence, BillStatus, Transaction, TransactionInsert, TransactionUpdate, DateOnly, Timestamp, Database } from "./database";
-export { createSupabaseClient } from "./supabase";
+export { createSupabaseClient, processLock } from "./supabase";
 export type { MoneyMonkeysClient, SupabaseOptions, Session, User } from "./supabase";
 
 export { parseSek, formatSek, sekInput, checkedAdd } from "./money";
