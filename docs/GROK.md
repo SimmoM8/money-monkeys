@@ -21,7 +21,7 @@ mm --help
 mm --json help
 ```
 
-Use an absolute checkout path instead of PWD in long-lived automation. No separate compilation is required; the launcher uses tsx to resolve the shared TypeScript workspace source. The direct Node invocation also works when the Git checkout does not have the launcher executable bit.
+Use an absolute checkout path instead of PWD in long-lived automation. No separate compilation is required; the launcher uses tsx to resolve the shared TypeScript workspace source. The CLI launcher is executable in Git (mode 100755); direct Node invocation remains available and avoids pnpm banners.
 
 ## Configuration
 
@@ -58,7 +58,7 @@ For noninteractive provisioning, run `mm login --refresh-token` with a dedicated
 
 Use `mm whoami --json` to verify the expected owner ID and email before granting an assistant access. The CLI has no hardcoded owner identity; any valid configured Supabase account can authenticate, and RLS limits it to that account's own rows. Login refuses to overwrite an existing session. Every authenticated invocation refreshes through normal Supabase Auth, atomically saves the new refresh token, and verifies the user with Auth.getUser before data access.
 
-The refresh token (not the password or access token) is stored with project URL and user ID in ~/.config/money-monkeys/session.json, owned by the user, mode 600. The directory is mode 700; symlinked session/config files are rejected. Storage is plaintext, not Keychain encryption. Do not back it up to a shared folder or expose it to another OS user or agent. A lock serialises CLI processes using this session. If a crashed process leaves session.lock, verify no CLI process is active before removing the empty lock directory with rmdir ~/.config/money-monkeys/session.lock. Never force-remove it during an active command.
+The refresh token (not the password or access token) is stored with project URL and user ID in ~/.config/money-monkeys/session.json, owned by the user, mode 600. The directory is mode 700; symlinked session/config files are rejected. Storage is plaintext, not Keychain encryption. Do not back it up to a shared folder or expose it to another OS user or agent. A lock serialises CLI processes using this session. The session.lock directory contains a private owner-UUID.json with PID and creation timestamp; its modification time is renewed every 15 seconds. The next invocation recovers a dead PID immediately or a lease without heartbeat for more than two minutes, including an old empty legacy lock. A healthy long-running command is not displaced just because it has run for two minutes. Unique owner files prevent a recovered process from clearing its successor; session persistence checks its lease. A suspended process may still have an in-flight network operation when its expired lease is reclaimed, so avoid suspending live CLI commands and do not assume recovery makes server-side writes atomic. If recovery fails, inspect the lock only after ensuring no process is active; never force-remove an active lock.
 
 `mm logout` revokes the CLI session with local scope and removes the local file; other app sessions are not deliberately revoked. If network revocation cannot be confirmed, the CLI removes its local session and exits with an error. Revoke the session through Supabase if necessary. Access tokens already issued may remain valid until expiry.
 

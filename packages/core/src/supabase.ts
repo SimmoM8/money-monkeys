@@ -13,3 +13,5 @@ export function createSupabaseClient(
 
 export type MoneyMonkeysClient = ReturnType<typeof createSupabaseClient>;
 export type { Session, User } from "@supabase/supabase-js";
+
+export { processLock } from "@supabase/supabase-js";

@@ -9,6 +9,7 @@
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
-    "test": "pnpm -r --if-present test"
+    "test": "pnpm -r --if-present test",
+    "typecheck:mobile": "pnpm --filter @money-monkeys/mobile typecheck"
   }
 }

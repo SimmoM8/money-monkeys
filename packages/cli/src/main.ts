@@ -14,6 +14,7 @@ const SAFE_ERRORS = new Set([
   "Invalid Supabase project URL.", "Use an HTTPS hosted Supabase project URL without a path.",
   "Invalid stored session. Remove it locally and sign in again.",
   "CLI session is locked. Finish the other command before retrying.",
+  "CLI session lock expired. Retry after the other command finishes.",
   "Interactive login requires a terminal. Use --refresh-token for noninteractive login.", "Login cancelled.",
   "Provide the refresh token via a secure stdin pipe or environment, not argv.", "Invalid refresh token input.",
   "Session owner changed. Sign in again.", "Could not verify the authenticated user. Sign in again.",

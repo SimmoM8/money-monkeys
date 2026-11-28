@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Money Monkeys",
+    "slug": "money-monkeys",
+    "version": "0.1.0",
+    "scheme": "money-monkeys",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.simmom8.moneymonkeys"
+    },
+    "android": {
+      "package": "com.simmom8.moneymonkeys"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}
