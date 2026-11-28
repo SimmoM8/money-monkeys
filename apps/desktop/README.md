@@ -81,3 +81,7 @@ After applying the new migration (see ../../docs/V1.1.md), use Categories, Subsc
 ## v1.2 forecast
 
 Use Income sources to maintain monthly expected income, then Forecast for twelve full calendar months, a chart and exact totals. Select a month to inspect planned items. Finance screens are lazy-loaded with separated React/Supabase vendor chunks; verify the installed Tauri app loads all chunks. See ../../docs/V1.2.md.
+
+## v1.3 payday
+
+After applying the v1.3 migration, Overview contains the balance entry, safe-to-spend estimate, due-before-payday and unified seven-day reminders. Mark paid uses existing bill payment editor. Update the manual balance after actual money movement; see ../../docs/V1.3.md.
