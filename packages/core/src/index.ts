@@ -27,3 +27,7 @@ export type { CatalogSection, CatalogRow, CatalogDraft, CatalogWrite, CatalogSna
 export type { IncomeSource, IncomeSourceInsert, IncomeSourceUpdate } from "./database";
 export { buildForecast, requireForecastMonths, DEFAULT_FORECAST_MONTHS, MAX_FORECAST_MONTHS } from "./forecast";
 export type { ForecastInput, ForecastItem, ForecastMonth } from "./forecast";
+
+export type { CurrentBalance, CurrentBalanceInsert, CurrentBalanceUpdate } from "./database";
+export { DEFAULT_DUE_DAYS, MAX_DUE_DAYS, parseCurrentBalance, balanceInput, requireDueDays, nextPayday, dueThrough, buildDue, buildSafeToSpend, dueItemData } from "./payday";
+export type { PaydayInput, DueItem, DueSummary, SafeToSpend } from "./payday";
