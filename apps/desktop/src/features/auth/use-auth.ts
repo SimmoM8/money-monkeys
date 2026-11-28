@@ -68,6 +68,7 @@ export function useAuth(client: MoneyMonkeysClient) {
     }
 
     async function listenForLinks() {
+      if (!active) return;
       if (!native) {
         await handleUrl(window.location.href);
         return;
@@ -85,7 +86,7 @@ export function useAuth(client: MoneyMonkeysClient) {
       }
     }
 
-    void listenForLinks();
+    void Promise.resolve().then(listenForLinks);
 
     return () => {
       active = false;
