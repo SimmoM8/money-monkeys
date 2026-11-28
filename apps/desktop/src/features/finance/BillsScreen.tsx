@@ -1,6 +1,6 @@
 import { useState } from "react";
 import MonthPicker from "./MonthPicker";
-import { buildOccurrences, dueLabel, formatSek, monthBounds, upcomingOccurrences,
+import { categoryLabel, buildOccurrences, dueLabel, formatSek, monthBounds, upcomingOccurrences,
   type Bill, type BillOccurrence, type FinanceRepository, type FinanceSnapshot } from "@money-monkeys/core";
 import BillForm from "./BillForm";
 import PaymentForm from "./PaymentForm";
@@ -37,7 +37,7 @@ export default function BillsScreen({ snapshot, repository, today, busy, run }: 
         <button type="button" aria-pressed={view === "schedules"} onClick={() => changeView("schedules")} disabled={busy}>All schedules</button>
       </div>
       {view === "month" && <MonthPicker month={month} busy={busy} onChange={(value) => { setMonth(value); setEditor(null); setPayment(null); }} />}
-      {editor && <BillForm key={editor === "new" ? "new" : editor.id} bill={editor === "new" ? null : editor}
+      {editor && <BillForm key={editor === "new" ? "new" : editor.id} bill={editor === "new" ? null : editor} categories={snapshot.categories}
         today={today} hasPayments={editor !== "new" && linked(editor)} busy={busy} onCancel={() => setEditor(null)}
         onSave={async (input) => {
           const success = await run(() => editor === "new" ? repository.addBill(input) :
@@ -58,7 +58,7 @@ export default function BillsScreen({ snapshot, repository, today, busy, run }: 
         {snapshot.bills.length === 0 && <p className="empty">No bills yet. Add a bill to get started.</p>}
         <div className="record-list">{[...snapshot.bills].sort((a,b) => a.due_date.localeCompare(b.due_date)).map((bill) => (
           <article className="record" key={bill.id}>
-            <div><h3>{bill.title}</h3><p className="muted">{bill.due_date} · {bill.recurrence === "monthly" ? "Monthly" : "One-off"} · {bill.category}</p>
+            <div><h3>{bill.title}</h3><p className="muted">{bill.due_date} · {bill.recurrence === "monthly" ? "Monthly" : "One-off"} · {categoryLabel(snapshot.categories, bill.category)}</p>
               {bill.status === "cancelled" && <p>Cancelled</p>}{bill.notes && <p>{bill.notes}</p>}</div>
             <strong>{formatSek(bill.amount_ore)}</strong>
             <div className="actions">
@@ -78,7 +78,7 @@ export default function BillsScreen({ snapshot, repository, today, busy, run }: 
         {occurrences.length === 0 && <p className="empty">No bill occurrences in this view.</p>}
         <div className="record-list">{occurrences.map((row) => (
           <article className="record" key={row.bill.id + ":" + row.dueDate}>
-            <div><h3>{row.bill.title}</h3><p className="muted">{row.dueDate} · {row.bill.recurrence === "monthly" ? "Monthly" : "One-off"} · {row.bill.category}</p>
+            <div><h3>{row.bill.title}</h3><p className="muted">{row.dueDate} · {row.bill.recurrence === "monthly" ? "Monthly" : "One-off"} · {categoryLabel(snapshot.categories, row.bill.category)}</p>
               <p><span className="pill" data-tone={dueLabel(row, today)}>{dueLabel(row, today)}</span>{row.status === "partial" && " · Partially paid"}</p>
               {row.bill.status === "paid" && row.status !== "paid" && <p className="muted">Stored paid flag has no matching full expense. Record the missing payment or correct the schedule.</p>}
             </div>
