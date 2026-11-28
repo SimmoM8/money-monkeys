@@ -77,3 +77,7 @@ No database migration, new dependency or lockfile change is needed for milestone
 ## v1.1 management
 
 After applying the new migration (see ../../docs/V1.1.md), use Categories, Subscriptions and Debts in the finance navigation. Bill and transaction forms use managed category selectors; Cash flow includes a category breakdown. Planned costs/balances are maintained separately from actual transactions.
+
+## v1.2 forecast
+
+Use Income sources to maintain monthly expected income, then Forecast for twelve full calendar months, a chart and exact totals. Select a month to inspect planned items. Finance screens are lazy-loaded with separated React/Supabase vendor chunks; verify the installed Tauri app loads all chunks. See ../../docs/V1.2.md.
