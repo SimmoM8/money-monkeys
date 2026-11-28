@@ -26,6 +26,8 @@ These are per-user policies, not a hardcoded single-account allowlist. Provision
 
 The CI workflow runs frozen installs, unit tests, recursive typecheck and desktop web build with read-only repository permissions and no Supabase config. Release workflow is limited to main/manual or version-tag refs, validates version and public settings, and grants contents write only to its release job. It uses the automatic GitHub token, not a personal token. No privileged Supabase secrets are required. Dependency lifecycle scripts are allowlisted for esbuild rather than globally enabled. Third-party actions use version references; pin reviewed immutable SHAs for stronger supply-chain assurance before expanding distribution.
 
+Release-branch review: enumerated and pattern-scanned all 90 tracked files (including the pnpm lockfile) for common Supabase secret/publishable key literals, JWTs, private keys, GitHub tokens and real Supabase project URLs; no matches. The checked-in environment examples contain placeholders only. Reviewed the RLS migration, client auth/session implementations, capabilities, repository ownership checks and new workflows. This is a working-tree source review, not a full-history secret scan or live penetration test.
+
 Review tracked files and examples for credentials, validate ignore rules, and scan full Git history before publication. Run locally from the root (do not paste any detected secret into chat or logs):
 
 ```sh
