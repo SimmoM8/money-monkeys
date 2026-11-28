@@ -1,4 +1,4 @@
-import { formatSek, type BillOccurrence } from "@money-monkeys/core";
+import { formatSek, type BillOccurrence, payoffMonths } from "@money-monkeys/core";
 import type { Result } from "./commands";
 
 function clean(value: string): string {
@@ -22,6 +22,21 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 export function renderResult(result: Result, json: boolean): string {
   if (json) return JSON.stringify({ ok: true, command: result.kind, data: result.data });
   switch (result.kind) {
+    case "catalog-list": {
+      const { section, rows, totals } = result.data;
+      if (section === "categories") return table(["ID", "Key", "Name", "Kind"], rows.flatMap((row) =>
+        "kind" in row ? [[row.id, row.key, row.name, row.kind]] : []));
+      if (section === "subscriptions") return [
+        totals && "yearlyOre" in totals ? "Monthly equivalent: " + formatSek(totals.monthlyOre) + " | Annual: " + formatSek(totals.yearlyOre) : "",
+        table(["ID", "Name", "Amount", "Cycle", "Next renewal", "Category", "Status"], rows.flatMap((row) =>
+          "billing_cycle" in row ? [[row.id, row.name, formatSek(row.amount_ore), row.billing_cycle, row.next_renewal, row.category, row.status]] : [])),
+      ].join("\n");
+      return [
+        totals && "owedOre" in totals ? "Total owed: " + formatSek(totals.owedOre) + " | Monthly instalments: " + formatSek(totals.monthlyOre) + " | Payoff estimate: " + totals.payoffMonths + " months" : "",
+        table(["ID", "Creditor", "Original", "Remaining", "Instalment", "Due day", "Months left"], rows.flatMap((row) =>
+          "creditor" in row ? [[row.id, row.creditor, formatSek(row.original_amount_ore), formatSek(row.remaining_balance_ore), formatSek(row.instalment_amount_ore), String(row.due_day), String(payoffMonths(row))]] : [])),
+      ].join("\n");
+    }
     case "help": return result.data.usage;
     case "login": case "whoami": return table(["User ID", "Email"], [[result.data.userId, result.data.email ?? ""]]);
     case "logout": return "Signed out.";
