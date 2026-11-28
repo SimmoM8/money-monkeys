@@ -43,3 +43,23 @@ Set VITE_SUPABASE_URL to your hosted project URL and VITE_SUPABASE_PUBLISHABLE_K
 - Sessions persist in the webview's localStorage via Supabase Auth. This is v1 persistence, not encrypted Keychain storage; do not use on a shared/untrusted Mac. Development, browser and packaged builds have separate storage origins. Sign-out revokes the local session without signing out other devices.
 - Verify password sign-in, restart persistence, local sign-out and magic link in the installed bundle. Never log passwords, tokens or callback URLs. Native compilation and callback handling require macOS verification.
 
+
+## Bills and cash flow
+
+After authentication, Bills opens with outstanding overdue occurrences and the next 30 days. Due soon means within seven calendar days. Use By month for historical/future occurrences and All schedules to edit or cancel future or cancelled schedules. Add bills with their first due date; monthly recurrence clamps short months to the last day without drifting.
+
+Record payment defaults to the outstanding amount; enter the actual payment date and reduce the amount for a partial payment. This creates a linked expense once. Mark unpaid is a correction only: it deletes that occurrence's recorded payments after confirmation. It is not a refund. A one-off bill's stored paid flag does not create cash movement; its displayed balance comes from linked expenses. Do not separately enter a manual expense for a linked bill payment. Cancel schedules with existing payments rather than deleting them. Editing a schedule's amount affects all occurrences; cancel and create a replacement if terms change. The existing schema has no effective-dated amount history.
+
+Cash flow filters transactions by actual calendar month in Sweden and shows income, expenses and net. Add/edit/delete manual transactions; linked bill expenses can be edited/deleted here as well, updating the derived bill balance. Refresh pulls any changes from external clients. The desktop serialises writes and refreshes before recording payments, but the current schema has no atomic cross-device settlement operation; avoid simultaneous edits of the same occurrence from another client.
+
+## Milestones 5–6 verification
+
+```sh
+pnpm install --no-frozen-lockfile
+pnpm test
+pnpm typecheck
+pnpm --filter @money-monkeys/desktop build:web
+pnpm --filter @money-monkeys/desktop dev
+```
+
+Use a disposable Supabase project/test account with synthetic records; do not test destructive operations on real financial data. Verify bill CRUD, cancellation, short-month recurrence, late/partial payment, mark unpaid, transaction CRUD, refresh, sign-out and monthly totals. No additional database migration is required.
