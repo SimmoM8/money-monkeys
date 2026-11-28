@@ -4,7 +4,7 @@ import { dueLabel, formatSek, parseSek, requireDate, sekInput, type BillOccurren
 import { Button, Card, ErrorText, Field, styles } from "../../components/ui";
 import { useFinance } from "./finance";
 
-function PaymentEditor({ row, onClose }: { row: BillOccurrence; onClose: () => void }) {
+export function PaymentEditor({ row, onClose }: { row: BillOccurrence; onClose: () => void }) {
   const { repository, today, disabled, run } = useFinance();
   const [amount, setAmount] = useState(sekInput(row.remainingOre));
   const [date, setDate] = useState(today);
