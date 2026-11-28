@@ -11,7 +11,7 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 - [x] 5. Bills CRUD — create, edit, list, delete/cancel and record payments for one-off and monthly recurring bills. Done when due dates and individual occurrence payments work.
 - [x] 6. Monthly cash flow — manually record income and expenses, calculate monthly totals and net. Done when totals reflect actual transaction dates without double counting bills.
 - [x] 7. Overview — combine upcoming/overdue bills and monthly cash flow. Done when the desktop dashboard works end to end.
-- [ ] 8. Grok integration — local Node CLI using normal owner Supabase Auth and user-scoped RLS; no Edge Function, service-role key or raw SQL. Done when synthetic test records can be created and listed without bypassing RLS.
+- [x] 8. Grok integration — local Node CLI using normal owner Supabase Auth and user-scoped RLS; no Edge Function, service-role key or raw SQL. Done when synthetic test records can be created and listed without bypassing RLS.
 - [ ] 9. Expo mobile — reuse core and Supabase for a basic mobile view. Done when the same data is available on phone and Mac.
 - [ ] 10. Test and release — test recurrence, dates, totals, permissions and package the Mac app. Done when a verified usable v1 build is ready.
 
@@ -23,7 +23,9 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 
 **Milestone 7 status:** PR #5 merged. Owner verified 31 tests, typecheck, Vite build, overview math, month-end due window and linked payment cap.
 
-**Milestone 8 status:** Local Grok CLI implemented with validated commands, JSON/table output, private rotated session storage and tests. Keep milestone 8 open until dependency installation, test/typecheck and authenticated synthetic acceptance checks in docs/GROK.md pass. No database migration or Edge Function needed.
+**Milestone 8 status:** PR #6 merged. Owner verified 31 core and 25 CLI tests, typecheck, build and rejection of unauthenticated calls, bad input and secret keys against the live project.
+
+**Milestone 9 status:** Expo SDK 58 mobile scaffold, protected password authentication with SecureStore, Overview, Bills and Cash flow screens implemented using shared core and existing RLS. CLI launcher mode and lock recovery updated. Keep milestone 9 open until install, workspace checks, Metro bundling, native runtime and cross-device synthetic acceptance pass. Regenerate pnpm-lock.yaml before merging.
 
 ## Data decisions
 
