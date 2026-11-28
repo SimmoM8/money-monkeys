@@ -41,15 +41,41 @@ export type TransactionInsert = Omit<Transaction, DefaultedFields | "bill_id" | 
 export type BillUpdate = Partial<Omit<Bill, "id" | "user_id" | "created_at" | "updated_at">>;
 export type TransactionUpdate = Partial<Omit<Transaction, "id" | "user_id" | "created_at" | "updated_at">>;
 
-/** Mirrors the v1 migration. Regenerate/check against Supabase after applying it. */
+export type CategoryKind = "income" | "expense" | "both";
+export type BillingCycle = "monthly" | "yearly";
+export type SubscriptionStatus = "active" | "cancelled";
+type CatalogOwned = Pick<OwnedRecord, "id" | "user_id" | "created_at" | "updated_at">;
+export type Category = CatalogOwned & { key: string; name: string; kind: CategoryKind };
+export type Subscription = CatalogOwned & {
+  name: string; amount_ore: AmountOre; billing_cycle: BillingCycle; next_renewal: DateOnly;
+  category: string; status: SubscriptionStatus;
+};
+export type Debt = CatalogOwned & {
+  creditor: string; original_amount_ore: AmountOre; remaining_balance_ore: AmountOre;
+  instalment_amount_ore: AmountOre; due_day: number; notes: string | null;
+};
+type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
+type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
+export type CategoryInsert = CatalogInsert<Category>;
+export type CategoryUpdate = Pick<Category, "name" | "kind">;
+export type SubscriptionInsert = CatalogInsert<Subscription>;
+export type SubscriptionUpdate = CatalogUpdate<Subscription>;
+export type DebtInsert = CatalogInsert<Debt>;
+export type DebtUpdate = CatalogUpdate<Debt>;
+
+/** Mirrors the v1 and v1.1 migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      categories: { Row: Category; Insert: CategoryInsert; Update: CategoryUpdate; Relationships: [] };
+      subscriptions: { Row: Subscription; Insert: SubscriptionInsert; Update: SubscriptionUpdate;
+        Relationships: [{ foreignKeyName: "subscriptions_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };
+      debts: { Row: Debt; Insert: DebtInsert; Update: DebtUpdate; Relationships: [] };
       bills: {
         Row: Bill;
         Insert: BillInsert;
         Update: BillUpdate;
-        Relationships: [];
+        Relationships: [{ foreignKeyName: "bills_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }];
       };
       transactions: {
         Row: Transaction;
@@ -61,7 +87,7 @@ export type Database = {
           isOneToOne: false;
           referencedRelation: "bills";
           referencedColumns: ["id", "user_id"];
-        }];
+        }, { foreignKeyName: "transactions_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }];
       };
     };
     Views: Record<never, never>;
