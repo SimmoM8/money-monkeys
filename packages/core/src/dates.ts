@@ -48,3 +48,12 @@ export function occurrenceInMonth(anchor: DateOnly, month: string): DateOnly {
   const day = Math.min(Number(anchor.slice(8)), Number(end.slice(8)));
   return month + "-" + pad(day);
 }
+
+export function shiftMonth(month: string, delta: number): string {
+  monthBounds(month);
+  if (!Number.isSafeInteger(delta)) throw new Error("Invalid month offset.");
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
+  const year = Math.floor(index / 12);
+  if (year < 1 || year > 9999) return month;
+  return String(year).padStart(4, "0") + "-" + pad(index % 12 + 1);
+}
