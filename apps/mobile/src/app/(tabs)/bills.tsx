@@ -20,7 +20,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
     try {
       if (!title.trim() || !category.trim()) throw new Error("Title and category are required.");
       const input = { title: title.trim(), amount_ore: parseSek(amount), due_date: requireDate(due),
-        recurrence, category: category.trim(), notes: notes.trim() || null };
+        recurrence, category, notes: notes.trim() || null };
       if (await run(() => repository.addBill(input))) onClose();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid bill."); }
   }
