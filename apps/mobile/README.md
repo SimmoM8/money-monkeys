@@ -68,3 +68,7 @@ Apply the v1.1 migration before starting this version. The Manage tab contains c
 ## v1.2 forecast
 
 Use Manage > Income sources and the Forecast tab after applying the v1.2 migration. All totals use shared core and the same full-month assumptions as desktop/CLI. See ../../docs/V1.2.md.
+
+## v1.3 payday
+
+After applying the v1.3 migration, Overview includes the same balance snapshot, payday calculations and combined due lists as desktop. Bill payment actions reuse the existing editor. Maintain the manual balance and planned subscription/debt values; see ../../docs/V1.3.md.
