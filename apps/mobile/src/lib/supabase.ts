@@ -1,6 +1,6 @@
 import "react-native-url-polyfill/auto";
 import * as SecureStore from "expo-secure-store";
-import { createSupabaseClient } from "@money-monkeys/core";
+import { createSupabaseClient, processLock } from "@money-monkeys/core";
 
 // Supabase sessions may exceed the size of one Keychain item. Store small
 // chunks under a generation-specific prefix, then atomically switch the manifest.
@@ -83,6 +83,6 @@ function validUrl(value: string | undefined): value is string {
 
 export const supabase = validUrl(url) && key && /^sb_publishable_[A-Za-z0-9_-]+$/.test(key) && key !== "sb_publishable_your-placeholder"
   ? createSupabaseClient(url, key, {
-      auth: { storage: sessionStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      auth: { storage: sessionStorage, lock: processLock, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     })
   : null;
