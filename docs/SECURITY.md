@@ -44,3 +44,7 @@ cargo audit
 ```
 
 A source review/regex scan cannot prove the absence of all secrets or vulnerabilities. Dependency audits, history scanning, live dashboard review, native builds and cross-device runtime checks are release acceptance items, not claimed completed here. For RLS tests use supabase/tests/v1_rls.sql only in a disposable project. Verify anonymous denial, cross-user denial, owner CRUD and payment linkage. Do not test destructive operations on real financial data.
+
+## v1.1 additions
+
+The new categories, subscriptions and debts tables enable RLS with explicit owner-only SELECT/INSERT/UPDATE policies; subscriptions and debts also have owner-only DELETE. Categories grant updates only to name and kind; deletion/key mutation are not granted. Composite (user_id, category) foreign keys on bills, transactions and subscriptions prevent cross-owner assignments. The private seed_finance_categories trigger is SECURITY DEFINER solely for auth.users provisioning, has an empty search_path, schema-qualified insert and revoked EXECUTE for public/anon/authenticated; it is not an exposed RPC. Test this trigger as well as existing-owner backfill before deploying. Database constraints reject invalid cycles, statuses, debt balances, amounts and due days. The migration is additive and uses the existing timestamp helper. The CLI remains owner-scoped, not a separately scoped identity. No credentials or real records are needed in the repository. Run both SQL RLS tests in a disposable database before deployment. Existing v1 limitations remain.
