@@ -6,7 +6,7 @@ import type { Command } from "./args";
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
 export type Result =
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
-  | { kind: "catalog-add" | "catalog-update"; data: { id: string } }
+  | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
   | { kind: "help"; data: { usage: string } }
   | { kind: "login" | "whoami"; data: { userId: string; email: string | null } }
   | { kind: "logout"; data: { signedOut: true } }
@@ -28,7 +28,7 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
       if (command.kind === "catalog-update" && !existing) throw new Error("Catalog record not found.");
       const write = parseCatalog(command.section, { ...catalogDraft(command.section, today, existing), ...command.draft }, existing);
       const id = await repository.saveCatalog(write, existing);
-      return { kind: command.kind, data: { id } };
+      return { kind: command.kind, data: { id, section: command.section } };
     }
     case "overview": {
       const data = await repository.load();
