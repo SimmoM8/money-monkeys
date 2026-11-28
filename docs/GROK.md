@@ -119,3 +119,7 @@ mm logout --json
 If any step fails, stop and inspect the lists. Clean up only the exact synthetic IDs/unique marker from this run; do not delete real records or retry an uncertain create blindly. These are separate API requests, not a rollback transaction. Verify session mode with `stat -f '%Lp' ~/.config/money-monkeys/session.json` on macOS while logged in (expect 600). Verify a second command refreshes successfully, login rejects token arguments, logout removes the session file and post-logout reads fail.
 
 Unit tests mock the repository and use temporary local directories; they require no network or credentials. No additional SQL migration is required.
+
+## v1.1 catalog commands
+
+See [V1.1.md](V1.1.md) for all nine categories/subscriptions/debts list, add and update commands and examples. Every command uses the same authenticated owner session and supports JSON. Use immutable category keys from categories list with --category, and exact UUIDs for updates. Apply the v1.1 migration before running the new CLI. Planned records do not post actual transactions.

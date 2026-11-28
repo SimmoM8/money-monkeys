@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — categories, subscriptions and debts
+
+- Managed default and custom income/expense categories with stable assignment keys, editable labels and actual monthly category breakdowns.
+- Subscription/membership management with monthly/yearly billing, renewal dates, cancellation and normalized active costs.
+- Debt management with original/remaining amounts, monthly instalments, due day and no-interest payoff estimates.
+- Desktop and mobile management, CLI list/add/update commands, owner-scoped database migration and isolation/regression tests.
+- Existing actual cash flow stays separate from planned commitments. Apply the v1.1 migration before upgrading clients; see docs/V1.1.md.
+
+
 ## 1.0.0 — initial release
 
 - Personal SEK finance tracking on macOS and iOS/Android, backed by Supabase Auth and per-user RLS.

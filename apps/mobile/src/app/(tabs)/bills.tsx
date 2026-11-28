@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { formatSek, parseSek, requireDate, upcomingOccurrences, type BillRecurrence } from "@money-monkeys/core";
+import { categoryLabel, formatSek, parseSek, requireDate, upcomingOccurrences, type BillRecurrence } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
+import CategoryPicker from "../../features/finance/CategoryPicker";
 import PaymentList from "../../features/finance/PaymentList";
 
 function AddBill({ onClose }: { onClose: () => void }) {
-  const { repository, today, disabled, run } = useFinance();
+  const { snapshot, repository, today, disabled, run } = useFinance();
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState(today);
@@ -19,7 +20,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
     try {
       if (!title.trim() || !category.trim()) throw new Error("Title and category are required.");
       const input = { title: title.trim(), amount_ore: parseSek(amount), due_date: requireDate(due),
-        recurrence, category: category.trim(), notes: notes.trim() || null };
+        recurrence, category, notes: notes.trim() || null };
       if (await run(() => repository.addBill(input))) onClose();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid bill."); }
   }
@@ -32,7 +33,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
       <Button title="One-off" secondary={recurrence !== "none"} disabled={disabled} onPress={() => setRecurrence("none")} />
       <Button title="Monthly" secondary={recurrence !== "monthly"} disabled={disabled} onPress={() => setRecurrence("monthly")} />
     </View>
-    <Field label="Category" value={category} onChangeText={setCategory} editable={!disabled} maxLength={500} />
+    <CategoryPicker categories={snapshot?.categories ?? []} value={category} onChange={setCategory} disabled={disabled} />
     <Field label="Notes" value={notes} onChangeText={setNotes} editable={!disabled} maxLength={2000} multiline />
     <ErrorText message={error} />
     <Button title="Save bill" disabled={disabled} onPress={() => void save()} />
@@ -57,7 +58,7 @@ export default function Bills() {
       {[...snapshot.bills].sort((a, b) => a.due_date.localeCompare(b.due_date)).map((row) =>
         <Card key={row.id}><Text style={styles.heading}>{row.title}</Text>
           <Text style={styles.text}>{formatSek(row.amount_ore)}</Text>
-          <Text style={styles.muted}>{row.due_date} · {row.recurrence === "monthly" ? "Monthly" : "One-off"}{row.status === "cancelled" ? " · Cancelled" : ""}</Text>
+          <Text style={styles.muted}>{row.due_date} · {row.recurrence === "monthly" ? "Monthly" : "One-off"}{row.status === "cancelled" ? " · Cancelled" : ""} · {categoryLabel(snapshot.categories, row.category)}</Text>
         </Card>)}
     </>}
     <Button title="Refresh" secondary disabled={busy} onPress={() => void refresh()} />

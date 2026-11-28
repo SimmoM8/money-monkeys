@@ -1,4 +1,4 @@
-import { formatSek, type BillOccurrence } from "@money-monkeys/core";
+import { formatSek, type BillOccurrence, payoffMonths } from "@money-monkeys/core";
 import type { Result } from "./commands";
 
 function clean(value: string): string {
@@ -20,8 +20,23 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 }
 
 export function renderResult(result: Result, json: boolean): string {
-  if (json) return JSON.stringify({ ok: true, command: result.kind, data: result.data });
+  if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
   switch (result.kind) {
+    case "catalog-list": {
+      const { section, rows, totals } = result.data;
+      if (section === "categories") return table(["ID", "Key", "Name", "Kind"], rows.flatMap((row) =>
+        "kind" in row ? [[row.id, row.key, row.name, row.kind]] : []));
+      if (section === "subscriptions") return [
+        totals && "yearlyOre" in totals ? "Monthly equivalent: " + formatSek(totals.monthlyOre) + " | Annual: " + formatSek(totals.yearlyOre) : "",
+        table(["ID", "Name", "Amount", "Cycle", "Next renewal", "Category", "Status"], rows.flatMap((row) =>
+          "billing_cycle" in row ? [[row.id, row.name, formatSek(row.amount_ore), row.billing_cycle, row.next_renewal, row.category, row.status]] : [])),
+      ].join("\n");
+      return [
+        totals && "owedOre" in totals ? "Total owed: " + formatSek(totals.owedOre) + " | Monthly instalments: " + formatSek(totals.monthlyOre) + " | Payoff estimate: " + totals.payoffMonths + " months" : "",
+        table(["ID", "Creditor", "Original", "Remaining", "Instalment", "Due day", "Months left", "Notes"], rows.flatMap((row) =>
+          "creditor" in row ? [[row.id, row.creditor, formatSek(row.original_amount_ore), formatSek(row.remaining_balance_ore), formatSek(row.instalment_amount_ore), String(row.due_day), String(payoffMonths(row)), row.notes ?? ""]] : [])),
+      ].join("\n");
+    }
     case "help": return result.data.usage;
     case "login": case "whoami": return table(["User ID", "Email"], [[result.data.userId, result.data.email ?? ""]]);
     case "logout": return "Signed out.";
@@ -38,13 +53,13 @@ export function renderResult(result: Result, json: boolean): string {
     }
     case "bills-list": return [
       "Bill schedules",
-      result.data.bills.length ? table(["ID", "Title", "First due", "Amount", "Repeat", "Schedule status"],
-        result.data.bills.map((row) => [row.id, row.title, row.due_date, formatSek(row.amount_ore), row.recurrence, row.status])) : "None.",
+      result.data.bills.length ? table(["ID", "Title", "First due", "Amount", "Repeat", "Category", "Schedule status"],
+        result.data.bills.map((row) => [row.id, row.title, row.due_date, formatSek(row.amount_ore), row.recurrence, row.category, row.status])) : "None.",
       "Upcoming and overdue occurrences", occurrenceTable(result.data.occurrences),
     ].join("\n\n");
-    case "tx-list": return result.data.length ? table(["ID", "Date", "Description", "Direction", "Amount", "Bill ID", "Occurrence"],
+    case "tx-list": return result.data.length ? table(["ID", "Date", "Description", "Direction", "Amount", "Category", "Bill ID", "Occurrence"],
       result.data.map((row) => [row.id, row.transaction_date, row.description, row.direction,
-        formatSek(row.amount_ore), row.bill_id ?? "", row.occurrence_date ?? ""])) : "No transactions.";
+        formatSek(row.amount_ore), row.category, row.bill_id ?? "", row.occurrence_date ?? ""])) : "No transactions.";
     default: return "Success: " + result.kind + " " + result.data.id;
   }
 }

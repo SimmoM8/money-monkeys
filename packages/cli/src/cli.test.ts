@@ -17,7 +17,10 @@ const tx: Transaction = { ...base, id: transactionId, description: "Synthetic in
 
 function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [tx]) {
   return {
-    load: vi.fn(async () => ({ bills, transactions })),
+    load: vi.fn(async () => ({ bills, transactions, categories: [], subscriptions: [], debts: [] })),
+    loadCatalog: vi.fn<FinanceRepository["loadCatalog"]>().mockResolvedValue({ categories: [], subscriptions: [], debts: [] }),
+    saveCatalog: vi.fn<FinanceRepository["saveCatalog"]>().mockResolvedValue(billId),
+    deleteCatalog: vi.fn<FinanceRepository["deleteCatalog"]>().mockResolvedValue(undefined),
     addBill: vi.fn<FinanceRepository["addBill"]>().mockResolvedValue(undefined),
     updateBill: vi.fn<FinanceRepository["updateBill"]>().mockResolvedValue(undefined),
     deleteBill: vi.fn<FinanceRepository["deleteBill"]>().mockResolvedValue(undefined),
@@ -121,5 +124,48 @@ describe("finance dispatch and output (mock repository)", () => {
     expect(table(["Title"], [["x\u001b[31m\n"]])).not.toContain("\u001b");
     expect(JSON.parse(renderError("Invalid input.", true))).toEqual({ ok: false, error: "Invalid input." });
     expect(renderError("Invalid input.", false)).toBe("Error: Invalid input.");
+  });
+});
+
+
+describe("v1.1 catalog commands", () => {
+  it("parses all catalog command families and rejects bad inputs", () => {
+    expect(parseArgs(["categories", "list", "--json"]).command).toEqual({ kind: "catalog-list", section: "categories" });
+    expect(parseArgs(["subscriptions", "add", "--name", "Synthetic", "--amount", "10.25", "--renewal", "2026-12-01"]).command)
+      .toMatchObject({ kind: "catalog-add", section: "subscriptions" });
+    expect(parseArgs(["debts", "update", "--id", billId, "--remaining", "0"]).command)
+      .toMatchObject({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "0" } });
+    expect(() => parseArgs(["subscriptions", "add", "--name", "Synthetic", "--amount", "-10", "--renewal", "2026-12-01"])).toThrow();
+    expect(() => parseArgs(["debts", "update", "--id", billId])).toThrow();
+    expect(() => parseArgs(["categories", "add", "--name", "Synthetic", "--user-id", billId])).toThrow();
+  });
+  it("validates and merges partial updates against the loaded owned record", async () => {
+    const repo = mockRepository();
+    const category = { ...base, id: billId, key: "synthetic", name: "Synthetic", kind: "both" as const };
+    repo.loadCatalog.mockResolvedValue({ categories: [category], subscriptions: [], debts: [] });
+    const parsed = parseArgs(["categories", "update", "--id", billId, "--name", "Renamed"]);
+    if (parsed.command.kind !== "catalog-update") throw new Error("Wrong command");
+    const result = await executeFinance(parsed.command, repo, "2026-11-28");
+    expect(repo.saveCatalog).toHaveBeenCalledWith({ section: "categories", input: { key: "synthetic", name: "Renamed", kind: "both" } }, category);
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "categories-update", data: { id: billId } });
+    await expect(executeFinance({ ...parsed.command, id: transactionId }, repo, "2026-11-28")).rejects.toThrow("Catalog record not found.");
+  });
+  it("returns annual and monthly totals in JSON and readable tables", async () => {
+    const repo = mockRepository();
+    repo.loadCatalog.mockResolvedValue({ categories: [], debts: [], subscriptions: [{
+      ...base, id: billId, name: "Synthetic membership", billing_cycle: "yearly", next_renewal: "2026-12-01", amount_ore: 12000, status: "active",
+    }] });
+    const result = await executeFinance({ kind: "catalog-list", section: "subscriptions" }, repo, "2026-11-28");
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "subscriptions-list", data: { totals: { monthlyOre: 1000, yearlyOre: 12000 } } });
+    expect(renderResult(result, false)).toContain("Monthly equivalent");
+  });
+  it("rejects an invalid merged debt balance before calling save", async () => {
+    const repo = mockRepository();
+    repo.loadCatalog.mockResolvedValue({ categories: [], subscriptions: [], debts: [{
+      ...base, id: billId, creditor: "Synthetic", original_amount_ore: 10000, remaining_balance_ore: 5000,
+      instalment_amount_ore: 1000, due_day: 31,
+    }] });
+    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "101" } }, repo, "2026-11-28")).rejects.toThrow("Remaining balance");
+    expect(repo.saveCatalog).not.toHaveBeenCalled();
   });
 });

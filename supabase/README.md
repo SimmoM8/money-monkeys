@@ -26,3 +26,7 @@ Run tests/v1_rls.sql with psql or SQL Editor on a disposable/local Supabase data
 On the actual personal project, verify the owner can sign in and read both tables, unauthenticated API access is denied, and sign-out clears the local session. Use a disposable project for cross-user tests. RLS isolates accounts; disabling public signups makes this a personal app, not an unrestricted multi-user service.
 
 If using CLI migrations later, initialise/link the local Supabase CLI separately and keep the migration history consistent. Verify hand-written core database types against generated Supabase types when the schema is applied.
+
+## v1.1 upgrade
+
+After the original v1 migration, apply migrations/20261128040000_v1_1_categories_subscriptions_debts.sql once in a transaction using the existing migration process. Back up first and test on a disposable copy. It seeds defaults for all existing auth users, imports existing category strings, adds owner-linked category foreign keys, and creates subscriptions and debts with RLS. The private auth.users trigger seeds future accounts. Do not edit or reapply the deployed v1 migration. Run tests/v1_rls.sql and tests/v1_1_rls.sql in a disposable project. New clients require the v1.1 schema; deploy it before upgrading. Existing arbitrary category keys must already exist in categories before creating bills or transactions. See ../docs/V1.1.md.

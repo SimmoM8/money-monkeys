@@ -1,6 +1,9 @@
-import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert } from "@money-monkeys/core";
+import { monthBounds, parseSek, requireDate, type BillInsert, type BillUpdate, type TransactionInsert, CATALOG_FIELDS, catalogDraft, parseCatalog, categoryKey, type CatalogSection, type CatalogDraft } from "@money-monkeys/core";
 
 export type Command =
+  | { kind: "catalog-list"; section: CatalogSection }
+  | { kind: "catalog-add"; section: CatalogSection; draft: CatalogDraft }
+  | { kind: "catalog-update"; section: CatalogSection; id: string; draft: CatalogDraft }
   | { kind: "help" }
   | { kind: "login"; refreshToken: boolean }
   | { kind: "logout" }
@@ -40,6 +43,11 @@ export const HELP = [
   "tx add --description TEXT --amount SEK --date YYYY-MM-DD --direction income|expense [--category TEXT] [--notes TEXT]",
   "       [--bill-id UUID --occurrence-date YYYY-MM-DD] (linked expense only)",
   "tx delete --id UUID --yes",
+  "categories list | add --name TEXT [--kind income|expense|both] | update --id UUID [--name TEXT] [--kind KIND]",
+  "subscriptions list | add --name TEXT --amount SEK --renewal YYYY-MM-DD [--cycle monthly|yearly] [--category KEY] [--status active|cancelled]",
+  "subscriptions update --id UUID [any add field]",
+  "debts list | add --creditor TEXT --original SEK --remaining SEK --instalment SEK --due-day 1..31 [--notes TEXT]",
+  "debts update --id UUID [any add field]",
   "Use --json anywhere for one JSON result. No credentials in arguments.",
 ].join("\n");
 
@@ -76,6 +84,36 @@ export function parseArgs(argv: readonly string[]): Parsed {
   const args = argv.filter((arg) => arg !== "--json");
   if (!args.length || (args.length === 1 && ["help", "--help", "-h"].includes(args[0]!))) return { json, command: { kind: "help" } };
   const top = args.shift();
+  if (top === "categories" || top === "subscriptions" || top === "debts") {
+    const action = args.shift();
+    if (action === "list" && args.length === 0) return { json, command: { kind: "catalog-list", section: top } };
+    if (action !== "add" && action !== "update") throw new Error("Unknown catalog command.");
+    const draft: CatalogDraft = {};
+    let id: string | undefined;
+    while (args.length) {
+      const flag = args.shift()!;
+      const field = flag.slice(2);
+      if (!flag.startsWith("--") || !(CATALOG_FIELDS[top].some((item) => item.key === field) || (field === "id" && action === "update"))) throw new Error("Unknown catalog option.");
+      const value = args.shift();
+      if (value === undefined || value.startsWith("--")) throw new Error("Option requires a value.");
+      if (field === "id") {
+        if (id !== undefined) throw new Error("Duplicate option.");
+        id = uuid(value);
+      } else {
+        if (Object.hasOwn(draft, field)) throw new Error("Duplicate option.");
+        draft[field] = value;
+      }
+    }
+    if (action === "add") {
+      // Required fields cannot silently default to today's date or first due day.
+      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : ["creditor", "original", "remaining", "instalment", "due-day"];
+      if (required.some((field) => !Object.hasOwn(draft, field))) throw new Error("Missing required catalog field.");
+      parseCatalog(top, { ...catalogDraft(top, "2000-01-01"), ...draft });
+      return { json, command: { kind: "catalog-add", section: top, draft } };
+    }
+    if (!id || !Object.keys(draft).length) throw new Error("Provide --id and at least one field to update.");
+    return { json, command: { kind: "catalog-update", section: top, id, draft } };
+  }
   if (!top || !["login", "logout", "whoami", "overview", "bills", "tx"].includes(top)) {
     throw new Error("Unknown command. Use --help.");
   }
@@ -106,7 +144,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     case "bills-add": command = { kind, input: {
       title: requireText(get("title"), "title"), amount_ore: parseSek(get("amount")),
       due_date: requireDate(get("due")), recurrence: recurrence(flags.get("recurrence") ?? "none"),
-      category: requireText(flags.get("category") ?? "other", "category"),
+      category: categoryKey(flags.get("category") ?? "other"),
       notes: notes(flags.get("notes") ?? ""),
     } }; break;
     case "bills-update": {
@@ -115,7 +153,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (flags.has("amount")) input.amount_ore = parseSek(get("amount"));
       if (flags.has("due")) input.due_date = requireDate(get("due"));
       if (flags.has("recurrence")) input.recurrence = recurrence(get("recurrence"));
-      if (flags.has("category")) input.category = requireText(get("category"), "category");
+      if (flags.has("category")) input.category = categoryKey(get("category"));
       if (flags.has("notes")) input.notes = notes(get("notes"));
       if (flags.has("status")) {
         const status = get("status");
@@ -138,10 +176,11 @@ export function parseArgs(argv: readonly string[]): Parsed {
       const input: TransactionInsert = {
         description: requireText(get("description"), "description"), amount_ore: parseSek(get("amount")),
         transaction_date: requireDate(get("date")), direction: direction(get("direction")),
-        category: requireText(flags.get("category") ?? "other", "category"), notes: notes(flags.get("notes") ?? ""),
+        category: categoryKey(flags.get("category") ?? "other"), notes: notes(flags.get("notes") ?? ""),
       };
       if (flags.has("bill-id") || flags.has("occurrence-date")) {
         if (input.direction !== "expense") throw new Error("A linked bill payment must be an expense.");
+        if (!flags.has("category")) delete input.category;
         input.bill_id = uuid(get("bill-id"));
         input.occurrence_date = requireDate(get("occurrence-date"));
       }

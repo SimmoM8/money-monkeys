@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
+import { categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
+import CategoryPicker from "../../features/finance/CategoryPicker";
 
 function AddTransaction({ month, onClose }: { month: string; onClose: (date?: string) => void }) {
-  const { repository, today, disabled, run } = useFinance();
+  const { snapshot, repository, today, disabled, run } = useFinance();
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(month === today.slice(0, 7) ? today : month + "-01");
@@ -18,7 +19,7 @@ function AddTransaction({ month, onClose }: { month: string; onClose: (date?: st
     try {
       if (!description.trim() || !category.trim()) throw new Error("Description and category are required.");
       const input = { description: description.trim(), amount_ore: parseSek(amount), direction,
-        transaction_date: requireDate(date), category: category.trim(), notes: notes.trim() || null };
+        transaction_date: requireDate(date), category, notes: notes.trim() || null };
       if (await run(() => repository.addTransaction(input))) onClose(input.transaction_date);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid transaction."); }
   }
@@ -31,7 +32,7 @@ function AddTransaction({ month, onClose }: { month: string; onClose: (date?: st
     <Field label="Description" value={description} onChangeText={setDescription} editable={!disabled} maxLength={500} />
     <Field label="Amount (SEK)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" editable={!disabled} />
     <Field label="Actual date (YYYY-MM-DD)" value={date} onChangeText={setDate} editable={!disabled} />
-    <Field label="Category" value={category} onChangeText={setCategory} editable={!disabled} maxLength={500} />
+    <CategoryPicker categories={snapshot?.categories ?? []} value={category} onChange={setCategory} disabled={disabled} />
     <Field label="Notes" value={notes} onChangeText={setNotes} editable={!disabled} maxLength={2000} multiline />
     <ErrorText message={error} />
     <Button title="Save transaction" disabled={disabled} onPress={() => void save()} />
@@ -58,13 +59,18 @@ export default function CashFlow() {
       <Card><Text style={styles.muted}>Money in</Text><Text style={styles.amount}>{formatSek(summary.incomeOre)}</Text>
         <Text style={styles.muted}>Money out</Text><Text style={styles.amount}>{formatSek(summary.expenseOre)}</Text>
         <Text style={styles.muted}>Net cash flow</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
+      <Text style={styles.heading}>By category</Text>
+      {categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
+        <Text style={styles.heading}>{categoryLabel(snapshot?.categories ?? [], row.key)}</Text>
+        <Text style={styles.text}>In {formatSek(row.incomeOre)} · Out {formatSek(row.expenseOre)}</Text>
+      </Card>)}
       {!adding && <Button title="Add transaction" disabled={disabled} onPress={() => setAdding(true)} />}
       {adding && <AddTransaction month={month} onClose={(date) => { setAdding(false); if (date) setMonth(date.slice(0, 7)); }} />}
       {rows.length === 0 && <Text style={styles.muted}>No transactions in this month.</Text>}
       {rows.map((row) => <Card key={row.id}>
         <Text style={styles.heading}>{row.description}</Text>
         <Text style={styles.text}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</Text>
-        <Text style={styles.muted}>{row.transaction_date} · {row.category}</Text>
+        <Text style={styles.muted}>{row.transaction_date} · {categoryLabel(snapshot?.categories ?? [], row.category)}</Text>
         {row.bill_id && <Text style={styles.muted}>Bill payment · Due {row.occurrence_date}</Text>}
       </Card>)}
     </>}

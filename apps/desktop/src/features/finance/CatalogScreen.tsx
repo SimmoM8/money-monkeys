@@ -1,0 +1,61 @@
+import { useState, type FormEvent } from "react";
+import { CATALOG_FIELDS, catalogDraft, parseCatalog, categoryLabel, subscriptionTotals, debtTotals, payoffMonths, formatSek,
+  type CatalogSection, type CatalogRow, type FinanceSnapshot, type FinanceRepository } from "@money-monkeys/core";
+import CategorySelect from "./CategorySelect";
+
+type Props = { section: CatalogSection; snapshot: FinanceSnapshot; repository: FinanceRepository; today: string;
+  busy: boolean; run: (operation: () => Promise<void>) => Promise<boolean> };
+const titles = { categories: "Categories", subscriptions: "Subscriptions & memberships", debts: "Debts" };
+
+function Editor({ section, row, snapshot, today, busy, onSave, onClose }: Omit<Props, "repository" | "run"> & {
+  row: CatalogRow | undefined; onSave: (draft: ReturnType<typeof parseCatalog>) => Promise<boolean>; onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(() => catalogDraft(section, today, row));
+  const [error, setError] = useState("");
+  const change = (key: string, value: string) => setDraft((old) => ({ ...old, [key]: value }));
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError("");
+    try { if (await onSave(parseCatalog(section, draft, row))) onClose(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Invalid record."); }
+  }
+  return <form className="finance-form" onSubmit={(event) => void submit(event)}>
+    <h3>{row ? "Edit record" : "Add record"}</h3>
+    <fieldset disabled={busy}>
+      {CATALOG_FIELDS[section].map((field) => field.key === "category"
+        ? <CategorySelect key={field.key} categories={snapshot.categories} value={draft[field.key] ?? ""} onChange={(value) => change(field.key, value)} />
+        : <label key={field.key}>{field.label}{field.options
+          ? <select value={draft[field.key] ?? ""} onChange={(e) => change(field.key, e.target.value)}>{field.options.map((value) => <option key={value}>{value}</option>)}</select>
+          : field.key === "notes" ? <textarea value={draft[field.key] ?? ""} onChange={(e) => change(field.key, e.target.value)} />
+          : <input required={!field.optional} type={field.key === "renewal" ? "date" : "text"} inputMode={field.numeric ? "decimal" : "text"} value={draft[field.key] ?? ""} onChange={(e) => change(field.key, e.target.value)} />}</label>)}
+      {row && "key" in row && <p className="muted">Assignment key: {row.key} (does not change when renamed).</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions"><button type="submit">Save</button><button type="button" className="secondary" onClick={onClose}>Cancel</button></div>
+    </fieldset>
+  </form>;
+}
+
+export default function CatalogScreen({ section, snapshot, repository, today, busy, run }: Props) {
+  const [editor, setEditor] = useState<CatalogRow | "new" | null>(null);
+  const rows = snapshot[section];
+  const subs = subscriptionTotals(snapshot.subscriptions);
+  const debts = debtTotals(snapshot.debts);
+  return <section>
+    <div className="section-heading"><div><h2>{titles[section]}</h2><p className="muted">{section === "categories" ? "Rename labels without changing historical assignments. Kind is a usage hint." : "Planned commitments, separate from actual cash flow."}</p></div>
+      <button disabled={busy} onClick={() => setEditor("new")}>Add {section === "categories" ? "category" : section === "subscriptions" ? "subscription" : "debt"}</button></div>
+    {section === "subscriptions" && <div className="summary-grid"><div><p>Monthly equivalent</p><strong>{formatSek(subs.monthlyOre)}</strong></div><div><p>Annual cost</p><strong>{formatSek(subs.yearlyOre)}</strong></div></div>}
+    {section === "debts" && <><div className="summary-grid"><div><p>Total owed</p><strong>{formatSek(debts.owedOre)}</strong></div><div><p>Monthly instalments</p><strong>{formatSek(debts.monthlyOre)}</strong></div><div><p>Estimated months left</p><strong>{debts.payoffMonths}</strong></div></div><p className="muted">Assumes fixed payments, no interest or fees. Update balances manually.</p></>}
+    {editor && <Editor key={editor === "new" ? "new" : editor.id} section={section} row={editor === "new" ? undefined : editor}
+      snapshot={snapshot} today={today} busy={busy} onClose={() => setEditor(null)}
+      onSave={(write) => run(async () => { await repository.saveCatalog(write, editor === "new" ? undefined : editor); })} />}
+    {!rows.length && <p className="empty">No records yet.</p>}
+    <div className="record-list">{rows.map((row) => <article className="record" key={row.id}>
+      <div>{"kind" in row ? <><h3>{row.name}</h3><p className="muted">{row.kind} · Key: {row.key}</p></>
+        : "billing_cycle" in row ? <><h3>{row.name}</h3><p>{formatSek(row.amount_ore)} / {row.billing_cycle === "monthly" ? "month" : "year"}</p><p className="muted">Renewal {row.next_renewal} · {categoryLabel(snapshot.categories, row.category)} · {row.status}</p></>
+        : <><h3>{row.creditor}</h3><p>{formatSek(row.remaining_balance_ore)} remaining of {formatSek(row.original_amount_ore)}</p><p className="muted">{formatSek(row.instalment_amount_ore)} / month · Day {row.due_day} · {payoffMonths(row)} months left</p>{row.notes && <p>{row.notes}</p>}</>}</div>
+      <div className="actions"><button className="secondary" disabled={busy} onClick={() => setEditor(row)}>Edit</button>
+        {!("kind" in row) && <button className="secondary danger" disabled={busy} onClick={() => {
+          if (window.confirm("Delete this planned record? Actual transactions are not changed.")) void run(() => repository.deleteCatalog("billing_cycle" in row ? "subscriptions" : "debts", row));
+        }}>Delete</button>}</div>
+    </article>)}</div>
+  </section>;
+}

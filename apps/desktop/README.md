@@ -73,3 +73,7 @@ The six-month chart includes the current month and five preceding calendar month
 Verification: run pnpm test, pnpm typecheck and pnpm --filter @money-monkeys/desktop build:web. Open the signed-in desktop app with a disposable test account. Check empty data, partial and late payments, dates across month boundaries, refresh, overview navigation and the chart. Test editing a linked payment with other payments present: the maximum is the original bill amount less the other payments, not less the payment being edited. The original amount is permitted if within that cap. If other payments already cover the bill, delete an incorrect extra payment instead. Client-side checks are not an atomic multi-client database settlement operation.
 
 No database migration, new dependency or lockfile change is needed for milestone 7.
+
+## v1.1 management
+
+After applying the new migration (see ../../docs/V1.1.md), use Categories, Subscriptions and Debts in the finance navigation. Bill and transaction forms use managed category selectors; Cash flow includes a category breakdown. Planned costs/balances are maintained separately from actual transactions.

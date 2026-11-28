@@ -41,3 +41,10 @@ Desktop-first personal finance app for upcoming bills and monthly money in versu
 ## Out of scope
 
 Bank links (Enable Banking, Handelsbanken and Klarna), automatic import, budgets, forecasts, notifications, multiple currencies and complex recurrence rules. Revisit after v1.
+
+## Approved post-v1 roadmap
+
+- [ ] v1.1 — managed spending/income categories; subscriptions and memberships; debts and payoff estimates. Implemented in feat/v1.1; pending migration, tests and runtime acceptance (V1.1.md).
+- [ ] v1.2 — 12-month forecast of expected income, expenses (bills, subscriptions, debt instalments) and savings, table and simple chart; resolve overlapping obligations to avoid double counting.
+- [ ] v1.3 — payday safe-to-spend view and CLI due-soon commands for reminders.
+- [ ] v2 — bank sync, explicitly outside the present release.

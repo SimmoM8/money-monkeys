@@ -19,3 +19,7 @@ export type { FinanceRepository, FinanceSnapshot } from "./finance-repository";
 export { buildOverview, lastSixMonths } from "./overview";
 export type { FinanceOverview, MonthlyCashFlow } from "./overview";
 export { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
+
+export type { Category, CategoryKind, CategoryInsert, CategoryUpdate, Subscription, SubscriptionInsert, SubscriptionUpdate, BillingCycle, SubscriptionStatus, Debt, DebtInsert, DebtUpdate } from "./database";
+export { CATALOG_FIELDS, catalogDraft, parseCatalog, parseBalance, categoryKey, categoryLabel, subscriptionTotals, payoffMonths, debtTotals, debtDueDate, categoryTotals } from "./catalog";
+export type { CatalogSection, CatalogRow, CatalogDraft, CatalogWrite, CatalogSnapshot, CatalogField } from "./catalog";

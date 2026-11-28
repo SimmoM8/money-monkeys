@@ -60,3 +60,7 @@ Use a disposable Supabase project with the same v1 migration and a synthetic use
 8. Test invalid amount/date inputs and network failure; writes must not silently retry. Clean up synthetic records using desktop or CLI only in the test project.
 
 No production data was used for this scaffold. Commit the regenerated root pnpm-lock.yaml after verification.
+
+## v1.1 management
+
+Apply the v1.1 migration before starting this version. The Manage tab contains category, subscription and debt lists and add/edit forms; subscriptions/debts also support confirmed deletion. Bill and transaction creation use category selectors, and Cash flow shows a monthly category breakdown. See ../../docs/V1.1.md for validation and calculation semantics.
