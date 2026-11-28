@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Bill, Transaction, FinanceRepository } from "@money-monkeys/core";
+import { parseArgs } from "./args";
+import { executeFinance } from "./commands";
+import { renderResult, renderError, table } from "./output";
+
+const billId = "00000000-0000-4000-8000-000000000001";
+const transactionId = "00000000-0000-4000-8000-000000000002";
+const base = {
+  user_id: "synthetic-owner", category: "other", notes: null,
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+};
+const bill: Bill = { ...base, id: billId, title: "Synthetic bill", amount_ore: 12000,
+  due_date: "2026-02-28", recurrence: "none", status: "pending" };
+const tx: Transaction = { ...base, id: transactionId, description: "Synthetic income", amount_ore: 30000,
+  direction: "income", transaction_date: "2026-02-02", bill_id: null, occurrence_date: null };
+
+function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [tx]) {
+  return {
+    load: vi.fn(async () => ({ bills, transactions })),
+    addBill: vi.fn<FinanceRepository["addBill"]>().mockResolvedValue(undefined),
+    updateBill: vi.fn<FinanceRepository["updateBill"]>().mockResolvedValue(undefined),
+    deleteBill: vi.fn<FinanceRepository["deleteBill"]>().mockResolvedValue(undefined),
+    addTransaction: vi.fn<FinanceRepository["addTransaction"]>().mockResolvedValue(undefined),
+    updateTransaction: vi.fn<FinanceRepository["updateTransaction"]>().mockResolvedValue(undefined),
+    deleteTransaction: vi.fn<FinanceRepository["deleteTransaction"]>().mockResolvedValue(undefined),
+    recordPayment: vi.fn<FinanceRepository["recordPayment"]>().mockResolvedValue(undefined),
+    markUnpaid: vi.fn<FinanceRepository["markUnpaid"]>().mockResolvedValue(undefined),
+  } satisfies FinanceRepository;
+}
+
+describe("CLI arguments", () => {
+  it("allows JSON before or after a command", () => {
+    expect(parseArgs(["--json", "overview"])).toEqual(parseArgs(["overview", "--json"]));
+    expect(parseArgs([]).command.kind).toBe("help");
+  });
+  it("parses SEK and dates into the schema format", () => {
+    expect(parseArgs(["bills", "add", "--title", "Synthetic", "--amount", "12,34", "--due", "2026-02-28"]).command)
+      .toMatchObject({ kind: "bills-add", input: { title: "Synthetic", amount_ore: 1234, due_date: "2026-02-28", recurrence: "none" } });
+  });
+  it("accepts explicitly requested stdin/env refresh-token mode but never a token value", () => {
+    expect(parseArgs(["login", "--refresh-token"]).command).toEqual({ kind: "login", refreshToken: true });
+    expect(() => parseArgs(["login", "--refresh-token", "synthetic-token"])).toThrow();
+    expect(() => parseArgs(["login", "--refresh-token=synthetic-token"])).toThrow();
+    expect(() => parseArgs(["login", "--password", "synthetic-password"])).toThrow();
+  });
+  it.each([
+    ["bills", "add", "--title", "Synthetic", "--amount", "1.001", "--due", "2026-02-28"],
+    ["bills", "add", "--title", "Synthetic", "--amount", "1", "--due", "2026-02-30"],
+    ["bills", "update", "--id", billId, "--status", "paid"],
+    ["bills", "update", "--id", billId],
+    ["bills", "update", "--id", "invalid", "--title", "Synthetic"],
+    ["bills", "delete", "--id", billId],
+    ["tx", "list", "--month", "2026-13"],
+    ["overview", "--sql", "select 1"],
+    ["overview", "--json", "--json"],
+    ["tx", "list", "--month", "2026-02", "--month", "2026-03"],
+  ])("rejects invalid input %j", (...argv) => {
+    expect(() => parseArgs(argv)).toThrow();
+  });
+  it("requires a complete linked expense", () => {
+    const input = ["tx", "add", "--description", "Synthetic", "--amount", "1", "--date", "2026-02-28"];
+    expect(() => parseArgs([...input, "--direction", "expense", "--bill-id", billId])).toThrow();
+    expect(() => parseArgs([...input, "--direction", "income", "--bill-id", billId, "--occurrence-date", "2026-02-28"])).toThrow();
+    expect(parseArgs([...input, "--direction", "expense", "--bill-id", billId, "--occurrence-date", "2026-02-28"]).command)
+      .toMatchObject({ kind: "tx-add", input: { bill_id: billId, occurrence_date: "2026-02-28" } });
+  });
+});
+
+describe("finance dispatch and output (mock repository)", () => {
+  it("formats the real shared overview as JSON and human-readable text", async () => {
+    const repo = mockRepository();
+    const result = await executeFinance({ kind: "overview" }, repo, "2026-02-25");
+    expect(JSON.parse(renderResult(result, true))).toMatchObject({
+      ok: true, command: "overview", data: { month: "2026-02", stillToPayOre: 12000,
+        summary: { incomeOre: 30000, expenseOre: 0, netOre: 30000 } },
+    });
+    expect(renderResult(result, false)).toContain("300,00 kr");
+    expect(renderResult(result, false)).toContain("Synthetic bill");
+  });
+  it("lists schedules and actual monthly transactions", async () => {
+    const repo = mockRepository();
+    const bills = await executeFinance({ kind: "bills-list" }, repo, "2026-02-25");
+    expect(renderResult(bills, false)).toContain("Bill schedules");
+    expect(JSON.parse(renderResult(bills, true)).data.bills[0].id).toBe(billId);
+    const rows = await executeFinance({ kind: "tx-list", month: "2026-03" }, repo, "2026-02-25");
+    expect(renderResult(rows, false)).toBe("No transactions.");
+    expect(JSON.parse(renderResult(rows, true)).data).toEqual([]);
+  });
+  it("adds records with explicit IDs for safe acceptance cleanup", async () => {
+    const repo = mockRepository();
+    const result = await executeFinance({ kind: "bills-add", input: { title: "Synthetic", amount_ore: 100, due_date: "2026-02-28" } }, repo, "2026-02-25");
+    expect(repo.addBill).toHaveBeenCalledWith({ id: result.data && "id" in result.data ? result.data.id : "", title: "Synthetic", amount_ore: 100, due_date: "2026-02-28" });
+    const added = await executeFinance({ kind: "tx-add", input: { description: "Synthetic", amount_ore: 100, direction: "income", transaction_date: "2026-02-25" } }, repo, "2026-02-25");
+    expect(repo.addTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String), direction: "income" }));
+    expect(JSON.parse(renderResult(added, true)).data.id).toBeTruthy();
+  });
+  it("updates and deletes only a loaded owned record", async () => {
+    const repo = mockRepository();
+    await executeFinance({ kind: "bills-update", id: billId, input: { title: "Changed" } }, repo, "2026-02-25");
+    expect(repo.updateBill).toHaveBeenCalledWith(bill, { title: "Changed" });
+    await executeFinance({ kind: "tx-delete", id: transactionId }, repo, "2026-02-25");
+    await executeFinance({ kind: "bills-delete", id: billId }, repo, "2026-02-25");
+    expect(repo.deleteTransaction).toHaveBeenCalledWith(tx);
+    expect(repo.deleteBill).toHaveBeenCalledWith(bill);
+    await expect(executeFinance({ kind: "bills-delete", id: transactionId }, repo, "2026-02-25")).rejects.toThrow("Bill not found.");
+    expect(repo.deleteBill).toHaveBeenCalledTimes(1);
+  });
+  it("routes linked expenses through occurrence-aware payment recording", async () => {
+    const repo = mockRepository();
+    const result = await executeFinance({ kind: "tx-add", input: {
+      description: "Synthetic payment", amount_ore: 100, direction: "expense", transaction_date: "2026-03-01",
+      bill_id: billId, occurrence_date: "2026-02-28",
+    } }, repo, "2026-02-25");
+    expect(repo.recordPayment).toHaveBeenCalledWith(expect.objectContaining({ dueDate: "2026-02-28" }), 100, "2026-03-01",
+      expect.objectContaining({ id: expect.any(String), description: "Synthetic payment" }));
+    expect(repo.addTransaction).not.toHaveBeenCalled();
+    expect(JSON.parse(renderResult(result, true)).data.id).toBeTruthy();
+  });
+  it("neutralises control characters in terminal output and formats errors", () => {
+    expect(table(["Title"], [["x\u001b[31m\n"]])).not.toContain("\u001b");
+    expect(JSON.parse(renderError("Invalid input.", true))).toEqual({ ok: false, error: "Invalid input." });
+    expect(renderError("Invalid input.", false)).toBe("Error: Invalid input.");
+  });
+});
