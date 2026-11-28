@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { parseSek, requireDate, sekInput, type Bill, type BillInsert, type BillRecurrence } from "@money-monkeys/core";
+import { parseSek, requireDate, sekInput, type Bill, type BillInsert, type BillRecurrence, type Category } from "@money-monkeys/core";
+
+import CategorySelect from "./CategorySelect";
 
 type Props = {
+  categories: Category[];
   bill: Bill | null;
   today: string;
   hasPayments: boolean;
@@ -10,7 +13,7 @@ type Props = {
   onCancel: () => void;
 };
 
-export default function BillForm({ bill, today, hasPayments, busy, onSave, onCancel }: Props) {
+export default function BillForm({ bill, categories, today, hasPayments, busy, onSave, onCancel }: Props) {
   const [title, setTitle] = useState(bill?.title ?? "");
   const [amount, setAmount] = useState(bill ? sekInput(bill.amount_ore) : "");
   const [date, setDate] = useState(bill?.due_date ?? today);
@@ -39,7 +42,7 @@ export default function BillForm({ bill, today, hasPayments, busy, onSave, onCan
         <label>Repeat<select disabled={hasPayments} value={recurrence} onChange={(e) => setRecurrence(e.target.value === "monthly" ? "monthly" : "none")}>
           <option value="none">One-off</option><option value="monthly">Monthly</option>
         </select></label>
-        <label>Category<input required value={category} onChange={(e) => setCategory(e.target.value)} /></label>
+        <CategorySelect categories={categories} value={category} onChange={setCategory} />
         <label>Notes<textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
         {hasPayments && <p className="muted">The due date and recurrence cannot change after payments are recorded. Cancel this schedule and create a new one instead. Amount edits affect all its occurrences.</p>}
         {error && <p className="error" role="alert">{error}</p>}
