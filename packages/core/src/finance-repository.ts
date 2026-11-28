@@ -1,6 +1,7 @@
 import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
+import { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
 
 const PAGE_SIZE = 200;
 
@@ -52,6 +53,25 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
   }
 
   async function updateTransaction(row: Transaction, input: TransactionUpdate) {
+    if ((input.bill_id !== undefined && input.bill_id !== row.bill_id) ||
+        (input.occurrence_date !== undefined && input.occurrence_date !== row.occurrence_date)) {
+      throw new Error("Cannot change a transaction's bill occurrence link.");
+    }
+    if (row.bill_id && input.direction !== undefined && input.direction !== "expense") {
+      throw new Error("A linked bill payment must remain an expense.");
+    }
+    if (input.amount_ore !== undefined) {
+      if (row.bill_id) {
+        const snapshot = await load();
+        const current = snapshot.transactions.find((value) => value.id === row.id);
+        if (!current || current.updated_at !== row.updated_at) {
+          throw new Error("Transaction changed elsewhere. Refresh and retry.");
+        }
+        validatePaymentEdit(input.amount_ore, linkedPaymentLimit(current, snapshot.bills, snapshot.transactions));
+      } else {
+        validatePaymentEdit(input.amount_ore, null);
+      }
+    }
     const { data, error } = await client.from("transactions").update(input)
       .eq("user_id", userId).eq("id", row.id).eq("updated_at", row.updated_at).select("id");
     if (error) throw new Error("Could not edit transaction.");
