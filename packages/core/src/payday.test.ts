@@ -94,6 +94,12 @@ describe("safe to spend", () => {
     expect(buildSafeToSpend({ ...input, balance: { ...balance, amount_ore: 0 } }, "2026-02-27")).toMatchObject({ safeToSpendOre: -1200, perDayOre: 0 });
     expect(buildSafeToSpend({ ...input, balance: { ...balance, amount_ore: -100 } }, "2026-02-27")).toMatchObject({ safeToSpendOre: -1300, perDayOre: 0 });
   });
+  it("flags older snapshots and transactions recorded after the snapshot", () => {
+    const input = { ...empty, balance, income: [income] };
+    expect(buildSafeToSpend(input, "2026-02-27").balanceNeedsReview).toBe(false);
+    expect(buildSafeToSpend(input, "2026-02-28").balanceNeedsReview).toBe(true);
+    expect(buildSafeToSpend({ ...input, transactions: [payment(100, { updated_at: "2026-02-27T10:00:00Z" })] }, "2026-02-27").balanceNeedsReview).toBe(true);
+  });
   it("counts calendar days across Stockholm DST, not elapsed local hours", () => {
     expect(buildSafeToSpend({ ...empty, balance, income: [{ ...income, pay_day: 30 }] }, "2026-03-28").daysUntilPayday).toBe(2);
   });
