@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { buildOverview, buildOccurrences, upcomingOccurrences, transactionsForMonth,
-  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview } from "@money-monkeys/core";
+  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow } from "@money-monkeys/core";
 import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
 export type Result =
+  | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
+  | { kind: "catalog-add" | "catalog-update"; data: { id: string } }
   | { kind: "help"; data: { usage: string } }
   | { kind: "login" | "whoami"; data: { userId: string; email: string | null } }
   | { kind: "logout"; data: { signedOut: true } }
@@ -15,6 +17,19 @@ export type Result =
 
 export async function executeFinance(command: FinanceCommand, repository: FinanceRepository, today: string): Promise<Result> {
   switch (command.kind) {
+    case "catalog-list": {
+      const data = await repository.loadCatalog();
+      return { kind: command.kind, data: { section: command.section, rows: data[command.section],
+        totals: command.section === "subscriptions" ? subscriptionTotals(data.subscriptions) : command.section === "debts" ? debtTotals(data.debts) : null } };
+    }
+    case "catalog-add": case "catalog-update": {
+      const data = await repository.loadCatalog();
+      const existing = command.kind === "catalog-update" ? data[command.section].find((row) => row.id === command.id) : undefined;
+      if (command.kind === "catalog-update" && !existing) throw new Error("Catalog record not found.");
+      const write = parseCatalog(command.section, { ...catalogDraft(command.section, today, existing), ...command.draft }, existing);
+      const id = await repository.saveCatalog(write, existing);
+      return { kind: command.kind, data: { id } };
+    }
     case "overview": {
       const data = await repository.load();
       return { kind: command.kind, data: buildOverview(data.bills, data.transactions, today) };
