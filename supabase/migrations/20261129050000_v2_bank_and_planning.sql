@@ -3,7 +3,7 @@ alter table public.categories add constraint categories_id_owner_unique unique(i
 create table public.bank_connections (
  id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade, created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(id,user_id), provider text not null default 'enable-banking' check(provider='enable-banking'),
  aspsp_name text not null, aspsp_country text not null check(aspsp_country='SE'),
- session_id text not null, status text not null check(status in ('active','expired','error')),
+ session_id text not null, status text not null check(status in ('active','expired','error','setup_failed')),
  valid_until timestamptz not null, last_synced_at timestamptz, last_error text,
  sync_token uuid, sync_until timestamptz, unique(user_id,provider,aspsp_name,aspsp_country)
 );
@@ -37,6 +37,7 @@ create table public.bank_auth_states (
  aspsp_name text not null, expires_at timestamptz not null
 );
 alter table public.bank_auth_states enable row level security;
+-- No authenticated policy: consent state is consumed only by server callback.
 revoke all on public.bank_auth_states from public, anon, authenticated;
 grant all on public.bank_auth_states to service_role;
 
@@ -63,6 +64,8 @@ alter table public.transactions
  add column needs_review boolean not null default false,
  add constraint transactions_bank_owner_fk foreign key(bank_account_id,user_id) references public.bank_accounts(id,user_id),
  add constraint transactions_bank_identity_check check((bank_account_id is null) = (external_id is null));
+grant select on public.categories, public.categorisation_rules to service_role;
+grant select,insert,update on public.transactions,public.current_balances to service_role;
 create unique index transactions_bank_external_unique on public.transactions(user_id,bank_account_id,external_id) where external_id is not null;
 -- A full unique constraint also permits PostgREST ON CONFLICT inference (NULLs remain distinct).
 alter table public.transactions add constraint transactions_bank_external_key unique(user_id,bank_account_id,external_id);
