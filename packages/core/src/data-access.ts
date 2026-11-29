@@ -12,7 +12,7 @@ const FIELDS = {
   subscriptions: [...OWNED,"name","amount_ore","billing_cycle","next_renewal","category","status","metadata"],
   debts: [...OWNED,"creditor","original_amount_ore","remaining_balance_ore","instalment_amount_ore","due_day","notes","metadata"],
   income_sources: [...OWNED,"name","amount_ore","pay_day","category","active","metadata"],
-  current_balances: ["user_id","amount_ore","as_of","metadata"],
+  current_balances: ["user_id","amount_ore","as_of","metadata","balance_source","bank_balance_at","bank_balance_stale"],
   bank_connections: [...OWNED,"provider","aspsp_name","aspsp_country","status","valid_until","last_synced_at","last_error"],
   bank_accounts: [...OWNED,"connection_id","external_uid","name","iban_masked","currency","cash_account_type","active","include_balance","last_balance_ore","balance_at"],
   categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
