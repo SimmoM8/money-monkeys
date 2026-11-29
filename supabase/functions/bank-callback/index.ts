@@ -3,7 +3,7 @@ import { syncOwner } from "../_shared/sync.ts";
 type Session = { session_id:string; aspsp:{name:string;country:string}; access:{valid_until:string}; accounts:{
   uid:string; identification_hash:string; name?:string; product?:string; account_id?:{iban?:string}; currency?:string; cash_account_type?:string; credit_limit?:unknown;
 }[] };
-const page=(message:string,status=200)=>new Response("<!doctype html><meta charset=utf-8><title>Money Monkeys</title><h1>Money Monkeys</h1><p>"+message+"</p>",{status,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'; frame-ancestors 'none'"}});
+const page=(message:string,status=200)=>new Response("Money Monkeys\n\n"+message,{status,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'; frame-ancestors 'none'"}});
 Deno.serve(async req=>{
   if(req.method!=="GET")return page("Method not allowed.",405);
   try{
@@ -20,7 +20,7 @@ Deno.serve(async req=>{
     if(session.accounts.some(a=>!a.identification_hash||!a.uid))throw new Error("Missing stable account identity.");
     const old=check(await db.from("bank_connections").select("id,sync_until").eq("user_id",userId).eq("provider","enable-banking").eq("aspsp_name",session.aspsp.name).eq("aspsp_country","SE").maybeSingle());
     const token=crypto.randomUUID();
-    const fields={session_id:session.session_id,status:"error",valid_until:session.access.valid_until,last_error:"Consent setup incomplete.",sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()};
+    const fields={session_id:session.session_id,status:"setup_failed",valid_until:session.access.valid_until,last_error:"Consent setup incomplete.",sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()};
     const connection=old
       ? check(await db.from("bank_connections").update(fields).eq("user_id",userId).eq("id",old.id).or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id").single())
       : check(await db.from("bank_connections").insert({...fields,user_id:userId,provider:"enable-banking",aspsp_name:session.aspsp.name,aspsp_country:"SE"}).select("id").single());
