@@ -72,3 +72,7 @@ Use Manage > Income sources and the Forecast tab after applying the v1.2 migrati
 ## v1.3 payday
 
 After applying the v1.3 migration, Overview includes the same balance snapshot, payday calculations and combined due lists as desktop. Bill payment actions reuse the existing editor. Maintain the manual balance and planned subscription/debt values; see ../../docs/V1.3.md.
+
+## v2
+
+After the v2 migration and Edge Function setup, use Bank to open consent in the system browser, sync, review and accept recurring suggestions. Planning exposes the shared records. See ../../docs/V2.md.
