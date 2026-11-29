@@ -171,3 +171,17 @@ export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly Dat
  return [...totals.values()].sort((a,b)=>a.key.localeCompare(b.key));
 }
 export function metadataObject(value:unknown):Metadata { return jsonObject(value) as Metadata; }
+
+export function editablePlanningData(table:PlanningTable,row:DataRow):DataRow {
+ return Object.fromEntries(WRITABLE[table].filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]));
+}
+export function planningDraft(table:PlanningTable):DataRow {
+ switch(table){
+ case "tags":return {name:""};
+ case "entity_tags":return {tag_id:"",entity_type:"transactions",entity_id:""};
+ case "notes":return {body:"",author:"user",entity_type:null,entity_id:null};
+ case "budgets":return {category_id:"",tag_id:null,period:"month",amount_ore:0,start_date:null,end_date:null};
+ case "goals":return {name:"",target_ore:0,target_date:null,progress_source:"manual",progress_ore:0,tag_id:null,status:"active"};
+ case "plans":return {title:"",period:"",body:"",payload:{},author:"user"};
+ }
+}
