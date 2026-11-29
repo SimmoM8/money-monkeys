@@ -77,7 +77,8 @@ export async function syncOwner(db:Admin,userId:string) {
   if(complete){
     const sum=selected.reduce((s,a)=>s+BigInt(a.last_balance_ore!),0n);
     if(sum>BigInt(Number.MAX_SAFE_INTEGER)||sum < -BigInt(Number.MAX_SAFE_INTEGER))throw new Error("Balance exceeds safe range.");
-    check(await db.from("current_balances").upsert({user_id:userId,amount_ore:Number(sum)},{onConflict:"user_id"}));
+    check(await db.from("current_balances").upsert({user_id:userId,amount_ore:Number(sum),balance_source:"bank",bank_balance_at:now.toISOString(),bank_balance_stale:false},{onConflict:"user_id"}));
   }
+  if(!complete)check(await db.from("current_balances").update({bank_balance_stale:true}).eq("user_id",userId).eq("balance_source","bank"));
   return {connections:results,balanceUpdated:complete};
 }
