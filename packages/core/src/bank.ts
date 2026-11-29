@@ -52,7 +52,7 @@ export type RecurringSuggestion = { id: string; kind: "subscription" | "income";
 export function recurringSuggestions(rows: readonly RecurringInput[]): RecurringSuggestion[] {
   const groups = new Map<string, RecurringInput[]>();
   for (const row of rows) {
-    if (!row.bank_account_id || !row.counterparty) continue;
+    if (!row.bank_account_id || !row.counterparty || row.amount_ore <= 0) continue;
     const key = JSON.stringify([row.bank_account_id, row.direction, normalizedParty(row.counterparty)]);
     const group = groups.get(key) ?? [];
     group.push(row); groups.set(key,group);
@@ -73,7 +73,7 @@ export function recurringSuggestions(rows: readonly RecurringInput[]): Recurring
     const month = date.toISOString().slice(0,7);
     date.setUTCMonth(date.getUTCMonth()+1,0);
     const nextDate = month+"-"+String(Math.min(day,date.getUTCDate())).padStart(2,"0");
-    result.push({ id: similar[0]!.id, kind: last.direction === "income" ? "income" : "subscription",
+    result.push({ id: encodeURIComponent(JSON.stringify([last.bank_account_id,last.direction,normalizedParty(last.counterparty!)])), kind: last.direction === "income" ? "income" : "subscription",
       name: last.counterparty!, amountOre: last.amount_ore, cycle: monthly?"monthly":"yearly", day, nextDate,
       category: last.category, evidence: similar.map((row)=>row.id) });
   }
