@@ -5,7 +5,7 @@ import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
 type BalanceData = { amountOre: number; asOf: string } | null;
-const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.as_of } : null;
+const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.bank_balance_at ?? row.as_of } : null;
 type DueData = Omit<DueSummary, "items"> & { items: ReturnType<typeof dueItemData>[] };
 type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData; items: ReturnType<typeof dueItemData>[] };
 export type Result =
