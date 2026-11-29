@@ -45,11 +45,9 @@ export const HELP = [
   "bills list",
   "bills add --title TEXT --amount SEK --due YYYY-MM-DD [--recurrence none|monthly] [--category TEXT] [--notes TEXT]",
   "bills update --id UUID [--title TEXT] [--amount SEK] [--due YYYY-MM-DD] [--recurrence none|monthly] [--category TEXT] [--notes TEXT] [--status pending|cancelled]",
-  "bills delete --id UUID --yes",
   "tx list [--month YYYY-MM]",
   "tx add --description TEXT --amount SEK --date YYYY-MM-DD --direction income|expense [--category TEXT] [--notes TEXT]",
   "       [--bill-id UUID --occurrence-date YYYY-MM-DD] (linked expense only)",
-  "tx delete --id UUID --yes",
   "categories list | add --name TEXT [--kind income|expense|both] | update --id UUID [--name TEXT] [--kind KIND]",
   "subscriptions list | add --name TEXT --amount SEK --renewal YYYY-MM-DD [--cycle monthly|yearly] [--category KEY] [--status active|cancelled]",
   "subscriptions update --id UUID [any add field]",
@@ -193,9 +191,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       command = { kind, id: uuid(get("id")), input };
       break;
     }
-    case "bills-delete": case "tx-delete":
-      if (!flags.has("yes")) throw new Error("Deletion requires explicit --yes.");
-      command = { kind, id: uuid(get("id")) }; break;
+    case "bills-delete": case "tx-delete": throw new Error("Core finance deletion is not allowed from the CLI.");
     case "tx-list": {
       const month = flags.get("month") ?? null;
       if (month !== null) monthBounds(month);
