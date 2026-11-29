@@ -78,6 +78,11 @@ alter table public.income_sources add column metadata jsonb check(metadata is nu
 alter table public.categories add column metadata jsonb check(metadata is null or jsonb_typeof(metadata)='object');
 alter table public.current_balances add column metadata jsonb check(metadata is null or jsonb_typeof(metadata)='object');
 grant update(metadata) on public.categories to authenticated;
+alter table public.current_balances
+ add column balance_source text not null default 'manual' check(balance_source in ('manual','bank')),
+ add column bank_balance_at timestamptz,
+ add column bank_balance_stale boolean not null default false;
+-- Bank provenance is separate from as_of (the existing write timestamp).
 create table public.tags (id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade, created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(id,user_id), name text not null check(length(btrim(name)) between 1 and 100), unique(user_id,name));
 alter table public.tags enable row level security;
 revoke all on public.tags from public, anon, authenticated;
