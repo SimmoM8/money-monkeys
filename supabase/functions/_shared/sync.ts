@@ -19,13 +19,14 @@ export async function syncOwner(db:Admin,userId:string) {
   const categories=await pages<BankCategory>(offset=>db.from("categories").select("id,key").eq("user_id",userId).order("id").range(offset,offset+199));
   for(const connection of connections) {
     const id=connection.id;
+    if(connection.status==="setup_failed"){results.push({id,status:"setup_failed",imported:0,skipped:0,error:"Reconnect to complete account setup."});continue;}
     if(connection.status==="expired" || Date.parse(connection.valid_until)<=now.getTime()) {
       check(await db.from("bank_connections").update({status:"expired",last_error:"Reconsent required."}).eq("user_id",userId).eq("id",id));
       results.push({id,status:"expired",imported:0,skipped:0}); continue;
     }
     const token=crypto.randomUUID();
     const claimed=check(await db.from("bank_connections").update({sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()})
-      .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id"));
+      .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).neq("status","setup_failed").or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id"));
     if(!claimed?.length){results.push({id,status:"busy",imported:0,skipped:0});continue;}
     let imported=0,skipped=0;
     try {
@@ -62,7 +63,7 @@ export async function syncOwner(db:Admin,userId:string) {
       check(await db.from("bank_connections").update({status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries lacked a stable reference or supported amount/currency. Review bank statement.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
       results.push({id,status:"active",imported,skipped});
     } catch(e) {
-      const status=e instanceof ProviderError && [401,403,404].includes(e.status)?"error":"error";
+      const status="error";
       const error=e instanceof ProviderError?e.message:"Sync incomplete; retry from previous checkpoint.";
       check(await db.from("bank_connections").update({status,last_error:error}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
       results.push({id,status,imported,skipped,error});
