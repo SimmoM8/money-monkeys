@@ -20,6 +20,7 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 }
 
 export function renderResult(result: Result, json: boolean): string {
+  if (result.kind === "extended") return json ? JSON.stringify({ ok: true, command: result.data.command, data: result.data.result }) : JSON.stringify(result.data.result, null, 2);
   if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
   switch (result.kind) {
     case "balance-show": case "balance-set": return result.data.balance
