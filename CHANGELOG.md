@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 — Bank sync and flexible planning
+
+- Read-only Enable Banking consent, bank accounts, booked transaction import with stable-reference deduplication, available balance aggregation and hourly cron setup.
+- Bank review, literal categorisation rules and recurring subscription/income suggestions across desktop, mobile and CLI.
+- Owner-scoped tags, entity tags, notes, budgets, goals, versioned plans and finance metadata; generic CLI query/export/summary and planning writes.
+- CLI core finance deletes disabled. No payment initiation, automatic settlement or transfer reconciliation. Apply the v2 migration and configure functions before use; see docs/V2.md.
+
+
 ## 1.3.0 — Payday and reminders
 
 - Manual available-balance snapshot with server timestamp and owner-only RLS.

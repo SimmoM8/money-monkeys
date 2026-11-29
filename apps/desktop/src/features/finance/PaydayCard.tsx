@@ -40,9 +40,9 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
         <div className="actions"><button disabled={busy || paymentOpen} type="submit">Save snapshot</button><button type="button" className="secondary" disabled={busy} onClick={() => setEditing(false)}>Cancel</button></div>
       </form>}
       <p>Available balance: {money(safe.balance?.amount_ore ?? null)}</p>
-      {safe.balance && <p className="muted">As of {new Date(safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</p>}
+      {safe.balance && <p className="muted">As of {new Date(safe.balance.bank_balance_at ?? safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</p>}
       {safe.balanceNeedsReview && <p className="negative" role="status">Balance may be outdated. Confirm the current amount before spending.</p>}
-      <p className="muted">Manual snapshot. Update after spending, deposits or paying a bill; it does not automatically track your money.</p>
+      <p className="muted">{safe.balance?.balance_source === "bank" ? "Bank snapshot. Sync again after money moves; pending activity may not be reflected." : "Manual snapshot. Link your bank for automatic balance updates."}</p>
       {!safe.payday && <p>Add an active income source to calculate payday.</p>}
       {safe.payday && <>
         <p>Next payday: {safe.payday} · {safe.daysUntilPayday === 0 ? "Today" : safe.daysUntilPayday + " days away"}</p>
@@ -58,7 +58,7 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
     <section className="overview-panel">
       <h3>Due soon & overdue</h3><p className="muted">Through {due.through} · {formatSek(due.totalOre)} total</p>
       <DueRows items={due.items} busy={busy || paymentOpen || editing} onPay={onPay} />
-      <p className="muted">Subscriptions and debts are planned commitments. After paying, maintain renewal dates/debt balances and record actual expenses separately. Avoid duplicate obligations across lists.</p>
+      <p className="muted">Subscriptions and debts are planned commitments. Maintain renewal dates/debt balances after paying. Check bank imports before recording any expense to avoid duplicate transactions.</p>
     </section>
   </>;
 }

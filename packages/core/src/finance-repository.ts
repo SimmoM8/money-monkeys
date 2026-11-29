@@ -95,7 +95,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
 
   async function setBalance(amountOre: number): Promise<CurrentBalance> {
     if (!Number.isSafeInteger(amountOre)) throw new Error("Invalid monetary amount.");
-    const { data, error } = await client.from("current_balances").upsert({ user_id: userId, amount_ore: amountOre }, { onConflict: "user_id" }).select("*").single();
+    const { data, error } = await client.from("current_balances").upsert({ user_id: userId, amount_ore: amountOre, balance_source: "manual", bank_balance_at: null, bank_balance_stale: false }, { onConflict: "user_id" }).select("*").single();
     if (error || !data) throw new Error("Could not save balance.");
     return data;
   }

@@ -7,7 +7,11 @@ export type BillStatus = "pending" | "paid" | "cancelled";
 export type DateOnly = string;
 export type Timestamp = string;
 
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Metadata = { [key: string]: Json };
+
 type OwnedRecord = {
+  metadata?: Metadata | null;
   id: string;
   user_id: string;
   category: string;
@@ -31,6 +35,13 @@ export type Transaction = OwnedRecord & {
   transaction_date: DateOnly;
   bill_id: string | null;
   occurrence_date: DateOnly | null;
+  bank_account_id?: string | null;
+  external_id?: string | null;
+  booking_status?: "BOOK" | "PDNG" | null;
+  counterparty?: string | null;
+  raw_description?: string | null;
+  category_source?: "rule" | "grok" | "user" | null;
+  needs_review?: boolean;
 };
 
 type DefaultedFields = keyof OwnedRecord;
@@ -44,7 +55,7 @@ export type TransactionUpdate = Partial<Omit<Transaction, "id" | "user_id" | "cr
 export type CategoryKind = "income" | "expense" | "both";
 export type BillingCycle = "monthly" | "yearly";
 export type SubscriptionStatus = "active" | "cancelled";
-type CatalogOwned = Pick<OwnedRecord, "id" | "user_id" | "created_at" | "updated_at">;
+type CatalogOwned = Pick<OwnedRecord, "id" | "user_id" | "created_at" | "updated_at" | "metadata">;
 export type Category = CatalogOwned & { key: string; name: string; kind: CategoryKind };
 export type Subscription = CatalogOwned & {
   name: string; amount_ore: AmountOre; billing_cycle: BillingCycle; next_renewal: DateOnly;
@@ -66,14 +77,36 @@ export type SubscriptionUpdate = CatalogUpdate<Subscription>;
 export type DebtInsert = CatalogInsert<Debt>;
 export type DebtUpdate = CatalogUpdate<Debt>;
 
-export type CurrentBalance = { user_id: string; amount_ore: AmountOre; as_of: Timestamp };
-export type CurrentBalanceInsert = { user_id?: string; amount_ore: AmountOre; as_of?: Timestamp };
-export type CurrentBalanceUpdate = Partial<Pick<CurrentBalance, "amount_ore" | "as_of">>;
+type BalanceProvenance = { balance_source?: "manual" | "bank"; bank_balance_at?: Timestamp | null; bank_balance_stale?: boolean };
+export type CurrentBalance = BalanceProvenance & { user_id: string; amount_ore: AmountOre; as_of: Timestamp; metadata?: Metadata | null };
+export type CurrentBalanceInsert = BalanceProvenance & { user_id?: string; amount_ore: AmountOre; as_of?: Timestamp; metadata?: Metadata | null };
+export type CurrentBalanceUpdate = Partial<Pick<CurrentBalance, "amount_ore" | "as_of" | "metadata" | keyof BalanceProvenance>>;
 
-/** Mirrors the v1 through v1.3 migrations. Regenerate/check against Supabase after applying it. */
+export type BankConnection = Omit<CatalogOwned,"metadata"> & { provider:string; aspsp_name:string; aspsp_country:string; status:string; valid_until:Timestamp; last_synced_at:Timestamp|null; last_error:string|null };
+export type BankAccount = Omit<CatalogOwned,"metadata"> & { connection_id:string; external_uid:string; account_hash:string; name:string; iban_masked:string|null; currency:string; cash_account_type:string|null; active:boolean; include_balance:boolean; last_balance_ore:number|null; balance_at:Timestamp|null };
+export type CategorisationRule = Omit<CatalogOwned,"metadata"> & { match_pattern:string; category_id:string; priority:number; created_by:"grok"|"user"|"system" };
+export type Tag = Omit<CatalogOwned,"metadata"> & { name:string };
+export type EntityType = "transactions"|"bills"|"subscriptions"|"debts"|"income_sources";
+export type EntityTag = Omit<CatalogOwned,"metadata"> & { tag_id:string; entity_type:EntityType; entity_id:string };
+export type FinanceNote = Omit<CatalogOwned,"metadata"> & { entity_type:EntityType|null; entity_id:string|null; body:string; author:"grok"|"user" };
+export type Budget = Omit<CatalogOwned,"metadata"> & { category_id:string|null; tag_id:string|null; period:"month"|"week"|"custom"; amount_ore:number; start_date:string|null; end_date:string|null };
+export type Goal = Omit<CatalogOwned,"metadata"> & { name:string; target_ore:number; target_date:string|null; progress_source:"manual"|"balance"|"tag"; progress_ore:number; tag_id:string|null; status:"active"|"completed"|"cancelled" };
+export type Plan = Omit<CatalogOwned,"metadata"> & { title:string; period:string; body:string; payload:Metadata; author:"grok"|"user"; version:number };
+type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at:string}> = { Row:T; Insert:Omit<T,"id"|"user_id"|"created_at"|"updated_at"> & Partial<Pick<T,"id"|"user_id"|"created_at"|"updated_at">>; Update:Partial<Omit<T,"id"|"user_id"|"created_at"|"updated_at">>; Relationships:[] };
+
+/** Mirrors the v1 through v2 migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      bank_connections: ExtraTable<BankConnection>;
+      bank_accounts: ExtraTable<BankAccount>;
+      categorisation_rules: ExtraTable<CategorisationRule>;
+      tags: ExtraTable<Tag>;
+      entity_tags: ExtraTable<EntityTag>;
+      notes: ExtraTable<FinanceNote>;
+      budgets: ExtraTable<Budget>;
+      goals: ExtraTable<Goal>;
+      plans: ExtraTable<Plan>;
       current_balances: { Row: CurrentBalance; Insert: CurrentBalanceInsert; Update: CurrentBalanceUpdate; Relationships: [] };
       income_sources: { Row: IncomeSource; Insert: IncomeSourceInsert; Update: IncomeSourceUpdate;
         Relationships: [{ foreignKeyName: "income_sources_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };

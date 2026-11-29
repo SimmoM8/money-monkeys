@@ -1,0 +1,84 @@
+import { bank, check, ProviderError, type Admin } from "./enable-banking.ts";
+import { bankAmountOre, mapBankTransaction, deduplicateBankRows, type BankTransaction, type BankRule, type BankCategory } from "../../../packages/core/src/bank.ts";
+
+type Connection = { id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
+type Account = { id:string; external_uid:string; currency:string; include_balance:boolean };
+type Balance = { balance_type:string; balance_amount:{currency:string;amount:string} };
+async function pages<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;error:unknown}>):Promise<T[]> {
+  const rows:T[]=[];
+  for(let offset=0;;offset+=200) {
+    const data=check(await fetchPage(offset))??[];
+    rows.push(...data); if(data.length<200)return rows;
+  }
+}
+export async function syncOwner(db:Admin,userId:string) {
+  const connections=await pages<Connection>(offset=>db.from("bank_connections").select("id,user_id,session_id,status,valid_until,last_synced_at").eq("user_id",userId).order("id").range(offset,offset+199));
+  const results:{id:string;status:string;imported:number;skipped:number;error?:string}[]=[];
+  const now=new Date();
+  const rules=await pages<BankRule>(offset=>db.from("categorisation_rules").select("id,match_pattern,category_id,priority").eq("user_id",userId).order("id").range(offset,offset+199));
+  const categories=await pages<BankCategory>(offset=>db.from("categories").select("id,key").eq("user_id",userId).order("id").range(offset,offset+199));
+  for(const connection of connections) {
+    const id=connection.id;
+    if(connection.status==="setup_failed"){results.push({id,status:"setup_failed",imported:0,skipped:0,error:"Reconnect to complete account setup."});continue;}
+    if(connection.status==="expired" || Date.parse(connection.valid_until)<=now.getTime()) {
+      check(await db.from("bank_connections").update({status:"expired",last_error:"Reconsent required."}).eq("user_id",userId).eq("id",id));
+      results.push({id,status:"expired",imported:0,skipped:0}); continue;
+    }
+    const token=crypto.randomUUID();
+    const claimed=check(await db.from("bank_connections").update({sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()})
+      .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).neq("status","setup_failed").or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id"));
+    if(!claimed?.length){results.push({id,status:"busy",imported:0,skipped:0});continue;}
+    let imported=0,skipped=0;
+    try {
+      const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,currency,include_balance").eq("user_id",userId).eq("connection_id",id).eq("active",true).order("id").range(offset,offset+199));
+      const from=new Date(connection.last_synced_at ? Date.parse(connection.last_synced_at)-7*86400000 : now.getTime()-90*86400000).toISOString().slice(0,10);
+      for(const account of accounts) {
+        if(account.currency!=="SEK")continue;
+        const path="/accounts/"+encodeURIComponent(account.external_uid);
+        const balances=await bank<{balances:Balance[]}>(path+"/balances");
+        const selected=["ITAV","CLAV"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
+        check(await db.from("bank_accounts").update({last_balance_ore:selected?bankAmountOre(selected.balance_amount.amount):null,balance_at:selected?new Date().toISOString():null}).eq("user_id",userId).eq("id",account.id));
+        let continuation:string|null=null;
+        const seen=new Set<string>();
+        for(let page=0;;page++) {
+          if(page>=100)throw new Error("Bank pagination limit reached.");
+          const params=new URLSearchParams({date_from:from,date_to:now.toISOString().slice(0,10),transaction_status:"BOOK"});
+          if(continuation)params.set("continuation_key",continuation);
+          const data=await bank<{transactions:BankTransaction[];continuation_key?:string|null}>(path+"/transactions?"+params.toString());
+          const rows=deduplicateBankRows(data.transactions.flatMap(tx=>{
+            const row=mapBankTransaction(tx,userId,account.id,rules,categories);
+            if(!row){if(tx.status==="BOOK")skipped++;return [];}return [row];
+          }));
+          // Ignore already imported rows, preserving user categories and settlement links.
+          for(let offset=0;offset<rows.length;offset+=200) {
+            const saved=check(await db.from("transactions").upsert(rows.slice(offset,offset+200),{onConflict:"user_id,bank_account_id,external_id",ignoreDuplicates:true}).select("id"));
+            imported+=saved?.length??0;
+          }
+          continuation=data.continuation_key??null;
+          if(!continuation)break;
+          if(seen.has(continuation))throw new Error("Repeated bank continuation key.");
+          seen.add(continuation);
+        }
+      }
+      check(await db.from("bank_connections").update({status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries lacked a stable reference or supported amount/currency. Review bank statement.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+      results.push({id,status:"active",imported,skipped});
+    } catch(e) {
+      const status="error";
+      const error=e instanceof ProviderError?e.message:"Sync incomplete; retry from previous checkpoint.";
+      check(await db.from("bank_connections").update({status,last_error:error}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+      results.push({id,status,imported,skipped,error});
+    } finally {
+      check(await db.from("bank_connections").update({sync_token:null,sync_until:null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+    }
+  }
+  // Never publish a partial aggregate or count unselected credit balances.
+  const selected=await pages<{last_balance_ore:number|null;balance_at:string|null;connection_id:string;active:boolean}>(offset=>db.from("bank_accounts").select("last_balance_ore,balance_at,connection_id,active").eq("user_id",userId).eq("include_balance",true).eq("currency","SEK").order("id").range(offset,offset+199));
+  const complete=selected.length>0 && selected.every(a=>a.active && a.last_balance_ore!==null && a.balance_at && Date.parse(a.balance_at)>=now.getTime() && results.some(r=>r.id===a.connection_id && r.status==="active"));
+  if(complete){
+    const sum=selected.reduce((s,a)=>s+BigInt(a.last_balance_ore!),0n);
+    if(sum>BigInt(Number.MAX_SAFE_INTEGER)||sum < -BigInt(Number.MAX_SAFE_INTEGER))throw new Error("Balance exceeds safe range.");
+    check(await db.from("current_balances").upsert({user_id:userId,amount_ore:Number(sum),balance_source:"bank",bank_balance_at:selected.map(a=>a.balance_at!).sort()[0],bank_balance_stale:false},{onConflict:"user_id"}));
+  }
+  if(!complete)check(await db.from("current_balances").update({bank_balance_stale:true}).eq("user_id",userId).eq("balance_source","bank"));
+  return {connections:results,balanceUpdated:complete};
+}

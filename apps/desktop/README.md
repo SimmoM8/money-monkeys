@@ -85,3 +85,7 @@ Use Income sources to maintain monthly expected income, then Forecast for twelve
 ## v1.3 payday
 
 After applying the v1.3 migration, Overview contains the balance entry, safe-to-spend estimate, due-before-payday and unified seven-day reminders. Mark paid uses existing bill payment editor. Update the manual balance after actual money movement; see ../../docs/V1.3.md.
+
+## v2
+
+Apply the v2 migration and configure the bank functions (../../docs/V2.md). Bank opens consent in the macOS default browser, then shows sync status, selected balances, review items and recurring suggestions. Planning shows shared tags, notes, budgets, goals and plans with simple editable JSON fields. Test the native browser-opening command in the installed app.

@@ -12,6 +12,8 @@ export default function TabLayout() {
       <Tabs.Screen name="bills" options={{ title: "Bills" }} />
       <Tabs.Screen name="cash-flow" options={{ title: "Cash flow" }} />
       <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
+      <Tabs.Screen name="bank" options={{ title: "Bank" }} />
+      <Tabs.Screen name="planning" options={{ title: "Planning" }} />
       <Tabs.Screen name="manage" options={{ title: "Manage" }} />
     </Tabs>
   </FinanceProvider>;

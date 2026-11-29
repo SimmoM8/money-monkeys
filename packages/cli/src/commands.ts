@@ -5,10 +5,11 @@ import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
 type BalanceData = { amountOre: number; asOf: string } | null;
-const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.as_of } : null;
+const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.bank_balance_at ?? row.as_of } : null;
 type DueData = Omit<DueSummary, "items"> & { items: ReturnType<typeof dueItemData>[] };
 type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData; items: ReturnType<typeof dueItemData>[] };
 export type Result =
+  | { kind: "extended"; data: { command: string; result: unknown } }
   | { kind: "due"; data: DueData }
   | { kind: "safe-to-spend"; data: SafeData }
   | { kind: "balance-show" | "balance-set"; data: { balance: BalanceData } }
@@ -71,12 +72,12 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
       await repository.addBill({ ...command.input, id });
       return { kind: command.kind, data: { id } };
     }
-    case "bills-update": case "bills-delete": {
+    case "bills-delete": case "tx-delete": throw new Error("Core finance deletion is not allowed from the CLI.");
+    case "bills-update": {
       const data = await repository.load();
       const bill = data.bills.find((row) => row.id === command.id);
       if (!bill) throw new Error("Bill not found.");
-      if (command.kind === "bills-delete") await repository.deleteBill(bill);
-      else {
+      {
         const input = { ...command.input };
         if (bill.status === "paid" && input.recurrence === "monthly" && input.status === undefined) input.status = "pending";
         await repository.updateBill(bill, input);
@@ -99,13 +100,6 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
         await repository.addTransaction({ ...input, id });
       }
       return { kind: command.kind, data: { id } };
-    }
-    case "tx-delete": {
-      const data = await repository.load();
-      const row = data.transactions.find((value) => value.id === command.id);
-      if (!row) throw new Error("Transaction not found.");
-      await repository.deleteTransaction(row);
-      return { kind: command.kind, data: { id: row.id } };
     }
     default: throw new Error("Not a finance command.");
   }

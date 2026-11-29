@@ -100,16 +100,15 @@ describe("finance dispatch and output (mock repository)", () => {
     expect(repo.addTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String), direction: "income" }));
     expect(JSON.parse(renderResult(added, true)).data.id).toBeTruthy();
   });
-  it("updates and deletes only a loaded owned record", async () => {
+  it("updates owned records and rejects core deletes", async () => {
     const repo = mockRepository();
     await executeFinance({ kind: "bills-update", id: billId, input: { title: "Changed" } }, repo, "2026-02-25");
     expect(repo.updateBill).toHaveBeenCalledWith(bill, { title: "Changed" });
-    await executeFinance({ kind: "tx-delete", id: transactionId }, repo, "2026-02-25");
-    await executeFinance({ kind: "bills-delete", id: billId }, repo, "2026-02-25");
-    expect(repo.deleteTransaction).toHaveBeenCalledWith(tx);
-    expect(repo.deleteBill).toHaveBeenCalledWith(bill);
-    await expect(executeFinance({ kind: "bills-delete", id: transactionId }, repo, "2026-02-25")).rejects.toThrow("Bill not found.");
-    expect(repo.deleteBill).toHaveBeenCalledTimes(1);
+    await expect(executeFinance({ kind: "tx-delete", id: transactionId }, repo, "2026-02-25")).rejects.toThrow("Core finance deletion");
+    await expect(executeFinance({ kind: "bills-delete", id: billId }, repo, "2026-02-25")).rejects.toThrow("Core finance deletion");
+    expect(() => parseArgs(["bills","delete","--id",billId,"--yes"])).toThrow("Core finance deletion");
+    expect(repo.deleteTransaction).not.toHaveBeenCalled();
+    expect(repo.deleteBill).not.toHaveBeenCalled();
   });
   it("routes linked expenses through occurrence-aware payment recording", async () => {
     const repo = mockRepository();

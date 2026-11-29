@@ -1,5 +1,6 @@
 import { createFinanceRepository, swedenToday } from "@money-monkeys/core";
 import { parseArgs, HELP } from "./args";
+import { parseV2, executeV2, V2_HELP, type V2Command } from "./v2";
 import { executeFinance, type Result } from "./commands";
 import { renderResult, renderError } from "./output";
 import { authClient, login, logout, restore } from "./auth";
@@ -33,6 +34,10 @@ const SAFE_ERRORS = new Set([
   "Forecast months must be an integer from 1 to 120.", "Forecast exceeds the supported calendar range.",
   "Could not load balance. Check the v1.3 migration.", "Could not save balance.", "Invalid monetary amount.",
   "Due days must be an integer from 0 to 366.", "Payday exceeds the supported calendar range.",
+  "Core finance deletion is not allowed from the CLI.", "Data operation failed. Check permissions, values and migration.",
+  "Record not found.", "Bank function failed. Check configuration and connection status.", "Category not found or ambiguous.",
+  "Review item not found.", "Review item changed. Refresh.", "No counterparty to save as rule.", "Conflicting existing rule.",
+  "Could not save rule.", "Invalid rule.", "Suggestion no longer available.", "Could not accept suggestion.",
   "Bill not found.", "Transaction not found.", "Active bill occurrence not found.",
   "Could not load bills.", "Could not load transactions.", "Could not add the bill.",
   "Could not edit bill. A schedule with payments cannot change its due date or recurrence.",
@@ -56,34 +61,38 @@ export async function main(argv: string[]): Promise<void> {
     process.exitCode = 1;
   };
   let parsed;
-  try { parsed = parseArgs(argv); }
+  let extended: V2Command | null;
+  try { extended = parseV2(argv); parsed = extended ? null : parseArgs(argv); }
   catch (reason) {
     // All parser errors are fixed messages with no user-provided values.
     fail(reason instanceof Error ? reason.message : "Invalid arguments.");
     return;
   }
   try {
-    const { command } = parsed;
-    if (command.kind === "help") {
-      process.stdout.write(renderResult({ kind: "help", data: { usage: HELP } }, json) + "\n");
+    const command = parsed?.command;
+    if (!command && !extended) throw new Error("Invalid arguments.");
+    if (command?.kind === "help") {
+      process.stdout.write(renderResult({ kind: "help", data: { usage: HELP + "\n" + V2_HELP } }, json) + "\n");
       return;
     }
     const directory = configDirectory();
     const result = await withSessionLock(directory, async (): Promise<Result> => {
       const config = await readConfig(directory, process.env);
       const client = authClient(config);
-      if (command.kind === "login") {
+      if (command?.kind === "login") {
         const user = await login(client, config, directory, command.refreshToken);
         return { kind: "login", data: { userId: user.id, email: user.email ?? null } };
       }
-      if (command.kind === "logout") {
+      if (command?.kind === "logout") {
         await logout(client, config, directory);
         return { kind: "logout", data: { signedOut: true } };
       }
       const user = await restore(client, config, directory);
-      if (command.kind === "whoami") {
+      if (command?.kind === "whoami") {
         return { kind: "whoami", data: { userId: user.id, email: user.email ?? null } };
       }
+      if (extended) return { kind: "extended", data: { command: extended.kind, result: await executeV2(extended, client, user.id, swedenToday()) } };
+      if (!command) throw new Error("Invalid arguments.");
       return executeFinance(command, createFinanceRepository(client, user.id), swedenToday());
     });
     process.stdout.write(renderResult(result, json) + "\n");

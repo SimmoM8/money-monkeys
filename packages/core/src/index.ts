@@ -31,3 +31,9 @@ export type { ForecastInput, ForecastItem, ForecastMonth } from "./forecast";
 export type { CurrentBalance, CurrentBalanceInsert, CurrentBalanceUpdate } from "./database";
 export { DEFAULT_DUE_DAYS, MAX_DUE_DAYS, parseCurrentBalance, balanceInput, requireDueDays, nextPayday, dueThrough, buildDue, buildSafeToSpend, dueItemData } from "./payday";
 export type { PaydayInput, DueItem, DueSummary, SafeToSpend } from "./payday";
+
+export type { Json, Metadata, BankConnection, BankAccount, CategorisationRule, Tag, EntityType, EntityTag, FinanceNote, Budget, Goal, Plan } from "./database";
+export * from "./bank";
+export * from "./data-access";
+export { createBankRepository } from "./bank-repository";
+export type { BankChoice } from "./bank-repository";

@@ -38,3 +38,7 @@ Apply migrations/20261128050000_v1_2_income_sources.sql once after v1.1. The liv
 ## v1.3 upgrade
 
 Apply migrations/20261128060000_v1_3_current_balance.sql once after v1.2 (recorded live as 20261128034707). Do not reapply earlier migrations. It only creates current_balances, grants, RLS and a server timestamp trigger; no backfill or changes to existing data. Test all RLS scripts in a disposable project before deploying. Apply before upgrading clients. See ../docs/V1.3.md.
+
+## v2 upgrade
+
+Apply migrations/20261129050000_v2_bank_and_planning.sql once after v1.3, without reapplying earlier recorded versions. Run all SQL RLS tests including tests/v2_rls.sql against a disposable project. Configure and deploy the four Edge Functions and optional hourly cron according to ../docs/V2.md. Never expose private keys, provider session IDs or service-role credentials. No live deployment is automated by this repo.

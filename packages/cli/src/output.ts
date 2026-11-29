@@ -20,6 +20,7 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 }
 
 export function renderResult(result: Result, json: boolean): string {
+  if (result.kind === "extended") return json ? JSON.stringify({ ok: true, command: result.data.command, data: result.data.result }) : JSON.stringify(result.data.result, null, 2);
   if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
   switch (result.kind) {
     case "balance-show": case "balance-set": return result.data.balance
@@ -38,7 +39,7 @@ export function renderResult(result: Result, json: boolean): string {
         "Balance: " + (data.balance ? money(data.balance.amountOre) + " as of " + data.balance.asOf : "Not set"),
         "Due before payday: " + money(data.dueOre),
         "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
-        (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Manual snapshot — update after spending, deposits or payments. Planned commitments may overlap.",
+        (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Balance snapshot — sync linked banks or update after money moves. Planned commitments may overlap.",
         table(["Type", "Name", "Due", "Amount", "Status"], data.items.map((row) =>
           [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
       ].join("\n");
