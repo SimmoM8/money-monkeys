@@ -115,8 +115,8 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   const balanceNeedsReview = input.balance !== null && (
     input.balance.bank_balance_stale === true ||
     swedenToday(new Date(balanceDate!)) !== today ||
-    input.transactions.some((row) => Date.parse(row.updated_at) > Date.parse(balanceDate!) ||
-      Date.parse(row.created_at) > Date.parse(balanceDate!))
+    input.transactions.some((row) => (input.balance!.balance_source !== "bank" || !row.bank_account_id) &&
+      (Date.parse(row.updated_at) > Date.parse(balanceDate!) || Date.parse(row.created_at) > Date.parse(balanceDate!)))
   );
   if (!payday) return { today, payday: null, daysUntilPayday: null, balance: input.balance, balanceNeedsReview,
     dueOre: null, safeToSpendOre: null, perDayOre: null, items: [] };
