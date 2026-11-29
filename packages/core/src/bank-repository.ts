@@ -2,7 +2,7 @@ import type { MoneyMonkeysClient } from "./supabase";
 import type { BankConnection, BankAccount, CategorisationRule, Category, Transaction, Metadata } from "./database";
 import { createDataAccess, requireId } from "./data-access";
 import { normalizedParty, recurringSuggestions } from "./bank";
-import { occurrenceInMonth, shiftMonth } from "./dates";
+import { occurrenceInMonth, shiftMonth, swedenToday } from "./dates";
 import { createFinanceRepository } from "./finance-repository";
 
 export type BankChoice={name:string;country:string;maximum_consent_validity:number};
@@ -61,7 +61,7 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  }
  async function suggestions(){
    const snapshot=await createFinanceRepository(client,userId).load();
-   return recurringSuggestions(snapshot.transactions).filter(s=>{
+   return recurringSuggestions(snapshot.transactions, swedenToday()).filter(s=>{
      const list=s.kind==="income"?snapshot.income:snapshot.subscriptions;
      return !list.some(row=>row.metadata?.bank_suggestion_id===s.id||normalizedParty(row.name)===normalizedParty(s.name));
    });
