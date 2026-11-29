@@ -111,10 +111,12 @@ export function buildDue(input: PaydayInput, today: string, days = DEFAULT_DUE_D
 export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend {
   const payday = nextPayday(input.income, today);
   // A manual snapshot can be outdated even on the same day after recording a payment.
+  const balanceDate = input.balance?.bank_balance_at ?? input.balance?.as_of;
   const balanceNeedsReview = input.balance !== null && (
-    swedenToday(new Date(input.balance.as_of)) !== today ||
-    input.transactions.some((row) => Date.parse(row.updated_at) > Date.parse(input.balance!.as_of) ||
-      Date.parse(row.created_at) > Date.parse(input.balance!.as_of))
+    input.balance.bank_balance_stale === true ||
+    swedenToday(new Date(balanceDate!)) !== today ||
+    input.transactions.some((row) => Date.parse(row.updated_at) > Date.parse(balanceDate!) ||
+      Date.parse(row.created_at) > Date.parse(balanceDate!))
   );
   if (!payday) return { today, payday: null, daysUntilPayday: null, balance: input.balance, balanceNeedsReview,
     dueOre: null, safeToSpendOre: null, perDayOre: null, items: [] };
