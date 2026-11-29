@@ -23,6 +23,8 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  async function includeAccount(id:string,include:boolean) {
    const {data:updated,error}=await client.from("bank_accounts").update({include_balance:include}).eq("user_id",userId).eq("id",requireId(id)).select("id");
    if(error||updated?.length!==1)throw new Error("Could not update balance selection.");
+   const stale=await client.from("current_balances").update({bank_balance_stale:true}).eq("user_id",userId).eq("balance_source","bank");
+   if(stale.error)throw new Error("Balance selection saved; sync again to refresh balance.");
  }
  async function reviewList(){return await data.read("transactions",{where:[{field:"needs_review",op:"eq",value:"true"}]}) as unknown as Transaction[];}
  async function categories(){return await data.read("categories") as unknown as Category[];}
