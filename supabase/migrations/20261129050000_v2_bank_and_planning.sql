@@ -165,4 +165,7 @@ create function private.bump_plan_version() returns trigger language plpgsql set
 begin new.version := old.version + 1; return new; end $$;
 revoke all on function private.bump_plan_version() from public,anon,authenticated;
 create trigger plans_revision before update on public.plans for each row execute function private.bump_plan_version();
+-- Concurrent acceptance of the same stable bank suggestion cannot create duplicate plans.
+create unique index subscriptions_bank_suggestion_unique on public.subscriptions(user_id,(metadata->>'bank_suggestion_id')) where metadata->>'bank_suggestion_id' is not null;
+create unique index income_sources_bank_suggestion_unique on public.income_sources(user_id,(metadata->>'bank_suggestion_id')) where metadata->>'bank_suggestion_id' is not null;
 commit;
