@@ -49,7 +49,7 @@ export function deduplicateBankRows(rows: readonly ImportedTransaction[]): Impor
 }
 export type RecurringInput = { id: string; direction: "income" | "expense"; amount_ore: number; transaction_date: string; category: string; counterparty?: string | null; bank_account_id?: string | null };
 export type RecurringSuggestion = { id: string; kind: "subscription" | "income"; name: string; amountOre: number; cycle: "monthly" | "yearly"; day: number; nextDate: string; category: string; evidence: string[] };
-export function recurringSuggestions(rows: readonly RecurringInput[]): RecurringSuggestion[] {
+export function recurringSuggestions(rows: readonly RecurringInput[], today?:string): RecurringSuggestion[] {
   const groups = new Map<string, RecurringInput[]>();
   for (const row of rows) {
     if (!row.bank_account_id || !row.counterparty || row.amount_ore <= 0) continue;
@@ -67,6 +67,7 @@ export function recurringSuggestions(rows: readonly RecurringInput[]): Recurring
     const monthly = similar.length >= 3 && gaps.every((gap) => gap >= 25 && gap <= 35);
     const yearly = gaps.every((gap) => gap >= 350 && gap <= 380);
     if (!monthly && (!yearly || last.direction === "income")) continue;
+    if (today && (Date.parse(today)-Date.parse(last.transaction_date))/86400000 > (monthly?45:400)) continue;
     const day = Number(last.transaction_date.slice(8));
     const date = new Date(last.transaction_date.slice(0,7)+"-01T00:00:00Z");
     date.setUTCMonth(date.getUTCMonth()+(monthly?1:12));
