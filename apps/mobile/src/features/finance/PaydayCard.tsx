@@ -37,9 +37,9 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
     <Card><Text style={styles.heading}>Safe to spend</Text>
       <Text style={styles.amount}>{money(safe.safeToSpendOre)}</Text>
       <Text style={styles.text}>Available balance: {money(safe.balance?.amount_ore ?? null)}</Text>
-      {safe.balance && <Text style={styles.muted}>As of {new Date(safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</Text>}
+      {safe.balance && <Text style={styles.muted}>As of {new Date(safe.balance.bank_balance_at ?? safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</Text>}
       {safe.balanceNeedsReview && <ErrorText message="Balance may be outdated. Confirm the current amount before spending." />}
-      <Text style={styles.muted}>Manual snapshot. Update after spending, deposits or payments.</Text>
+      <Text style={styles.muted}>{safe.balance?.balance_source === "bank" ? "Bank snapshot. Sync again after money moves; pending activity may not be reflected." : "Manual snapshot. Link your bank for automatic updates."}</Text>
       {!editing && <Button title="Set current balance" disabled={disabled || payment !== null} onPress={() => { setAmount(snapshot.balance ? balanceInput(snapshot.balance.amount_ore) : ""); setEditing(true); setError(""); }} />}
       {editing && <>
         <Field label="Available balance (SEK)" value={amount} onChangeText={setAmount} editable={!disabled} />
@@ -60,6 +60,6 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
     <Text style={styles.heading}>Due soon & overdue</Text>
     <Text style={styles.muted}>Through {due.through} · {formatSek(due.totalOre)} total</Text>
     <DueRows items={due.items} disabled={disabled || editing || payment !== null} onPay={setPayment} />
-    <Text style={styles.muted}>Subscriptions/debts: update renewal dates and balances after paying, and record actual expenses separately. Avoid duplicate obligations.</Text>
+    <Text style={styles.muted}>Subscriptions/debts: maintain renewal dates and balances after paying. Check bank imports before recording expenses to avoid duplicates.</Text>
   </View>;
 }
