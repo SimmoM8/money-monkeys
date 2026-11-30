@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 — Bank consent fix
+
+- Accept the exact HTTPS auth.enablebanking.com and tilisy.enablebanking.com consent origins in the Edge Function, shared client and native macOS browser opener.
+- Show sanitized provider error messages and codes in the desktop and mobile consent flow.
+- Add a searchable Sweden bank picker with Handelsbanken, Klarna and existing connections pinned when available.
+- No database migration or new dependencies. Redeploy bank-connect and upgrade clients; see docs/V2.md.
+
+
 ## 2.0.0 — Bank sync and flexible planning
 
 - Read-only Enable Banking consent, bank accounts, booked transaction import with stable-reference deduplication, available balance aggregation and hourly cron setup.
