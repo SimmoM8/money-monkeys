@@ -1,3 +1,4 @@
+import { economicAmounts } from "./reconciliation";
 import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert, Transaction, IncomeSource, IncomeSourceInsert } from "./database";
 import { requireDate, daysInMonth } from "./dates";
 import { parseSek, sekInput, checkedAdd } from "./money";
@@ -127,9 +128,11 @@ export function debtDueDate(debt: Debt, month: string): string {
 export function categoryTotals(transactions: readonly Transaction[], month: string) {
   const totals = new Map<string, { key: string; incomeOre: number; expenseOre: number }>();
   for (const row of transactionsForMonth(transactions, month)) {
+    const amounts = economicAmounts(row);
+    if (amounts.incomeOre === 0 && amounts.expenseOre === 0) continue;
     const total = totals.get(row.category) ?? { key: row.category, incomeOre: 0, expenseOre: 0 };
-    if (row.direction === "income") total.incomeOre = checkedAdd(total.incomeOre, row.amount_ore);
-    else total.expenseOre = checkedAdd(total.expenseOre, row.amount_ore);
+    total.incomeOre = checkedAdd(total.incomeOre, amounts.incomeOre);
+    total.expenseOre = checkedAdd(total.expenseOre, amounts.expenseOre);
     totals.set(row.category, total);
   }
   return [...totals.values()].sort((a,b) => a.key.localeCompare(b.key));
