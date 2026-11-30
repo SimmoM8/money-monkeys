@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { CATALOG_FIELDS, catalogDraft, parseCatalog, categoryLabel, subscriptionTotals, debtTotals, payoffMonths, formatSek,
   type CatalogSection, type CatalogRow } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
 
 const titles = { categories: "Categories", subscriptions: "Subscriptions", debts: "Debts", income: "Income sources" };
 
 function Editor({ section, row, close }: { section: CatalogSection; row: CatalogRow | undefined; close: () => void }) {
+ const {styles}=useUI();
   const { snapshot, repository, today, disabled, run } = useFinance();
   const [draft, setDraft] = useState(() => catalogDraft(section, today, row));
   const [error, setError] = useState("");
@@ -34,6 +35,7 @@ function Editor({ section, row, close }: { section: CatalogSection; row: Catalog
 }
 
 export default function Manage() {
+ const {styles}=useUI();
   const { snapshot, repository, busy, disabled, error, refresh, run } = useFinance();
   const [section, setSection] = useState<CatalogSection>("categories");
   const [editor, setEditor] = useState<CatalogRow | "new" | null>(null);
