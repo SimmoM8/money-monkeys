@@ -1,21 +1,25 @@
 import { Tabs } from "expo-router";
+import { Text } from "react-native";
 import { useAuth } from "../../features/auth/auth";
 import { FinanceProvider } from "../../features/finance/finance";
-import { colors } from "../../components/ui";
+import { useUI } from "../../components/ui";
 
-export default function TabLayout() {
-  const { client, session } = useAuth();
-  if (!session) return null;
-  return <FinanceProvider key={session.user.id} client={client} userId={session.user.id}>
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.green, tabBarInactiveTintColor: colors.muted }}>
-      <Tabs.Screen name="index" options={{ title: "Overview" }} />
-      <Tabs.Screen name="bills" options={{ title: "Bills" }} />
-      <Tabs.Screen name="cash-flow" options={{ title: "Cash flow" }} />
-      <Tabs.Screen name="forecast" options={{ title: "Forecast" }} />
-      <Tabs.Screen name="bank" options={{ title: "Bank" }} />
-      <Tabs.Screen name="review" options={{ title: "Review" }} />
-      <Tabs.Screen name="planning" options={{ title: "Planning" }} />
-      <Tabs.Screen name="manage" options={{ title: "Manage" }} />
-    </Tabs>
-  </FinanceProvider>;
+const glyph=(symbol:string)=>({color,size}:{color:string;size:number})=><Text accessibilityElementsHidden importantForAccessibility="no" style={{color,fontSize:size,fontWeight:"600"}}>{symbol}</Text>;
+export default function TabLayout(){
+ const {client,session}=useAuth();
+ const {colors}=useUI();
+ if(!session)return null;
+ return <FinanceProvider key={session.user.id} client={client} userId={session.user.id}>
+ <Tabs screenOptions={{headerShown:false,tabBarActiveTintColor:colors.positive,tabBarInactiveTintColor:colors.muted,
+ tabBarStyle:{backgroundColor:colors.panel,borderTopColor:colors.line},tabBarLabelStyle:{fontSize:11,fontWeight:"600"}}}>
+ <Tabs.Screen name="index" options={{title:"Overview",tabBarIcon:glyph("▦")}}/>
+ <Tabs.Screen name="cash-flow" options={{title:"Transactions",tabBarIcon:glyph("≡")}}/>
+ <Tabs.Screen name="bank" options={{title:"Banks",tabBarIcon:glyph("▥")}}/>
+ <Tabs.Screen name="review" options={{title:"Review",tabBarIcon:glyph("✓")}}/>
+ <Tabs.Screen name="more" options={{title:"More",tabBarIcon:glyph("•••")}}/>
+ <Tabs.Screen name="bills" options={{href:null}}/>
+ <Tabs.Screen name="forecast" options={{href:null}}/>
+ <Tabs.Screen name="planning" options={{href:null}}/>
+ <Tabs.Screen name="manage" options={{href:null}}/>
+ </Tabs></FinanceProvider>;
 }
