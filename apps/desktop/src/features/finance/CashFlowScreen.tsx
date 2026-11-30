@@ -1,6 +1,6 @@
 import { useState } from "react";
 import MonthPicker from "./MonthPicker";
-import { categoryTotals, categoryLabel, formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
+import { effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
   type Transaction } from "@money-monkeys/core";
 import TransactionForm from "./TransactionForm";
 
@@ -17,18 +17,21 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
   const [editor, setEditor] = useState<Transaction | "new" | null>(null);
   const summary = monthlySummary(snapshot.transactions, month);
   const rows = transactionsForMonth(snapshot.transactions, month);
+  const accounting = transactionAccountingTotals(rows);
   const billTitles = new Map(snapshot.bills.map((bill) => [bill.id, bill.title]));
 
   return (
     <section aria-labelledby="cash-flow-title">
-      <div className="section-heading"><div><h2 id="cash-flow-title">Monthly cash flow</h2><p className="muted">Actual money in and out, based on transaction dates.</p></div>
+      <div className="section-heading"><div><h2 id="cash-flow-title">Monthly cash flow</h2><p className="muted">Economic income and net spending by transaction date; transfers and repayments are separate.</p></div>
         <button disabled={busy} onClick={() => setEditor("new")}>Add transaction</button></div>
       <MonthPicker month={month} busy={busy} onChange={(value) => { setMonth(value); setEditor(null); }} />
       <div className="summary-grid">
-        <div><p>Money in</p><strong className="positive">{formatSek(summary.incomeOre)}</strong></div>
-        <div><p>Money out</p><strong>{formatSek(summary.expenseOre)}</strong></div>
-        <div><p>Net cash flow</p><strong className={summary.netOre < 0 ? "negative" : "positive"}>{formatSek(summary.netOre)}</strong></div>
+        <div><p>Income</p><strong className="positive">{formatSek(summary.incomeOre)}</strong></div>
+        <div><p>Net spending</p><strong>{formatSek(summary.expenseOre)}</strong></div>
+        <div><p>Economic net</p><strong className={summary.netOre < 0 ? "negative" : "positive"}>{formatSek(summary.netOre)}</strong></div>
       </div>
+      <p className="muted">Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Refunds {formatSek(accounting.refundOre)}</p>
+      {accounting.unresolvedCount>0&&<p className="negative">{accounting.unresolvedCount} unresolved rows: {formatSek(accounting.unresolvedExpenseOre)} debits / {formatSek(accounting.unresolvedIncomeOre)} credits. Totals provisional; see Review.</p>}
       {editor && <TransactionForm key={editor === "new" ? "new" : editor.id}
         row={editor === "new" ? null : editor} snapshot={snapshot} today={month === today.slice(0, 7) ? today : month + "-01"} busy={busy}
         onCancel={() => setEditor(null)} onSave={async (input) => {
@@ -49,13 +52,13 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
       {rows.length === 0 && <p className="empty">No transactions recorded for this month.</p>}
       <div className="record-list">{rows.map((row) => (
         <article className="record" key={row.id}>
-          <div><h3>{row.description}</h3><p className="muted">{row.transaction_date} · {categoryLabel(snapshot.categories, row.category)} · {row.direction === "income" ? "Income" : "Expense"}</p>
+          <div><h3>{row.description}</h3><p className="muted">{row.transaction_date} · {categoryLabel(snapshot.categories, row.category)} · {effectiveAccountingRole(row).replaceAll("_"," ")}{row.reconciliation_link_id?" · Linked":""}</p>
             {row.bill_id && <p className="muted">Bill: {billTitles.get(row.bill_id) ?? "Linked bill"} · due {row.occurrence_date}</p>}
             {row.notes && <p>{row.notes}</p>}</div>
           <strong className={row.direction === "income" ? "positive" : ""}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</strong>
           <div className="actions">
-            <button disabled={busy} className="secondary" onClick={() => setEditor(row)}>Edit</button>
-            <button disabled={busy} className="danger secondary" onClick={() => {
+            <button disabled={busy || !!row.bank_account_id || !!row.reconciliation_link_id} className="secondary" onClick={() => setEditor(row)}>Edit</button>
+            <button disabled={busy || !!row.bank_account_id || !!row.reconciliation_link_id} className="danger secondary" onClick={() => {
               if (window.confirm(row.bill_id ? "Delete this bill payment? This also reopens the outstanding bill balance." : "Delete this transaction?")) void run(() => repository.deleteTransaction(row));
             }}>Delete</button>
           </div>
