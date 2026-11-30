@@ -107,7 +107,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    if(decision!=="confirm"&&decision!=="reject"&&decision!=="relink")throw new Error("Invalid review action.");
    const role=flags.get("role"),liability=flags.get("liability-account"),link=flags.get("link");
    if(role!==undefined&&!["spend","income","transfer","debt_repayment","refund"].includes(role))throw new Error("Invalid accounting role.");
-   if(decision!=="confirm"&&(role||liability)||liability&&!role||decision!=="relink"&&["kind","source","target","mirror"].some(key=>flags.get(key)!==undefined))throw new Error("Invalid review options.");
+   if(role&&link||decision!=="confirm"&&(role||liability)||liability&&!role||decision!=="relink"&&["kind","source","target","mirror"].some(key=>flags.get(key)!==undefined))throw new Error("Invalid review options.");
    const draft=decision==="relink"?readDraft(flags):role?{role:role as Exclude<AccountingRole,"ignored_duplicate">,...(liability?{liability_account_id:requireId(liability)}:{})}:undefined;
    return {kind:"review-resolve",id,action:decision,note:note(flags),...(link?{linkId:requireId(link)}:{}),...(draft?{draft}:{})};
  }
