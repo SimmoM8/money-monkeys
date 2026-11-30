@@ -66,11 +66,11 @@ begin
  -- A historical row with only the same masked suffix is not proof of identity.
  -- Keep both accounts and queue the suspected alias for statement verification.
  insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
- select p_user_id,'possible_account_alias:'||least(a.id,b.id)::text||':'||greatest(a.id,b.id)::text,'import_gap','{}',
+ select p_user_id,'possible_account_alias:'||least(current_account.id,b.id)::text||':'||greatest(current_account.id,b.id)::text,'import_gap','{}',
    'Two historical/current accounts have the same masked suffix, but stable identity does not prove they are the same. Verify account identity and historical imports.',
-   jsonb_build_object('accountIds',array[a.id,b.id],'maskedSuffix',a.iban_masked),true
- from public.bank_accounts a join public.bank_accounts b on b.user_id=a.user_id and b.connection_id=a.connection_id and b.id<>a.id and b.currency=a.currency and b.iban_masked=a.iban_masked
- where a.user_id=p_user_id and a.connection_id=c.id and a.active and not b.active and a.merged_into_account_id is null and b.merged_into_account_id is null and a.iban_masked is not null
+   jsonb_build_object('accountIds',array[current_account.id,b.id],'maskedSuffix',current_account.iban_masked),true
+ from public.bank_accounts current_account join public.bank_accounts b on b.user_id=current_account.user_id and b.connection_id=current_account.connection_id and b.id<>current_account.id and b.currency=current_account.currency and b.iban_masked=current_account.iban_masked
+ where current_account.user_id=p_user_id and current_account.connection_id=c.id and current_account.active and not b.active and current_account.merged_into_account_id is null and b.merged_into_account_id is null and current_account.iban_masked is not null
  on conflict(user_id,item_key) do nothing;
  -- New session and all account changes commit together. Existing checkpoint and ID stay intact.
  if p_intent='renew' then
