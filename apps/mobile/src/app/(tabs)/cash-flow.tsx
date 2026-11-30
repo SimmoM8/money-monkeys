@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
 
 function AddTransaction({ month, onClose }: { month: string; onClose: (date?: string) => void }) {
+ const {styles}=useUI();
   const { snapshot, repository, today, disabled, run } = useFinance();
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -41,6 +42,7 @@ function AddTransaction({ month, onClose }: { month: string; onClose: (date?: st
 }
 
 export default function CashFlow() {
+ const {styles}=useUI();
   const { snapshot, today, busy, disabled, error, refresh } = useFinance();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [adding, setAdding] = useState(false);
