@@ -51,3 +51,8 @@ export function sameAccount(a:IdentityEvidence,b:IdentityEvidence) {
 export function matchingAccounts(accounts:readonly IdentityEvidence[],incoming:IdentityEvidence) {
  return accounts.filter(a=>sameAccount(a,incoming));
 }
+
+export function selectSyncConnections<T extends Pick<BankIdentity,"id"|"disconnected_at">>(connections:readonly T[],connectionId?:string):T[] {
+ if(connectionId!==undefined&&!connections.some(c=>c.id===connectionId))throw new Error("Connection not found.");
+ return connections.filter(c=>!c.disconnected_at&&(connectionId===undefined||c.id===connectionId));
+}
