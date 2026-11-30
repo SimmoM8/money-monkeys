@@ -1,6 +1,7 @@
 import { bank, check, hash, ProviderError, type Admin } from "./enable-banking.ts";
 import { bankAmountOre, mapBankTransaction, deduplicateBankRows, type BankTransaction, type BankRule, type BankCategory } from "../../../packages/core/src/bank.ts";
 
+import { selectSyncConnections } from "../../../packages/core/src/bank-lifecycle.ts";
 import { reconcileOwner } from "./reconcile.ts";
 
 type Connection = { disconnected_at:string|null; aspsp_name:string; id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
@@ -15,8 +16,7 @@ async function pages<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;er
 }
 export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
   const connections=await pages<Connection>(offset=>db.from("bank_connections").select("id,user_id,aspsp_name,session_id,status,valid_until,last_synced_at,disconnected_at").eq("user_id",userId).order("id").range(offset,offset+199));
-  if(connectionId&&!connections.some(c=>c.id===connectionId))throw new Error("Connection not found.");
-  const targets=connections.filter(c=>!c.disconnected_at&&(!connectionId||c.id===connectionId));
+  const targets=selectSyncConnections(connections,connectionId);
   const results:{id:string;status:string;imported:number;skipped:number;error?:string}[]=[];
   const now=new Date();
   const rules=await pages<BankRule>(offset=>db.from("categorisation_rules").select("id,match_pattern,category_id,priority").eq("user_id",userId).order("id").range(offset,offset+199));
@@ -147,7 +147,7 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
     const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
     const aliasDuplicates=check(await db.rpc("bank_reconcile_aliases",{p_user_id:userId}));
     const result=await reconcileOwner(db,userId,today);
-    reconciliation={...result,aliasDuplicates};
+    reconciliation={...(result??{}),aliasDuplicates};
   } catch {
     // Imports are already committed. Do not claim the reconciliation succeeded.
     reconciliation={error:"Reconciliation incomplete; run reconcile again before relying on totals."};
