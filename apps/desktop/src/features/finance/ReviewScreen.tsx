@@ -11,7 +11,7 @@ function ReviewRow({item,transactions,busy,onDecide}:{item:ReviewItem;transactio
  {classification&&<><label>Accounting role<select value={role} onChange={e=>setRole(e.target.value as typeof role)}><option value="">Select verified role</option>{["spend","income","transfer","debt_repayment","refund"].map(r=><option key={r}>{r}</option>)}</select></label>
  <label>Klarna liability account UUID (only if applicable)<input value={account} onChange={e=>setAccount(e.target.value)}/></label></>}
  <label>Evidence / decision note<textarea value={note} maxLength={2000} onChange={e=>setNote(e.target.value)}/></label>
- <div className="actions"><button disabled={busy||!note.trim()||(!item.link_id&&item.blocking&&!role)} onClick={()=>onDecide("confirm",note,role||undefined,account||undefined)}>Confirm</button>
+ <div className="actions"><button disabled={busy||!note.trim()||(!item.link_id&&item.blocking&&item.type!=="import_gap"&&!role)} onClick={()=>onDecide("confirm",note,role||undefined,account||undefined)}>Confirm</button>
  <button className="secondary" disabled={busy||!note.trim()} onClick={()=>onDecide("reject",note)}>Reject</button></div>
  {item.blocking&&!item.link_id&&<p className="muted">For a combined or split invoice, use Grok to create/relink the complete group. Rejecting does not resolve its accounting.</p>}</div></article>;
 }
