@@ -2,6 +2,7 @@ import type { MoneyMonkeysClient } from "./supabase";
 import type { Database, Metadata } from "./database";
 import { requireDate } from "./dates";
 import { checkedAdd } from "./money";
+import { effectiveAccountingRole, type ReconciliationTransaction } from "./reconciliation";
 
 /** Explicit projections are the contract; no secrets, embedded relations or arbitrary SQL. */
 const OWNED = ["id","user_id","created_at","updated_at"] as const;
@@ -162,7 +163,7 @@ export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly Dat
    const set=byEntity.get(link.entity_id)??new Set<string>();set.add(names.get(link.tag_id)!);byEntity.set(link.entity_id,set);
  }
  for(const row of rows) {
-   const role=row.reconciliation_pending===true?"unresolved":row.accounting_role??(row.direction==="income"?"income":"spend");
+   const role=effectiveAccountingRole(row as unknown as ReconciliationTransaction);
    if(role!=="income"&&role!=="spend"&&role!=="refund")continue;
    const keys=by==="tag"?[...(byEntity.get(row.id)??new Set(["Untagged"]))]:[String(by==="month"?String(row.transaction_date).slice(0,7):row[by]??"Unknown")];
    for(const key of keys){
