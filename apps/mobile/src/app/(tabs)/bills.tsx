@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { categoryLabel, formatSek, parseSek, requireDate, upcomingOccurrences, type BillRecurrence } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
 import PaymentList from "../../features/finance/PaymentList";
 
 function AddBill({ onClose }: { onClose: () => void }) {
+ const {styles}=useUI();
   const { snapshot, repository, today, disabled, run } = useFinance();
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
@@ -42,6 +43,7 @@ function AddBill({ onClose }: { onClose: () => void }) {
 }
 
 export default function Bills() {
+ const {styles}=useUI();
   const { snapshot, today, busy, disabled, error, refresh } = useFinance();
   const [adding, setAdding] = useState(false);
   return <Page refresh={() => void refresh()} refreshing={busy}>
