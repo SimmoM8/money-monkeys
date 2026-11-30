@@ -3,9 +3,10 @@ import { Text, View } from "react-native";
 import { createReconciliationRepository, formatSek, shiftMonth, type ReviewItem, type Transaction, type AccountingRole } from "@money-monkeys/core";
 import { useAuth } from "../../features/auth/auth";
 import { useFinance } from "../../features/finance/finance";
-import { Button, Card, ErrorText, Field, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Page, useUI } from "../../components/ui";
 type Repo=ReturnType<typeof createReconciliationRepository>;
 function ReviewRow({item,transactions,disabled,decide}:{item:ReviewItem;transactions:Transaction[];disabled:boolean;decide:(action:"confirm"|"reject",note:string,role?:Exclude<AccountingRole,"ignored_duplicate">,account?:string)=>void}){
+ const {styles}=useUI();
  const [note,setNote]=useState(""),[role,setRole]=useState<Exclude<AccountingRole,"ignored_duplicate">|"">(""),[account,setAccount]=useState("");
  const classification=item.blocking&&!item.link_id&&item.transaction_ids.length===1;
  return <Card><Text style={styles.heading}>{item.type.replaceAll("_"," ")}</Text><Text style={styles.text}>{item.question}</Text>
@@ -18,6 +19,7 @@ function ReviewRow({item,transactions,disabled,decide}:{item:ReviewItem;transact
  {item.blocking&&!item.link_id&&<Text style={styles.muted}>Use Grok for grouped relinks. Rejecting leaves accounting unresolved.</Text>}</Card>;
 }
 export default function Review(){
+ const {styles}=useUI();
  const {client,session}=useAuth();
  const {today,disabled,run,error:financeError}=useFinance();
  const repo=useMemo(()=>createReconciliationRepository(client,session!.user.id),[client,session?.user.id]);
