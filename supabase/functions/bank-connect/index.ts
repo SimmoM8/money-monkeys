@@ -7,10 +7,11 @@ endpoint(async(req,db)=>{
  if(typeof name!=="string"||!name.trim()||(connectionId!==undefined&&typeof connectionId!=="string"))throw new HttpError(400,"Select a bank.");
  const aspsp=(await banks()).find(a=>a.name===name);
  if(!aspsp)throw new HttpError(400,"Bank not available.");
- const existing=check(await db.from("bank_connections").select("id,aspsp_name,aspsp_country,status,valid_until,disconnected_at,consent_revision").eq("user_id",userId).eq("provider","enable-banking").eq("aspsp_country","SE").eq("aspsp_name",name))??[];
+ const existing=check(await db.from("bank_connections").select("id,aspsp_name,aspsp_country,status,valid_until,disconnected_at,consent_revision,sync_until").eq("user_id",userId).eq("provider","enable-banking").eq("aspsp_country","SE").eq("aspsp_name",name))??[];
  let target;
  try{target=consentTarget(existing,name,connectionId);}
  catch(e){throw new HttpError(409,e instanceof Error?e.message:"Connection not found.");}
+ if(existing.some(c=>c.id===target.connectionId&&c.sync_until&&Date.parse(c.sync_until)>Date.now()))throw new HttpError(409,"This bank is syncing. Try again after sync completes.");
  const state=crypto.randomUUID()+crypto.randomUUID();
  const redirect=secret("BANK_REDIRECT_URL");
  if(new URL(redirect).protocol!=="https:")throw new Error("Invalid redirect.");
