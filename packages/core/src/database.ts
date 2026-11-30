@@ -89,8 +89,8 @@ export type CurrentBalance = BalanceProvenance & { user_id: string; amount_ore: 
 export type CurrentBalanceInsert = BalanceProvenance & { user_id?: string; amount_ore: AmountOre; as_of?: Timestamp; metadata?: Metadata | null };
 export type CurrentBalanceUpdate = Partial<Pick<CurrentBalance, "amount_ore" | "as_of" | "metadata" | keyof BalanceProvenance>>;
 
-export type BankConnection = Omit<CatalogOwned,"metadata"> & { provider:string; aspsp_name:string; aspsp_country:string; status:string; valid_until:Timestamp; last_synced_at:Timestamp|null; last_error:string|null };
-export type BankAccount = Omit<CatalogOwned,"metadata"> & { connection_id:string; external_uid:string; account_hash:string; name:string; iban_masked:string|null; currency:string; cash_account_type:string|null; active:boolean; include_balance:boolean; last_balance_ore:number|null; balance_at:Timestamp|null; reported_booked_balance_ore?:number|null; booked_balance_at?:Timestamp|null };
+export type BankConnection = Omit<CatalogOwned,"metadata"> & { provider:string; aspsp_name:string; aspsp_country:string; status:string; valid_until:Timestamp; last_synced_at:Timestamp|null; last_error:string|null; disconnected_at?:Timestamp|null; consent_revision?:number };
+export type BankAccount = Omit<CatalogOwned,"metadata"> & { connection_id:string; external_uid:string; account_hash:string; name:string; iban_masked:string|null; currency:string; cash_account_type:string|null; active:boolean; include_balance:boolean; last_balance_ore:number|null; balance_at:Timestamp|null; reported_booked_balance_ore?:number|null; booked_balance_at?:Timestamp|null; merged_into_account_id?:string|null; last_transaction_sync_at?:Timestamp|null };
 export type CategorisationRule = Omit<CatalogOwned,"metadata"> & { match_pattern:string; category_id:string; priority:number; created_by:"grok"|"user"|"system" };
 export type Tag = Omit<CatalogOwned,"metadata"> & { name:string };
 export type EntityType = "transactions"|"bills"|"subscriptions"|"debts"|"income_sources";
