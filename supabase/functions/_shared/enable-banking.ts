@@ -1,3 +1,5 @@
+import { ProviderError, readProviderError } from "../../../packages/core/src/bank-errors.ts";
+export { ProviderError };
 import { importPKCS8, SignJWT } from "npm:jose@6.1.3";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
@@ -20,11 +22,9 @@ export async function owner(req: Request, db: Admin): Promise<string> {
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-export class ProviderError extends Error {
-  constructor(public status: number) { super("Enable Banking request failed (" + status + ")."); }
-}
 export async function bank<T>(path: string, body?: unknown): Promise<T> {
-  const key = await importPKCS8(secret("ENABLE_BANKING_PRIVATE_KEY").replace(/\\n/g,"\n"), "RS256");
+  const pem = secret("ENABLE_BANKING_PRIVATE_KEY").replace(/\\n/g,"\n");
+  const key = await importPKCS8(pem, "RS256");
   const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256", typ: "JWT", kid: secret("ENABLE_BANKING_APP_ID") })
     .setIssuer("enablebanking.com").setAudience("api.enablebanking.com").setIssuedAt().setExpirationTime("5m").sign(key);
   const response = await fetch("https://api.enablebanking.com" + path, {
@@ -32,7 +32,14 @@ export async function bank<T>(path: string, body?: unknown): Promise<T> {
     headers: { authorization: "Bearer " + token, accept: "application/json", "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: "error", signal: AbortSignal.timeout(25000),
   });
-  if (!response.ok) throw new ProviderError(response.status);
+  if (!response.ok) {
+    // Suppress echoed credentials and consent/session identifiers before reporting any message.
+    const request = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    const sensitive = [token, ...pem.split(/\r?\n/), ...path.split(/[/?&=]/u).filter(part => part.length >= 16),
+      ...["ENABLE_BANKING_APP_ID","SUPABASE_SERVICE_ROLE_KEY","BANK_SYNC_CRON_SECRET"].map(name => Deno.env.get(name) ?? ""),
+      ...["state","code","session_id"].map(name => typeof request[name] === "string" ? request[name] as string : "")];
+    throw await readProviderError(response, sensitive);
+  }
   return await response.json() as T;
 }
 export async function hash(value: string) {
