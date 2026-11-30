@@ -1,9 +1,10 @@
 import { Text } from "react-native";
 import { buildForecast, formatSek, type ForecastMonth } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Loading, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 
 export default function Forecast() {
+ const {styles}=useUI();
   const { snapshot, today, busy, error, refresh } = useFinance();
   let rows: ForecastMonth[] = [];
   let calculationError = "";
