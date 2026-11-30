@@ -61,7 +61,7 @@ export function createReconciliationRepository(client:MoneyMonkeysClient,userId:
     const result=reconciliationReport(snapshot.transactions,snapshot.accounts,snapshot.connections,month);
     const open=snapshot.reviews.filter(row=>row.status==="open");
     const importGaps=snapshot.reviews.filter(row=>row.type==="import_gap"&&row.status!=="resolved").length;
-    const incompleteConnections=snapshot.connections.filter(c=>c.status!=="active"||!c.last_synced_at||!!c.last_error||Date.parse(c.valid_until)<=Date.now());
+    const incompleteConnections=snapshot.connections.filter(c=>!c.disconnected_at&&(c.status!=="active"||!c.last_synced_at||!!c.last_error||Date.parse(c.valid_until)<=Date.now()));
     return {...result,openReviews:open.length,importGaps,incompleteConnections:incompleteConnections.map(c=>({id:c.id,name:c.aspsp_name,status:c.status,lastSyncedAt:c.last_synced_at})),issues:[...result.issues,...(incompleteConnections.length?["One or more bank connections have incomplete sync evidence or expired consent. Check Bank."]:[]),...(importGaps?["Unimported provider observations need statement verification."]:[]),...(open.some(row=>row.blocking)?["Blocking review items remain open."]:[])]};
   }
   return {load,plan,run,decide,reviewList,show,report,links:async()=>await data.read("transaction_links") as unknown as TransactionLink[]};
