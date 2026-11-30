@@ -46,3 +46,7 @@ Apply migrations/20261129050000_v2_bank_and_planning.sql once after v1.3, withou
 ## v2.1 upgrade
 
 Apply migrations/20261130140000_v2_1_reconciliation.sql once after v2.0; do not reapply earlier migrations. Verify all RLS scripts plus tests/v2_1_rls.sql in a disposable database only. Redeploy bank-sync and bank-callback to use the new shared reconciliation module. Run the initial dry-run and review before relying on economic totals. See ../docs/V2.md.
+
+## v2.2 upgrade
+
+Apply migrations/20261130160000_v2_2_multi_bank.sql once after v2.1. Run tests/v2_2_multi_bank.sql and prior rollback-only tests in a disposable database, never live. Redeploy all bank functions including bank-disconnect. Existing cron is unchanged. See ../docs/V2.md for independent consent, alias repair and limitations.
