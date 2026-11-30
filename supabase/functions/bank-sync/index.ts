@@ -1,4 +1,4 @@
-import { endpoint, owner, cronAuthorized, check } from "../_shared/enable-banking.ts";
+import { endpoint, owner, cronAuthorized, check, HttpError } from "../_shared/enable-banking.ts";
 import { syncOwner } from "../_shared/sync.ts";
 endpoint(async(req,db)=>{
   if(await cronAuthorized(req)){
@@ -13,5 +13,8 @@ endpoint(async(req,db)=>{
     for(const userId of owners){try{results.push(await syncOwner(db,userId));}catch{results.push({error:"Owner sync incomplete."});}}
     return {results};
   }
-  return await syncOwner(db,await owner(req,db));
+  const userId=await owner(req,db);
+  const {connectionId}=await req.json();
+  if(connectionId!==undefined&&(typeof connectionId!=="string"||!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/u.test(connectionId)))throw new HttpError(400,"Select a connection.");
+  return await syncOwner(db,userId,connectionId);
 });
