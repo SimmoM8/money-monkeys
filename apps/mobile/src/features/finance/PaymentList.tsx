@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { dueLabel, formatSek, parseSek, requireDate, sekInput, type BillOccurrence } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Field, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, useUI } from "../../components/ui";
 import { useFinance } from "./finance";
 
 export function PaymentEditor({ row, onClose }: { row: BillOccurrence; onClose: () => void }) {
+ const {styles}=useUI();
   const { repository, today, disabled, run } = useFinance();
   const [amount, setAmount] = useState(sekInput(row.remainingOre));
   const [date, setDate] = useState(today);
@@ -28,6 +29,7 @@ export function PaymentEditor({ row, onClose }: { row: BillOccurrence; onClose: 
 }
 
 export default function PaymentList({ title, rows, empty }: { title: string; rows: BillOccurrence[]; empty: string }) {
+ const {styles}=useUI();
   const { today, disabled } = useFinance();
   const [selected, setSelected] = useState<BillOccurrence | null>(null);
   return <View style={{ gap: 10 }}>
