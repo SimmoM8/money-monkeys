@@ -22,7 +22,7 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  }
  async function listBanks(){return (await invoke<{aspsps:BankChoice[]}>("bank-aspsps")).aspsps;}
  async function connect(name:string){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name});return {...result,url:requireBankConsentUrl(result.url)};}
- async function sync(){return invoke<{connections:{id:string;status:string;imported:number;skipped:number;error?:string}[];balanceUpdated:boolean}>("bank-sync");}
+ async function sync(){return invoke<{connections:{id:string;status:string;imported:number;skipped:number;error?:string}[];balanceUpdated:boolean;reconciliation?:{error?:string;linksInserted?:number;reviewsInserted?:number}}>("bank-sync");}
  async function includeAccount(id:string,include:boolean) {
    const {data:updated,error}=await client.from("bank_accounts").update({include_balance:include}).eq("user_id",userId).eq("id",requireId(id)).select("id");
    if(error||updated?.length!==1)throw new Error("Could not update balance selection.");
