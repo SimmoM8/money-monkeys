@@ -28,6 +28,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: Test Edge consent validation
+        run: node --experimental-transform-types --test supabase/functions/_shared/consent-session.test.mjs
       - run: pnpm typecheck
       - run: pnpm --filter @money-monkeys/desktop build:web
 
