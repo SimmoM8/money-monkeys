@@ -66,7 +66,19 @@ export async function syncOwner(db:Admin,userId:string) {
             const previous=gaps.get(key);
             gaps.set(key,{count:(previous?.count??0)+1,observation});
           }
-          const rows=deduplicateBankRows(mapped);
+          // Conflicting rows for one stable reference are not interchangeable, even within a page.
+          const byReference=new Map<string,typeof mapped>();
+          for(const row of mapped){const group=byReference.get(row.external_id)??[];group.push(row);byReference.set(row.external_id,group);}
+          const conflicting=new Set<string>();
+          for(const [reference,group] of byReference){
+            const first=group[0]!;
+            if(group.every(row=>row.amount_ore===first.amount_ore&&row.direction===first.direction&&row.transaction_date===first.transaction_date))continue;
+            conflicting.add(reference);
+            const observation={accountId:account.id,entries:group.map(row=>({amountOre:row.amount_ore,direction:row.direction,date:row.transaction_date,description:row.description})).slice(0,32),observationsInFetch:group.length};
+            check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:conflicting_reference:"+account.id+":"+await hash(reference),type:"import_gap",transaction_ids:[],question:"The same booked reference has conflicting amounts, dates or directions. Verify the statement; no new entry was guessed.",suggestion:observation,blocking:true},{onConflict:"user_id,item_key"}));
+            skipped+=group.length;
+          }
+          const rows=deduplicateBankRows(mapped.filter(row=>!conflicting.has(row.external_id)));
           // Persist observations before advancing the checkpoint, including when a later page fails.
           for(const [key,gap] of gaps){
             check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:"+account.id+":"+key,type:"import_gap",transaction_ids:[],question:"A booked provider observation could not be imported safely. Check its reference, amount and statement.",suggestion:{...gap.observation,observationsInFetch:gap.count},blocking:true},{onConflict:"user_id,item_key"}));
