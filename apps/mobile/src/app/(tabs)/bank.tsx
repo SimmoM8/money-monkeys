@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Linking, Text, View } from "react-native";
-import { createBankRepository, formatSek, type BankChoice, type Transaction, type Category, type RecurringSuggestion } from "@money-monkeys/core";
+import { createBankRepository, formatSek, filterSwedishBanks, bankConsentErrorMessage, type BankChoice, type Transaction, type Category, type RecurringSuggestion } from "@money-monkeys/core";
 import { useAuth } from "../../features/auth/auth";
 import { useFinance } from "../../features/finance/finance";
-import { Button, Card, ErrorText, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Page, styles } from "../../components/ui";
 type BankRepo=ReturnType<typeof createBankRepository>;
 function ReviewRow({row,categories,disabled,save}:{row:Transaction;categories:Category[];disabled:boolean;save:(category:string,rule:boolean)=>void}){
  const [category,setCategory]=useState(row.category),[rule,setRule]=useState(false),[open,setOpen]=useState(false);
@@ -19,18 +19,23 @@ export default function Bank(){
  const {today,disabled,run,error:financeError}=useFinance();
  const repo=useMemo(()=>createBankRepository(client,session!.user.id),[client,session?.user.id]);
  const [state,setState]=useState<Awaited<ReturnType<BankRepo["status"]>>|null>(null);
- const [banks,setBanks]=useState<BankChoice[]>([]),[review,setReview]=useState<Transaction[]>([]),[cats,setCats]=useState<Category[]>([]),[suggestions,setSuggestions]=useState<RecurringSuggestion[]>([]);
+ const [banks,setBanks]=useState<BankChoice[] | null>(null),[review,setReview]=useState<Transaction[]>([]),[cats,setCats]=useState<Category[]>([]),[suggestions,setSuggestions]=useState<RecurringSuggestion[]>([]);
+ const [bankSearch,setBankSearch]=useState("");
  const [loading,setLoading]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const refresh=useCallback(async()=>{setLoading(true);setError("");try{const [a,b,c,d]=await Promise.all([repo.status(),repo.reviewList(),repo.categories(),repo.suggestions()]);setState(a);setReview(b);setCats(c);setSuggestions(d);}catch{setError("Could not load bank data.");}finally{setLoading(false);}},[repo]);
  useEffect(()=>{void refresh();},[refresh]);
  async function perform(operation:()=>Promise<void>){await run(operation);await refresh();}
- async function list(){setLoading(true);setError("");try{setBanks(await repo.listBanks());}catch{setError("Could not load banks. Check configuration.");}finally{setLoading(false);}}
- async function connect(name:string){setLoading(true);setError("");try{const result=await repo.connect(name);await Linking.openURL(result.url);setMessage("Complete consent and refresh here.");}catch{setError("Could not start consent.");}finally{setLoading(false);}}
+ async function list(){setLoading(true);setError("");try{setBanks(await repo.listBanks());setBankSearch("");}catch{setError("Could not load banks. Check configuration.");}finally{setLoading(false);}}
+ async function connect(name:string){setLoading(true);setError("");setMessage("");try{const result=await repo.connect(name);await Linking.openURL(result.url);setMessage("Complete consent and refresh here.");}catch(reason){setError(bankConsentErrorMessage(reason));}finally{setLoading(false);}}
  const blocked=disabled||loading;
+ const visibleBanks=filterSwedishBanks(banks??[],state?.connections??[],bankSearch);
  return <Page refresh={()=>void refresh()} refreshing={loading}><Text style={styles.title}>Bank</Text><Text style={styles.muted}>Read-only Enable Banking · Sweden</Text>
  <ErrorText message={error||financeError}/>{message&&<Text style={styles.text}>{message}</Text>}
  <Button title="Connect bank / renew consent" disabled={blocked} onPress={()=>void list()}/>
- {banks.map(b=><Button key={b.name} title={b.name} secondary disabled={blocked} onPress={()=>void connect(b.name)}/>)}
+ {banks!==null&&<><Text style={styles.heading}>Sweden</Text>
+ <Field label="Search banks" value={bankSearch} placeholder="Search Swedish banks" autoCapitalize="none" autoCorrect={false} onChangeText={setBankSearch}/>
+ {visibleBanks.map(b=><Button key={b.name} title={b.name} secondary disabled={blocked} onPress={()=>void connect(b.name)}/>)}
+ {visibleBanks.length===0&&<Text style={styles.muted}>No matching Swedish banks.</Text>}</>}
  <Button title="Sync now" disabled={blocked} onPress={()=>void perform(async()=>{const result=await repo.sync();setMessage(result.connections.some(c=>c.status!=="active"||c.skipped>0)?"Sync warnings — check status.":result.balanceUpdated?"Sync completed; balance updated.":"Sync completed; no complete selected balance.");})}/>
  <Text style={styles.heading}>Connections</Text>{state?.connections.map(c=><Card key={c.id}><Text style={styles.heading}>{c.aspsp_name}</Text><Text style={styles.text}>{c.status} · {c.valid_until.slice(0,10)}</Text><Text style={styles.muted}>Last sync: {c.last_synced_at??"Never"}</Text>{c.last_error&&<ErrorText message={c.last_error}/>}</Card>)}
  <Text style={styles.heading}>Accounts</Text>{state?.accounts.map(a=><Card key={a.id}><Text style={styles.heading}>{a.name} {a.iban_masked}</Text><Text style={styles.text}>{a.currency} · {a.active?"Active":"Inactive"} · {a.last_balance_ore===null?"Unavailable":formatSek(a.last_balance_ore)}</Text>
