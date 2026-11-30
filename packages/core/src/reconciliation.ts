@@ -48,11 +48,12 @@ const memberIds=(link:LinkDraft)=>[...link.source_ids,...link.target_ids,...link
 export function reconciliationKey(link:Pick<LinkDraft,"kind"|"source_ids"|"target_ids"|"mirror_ids">):string {
   return [link.kind,...[link.source_ids,link.target_ids,link.mirror_ids].map(ids=>[...ids].sort().join(","))].join(":");
 }
-export function effectiveAccountingRole(row:Pick<ReconciliationTransaction,"direction"|"accounting_role"|"reconciliation_pending">):AccountingRole|"unresolved" {
-  if(row.reconciliation_pending)return "unresolved";
+type AccountingInput = Pick<ReconciliationTransaction,"direction"|"accounting_role"|"reconciliation_pending"> & Partial<Pick<ReconciliationTransaction,"bank_account_id"|"counterparty"|"description"|"raw_description">>;
+export function effectiveAccountingRole(row:AccountingInput):AccountingRole|"unresolved" {
+  if(row.reconciliation_pending || (!row.accounting_role&&row.bank_account_id&&bankPattern.test(norm([row.counterparty,row.description,row.raw_description].filter(Boolean).join(" ")))))return "unresolved";
   return row.accounting_role??(row.direction==="income"?"income":"spend");
 }
-export function economicAmounts(row:Pick<ReconciliationTransaction,"direction"|"accounting_role"|"reconciliation_pending"|"amount_ore">) {
+export function economicAmounts(row:AccountingInput & Pick<ReconciliationTransaction,"amount_ore">) {
   const role=effectiveAccountingRole(row);
   return {incomeOre:role==="income"?row.amount_ore:0,expenseOre:role==="spend"?row.amount_ore:role==="refund"?-row.amount_ore:0};
 }
