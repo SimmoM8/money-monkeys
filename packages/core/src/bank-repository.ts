@@ -3,6 +3,7 @@ import type { BankConnection, BankAccount, CategorisationRule, Category, Transac
 import { createDataAccess, requireId } from "./data-access";
 import { normalizedParty, recurringSuggestions } from "./bank";
 import { occurrenceInMonth, shiftMonth, swedenToday } from "./dates";
+import { effectiveAccountingRole } from "./reconciliation";
 import { createFinanceRepository } from "./finance-repository";
 import { requireBankConsentUrl } from "./bank-consent";
 import { bankFunctionErrorMessage } from "./bank-errors";
@@ -65,7 +66,7 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  }
  async function suggestions(){
    const snapshot=await createFinanceRepository(client,userId).load();
-   return recurringSuggestions(snapshot.transactions, swedenToday()).filter(s=>{
+   return recurringSuggestions(snapshot.transactions.filter(row=>["spend","income"].includes(effectiveAccountingRole(row))), swedenToday()).filter(s=>{
      const list=s.kind==="income"?snapshot.income:snapshot.subscriptions;
      return !list.some(row=>row.metadata?.bank_suggestion_id===s.id||normalizedParty(row.name)===normalizedParty(s.name));
    });
