@@ -45,7 +45,7 @@ export function createReconciliationRepository(client:MoneyMonkeysClient,userId:
     if(input.linkId)requireId(input.linkId);
     if(input.draft&&"kind" in input.draft)for(const id of [...input.draft.source_ids,...input.draft.target_ids,...(input.draft.mirror_ids??[])])requireId(id);
     const {data:result,error}=await client.rpc("reconcile_decide",{p_user_id:userId,p_action:input.action,p_author:input.author,p_note:input.note.trim(),
-      p_review_id:input.reviewId??null,p_link_id:input.linkId??null,p_draft:input.draft as unknown as Json??null});
+      p_review_id:input.reviewId??null,p_link_id:input.linkId??null,p_draft:(input.draft??null) as unknown as Json});
     if(error)throw new Error("Reconciliation decision could not be saved. Check members, amounts and current status.");
     return result;
   }
@@ -60,7 +60,7 @@ export function createReconciliationRepository(client:MoneyMonkeysClient,userId:
     const snapshot=await load();
     const result=reconciliationReport(snapshot.transactions,snapshot.accounts,snapshot.connections,month);
     const open=snapshot.reviews.filter(row=>row.status==="open");
-    const importGaps=open.filter(row=>row.type==="import_gap").length;
+    const importGaps=snapshot.reviews.filter(row=>row.type==="import_gap"&&row.status!=="resolved").length;
     return {...result,openReviews:open.length,importGaps,issues:[...result.issues,...(importGaps?["Unimported provider observations need statement verification."]:[]),...(open.some(row=>row.blocking)?["Blocking review items remain open."]:[])]};
   }
   return {load,plan,run,decide,reviewList,show,report,links:async()=>await data.read("transaction_links") as unknown as TransactionLink[]};
