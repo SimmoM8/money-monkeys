@@ -211,3 +211,29 @@ Replace UUID placeholders with exact IDs obtained from reads. All *_ore fields a
 5. Report due items, consent/freshness warnings, uncertainties, changes made and any owner action needed. Do not initiate transfers, duplicate a recorded bank payment, delete core finance records, expose data externally or treat a projection as guaranteed money.
 
 The hourly server cron handles bank refresh, not AI planning. Configure your existing trusted local Grok runner separately for a daily routine. The CLI has no independent scheduler or remote Grok connection.
+
+## v2.1 reconciliation routine
+
+Use the existing authenticated local runner. No service-role key. All commands support --json and the existing {ok,command,data} envelope. Review list now returns data.rows (open reconciliation items) and data.categorisation (existing uncategorised transaction backlog). review set continues to categorise imported entries, including explicitly reviewed existing categories. query/export includes transaction_links and review_items, roles, liability deltas and booked-balance evidence. Generic writes cannot change reconciliation links/roles; use the commands below.
+
+```sh
+mm reconcile run --dry-run --json
+mm reconcile run --json
+mm reconcile report --month 2026-02 --json
+mm review list --json
+mm review show REVIEW_UUID --json
+mm review resolve REVIEW_UUID --action confirm --note 'Verified matching statement entries' --json
+mm review resolve REVIEW_UUID --action reject --note 'Different purchase' --json
+mm review resolve REVIEW_UUID --action confirm --role spend --liability-account KLARNA_ACCOUNT_UUID --note 'Verified deferred purchase' --json
+mm links list --json
+mm links create --kind klarna_invoice_payment --source PURCHASE_UUID1,PURCHASE_UUID2 --target PAYMENT_UUID1,PAYMENT_UUID2 --note 'Verified invoice allocation' --json
+mm links create --kind klarna_invoice_payment --source PURCHASE_UUID --target PAYMENT_UUID1,PAYMENT_UUID2 --replace LINK_UUID --note 'Verified additional instalment' --json
+mm review resolve REVIEW_UUID --action relink --link LINK_UUID --kind klarna_invoice_payment --source PURCHASE_UUID --target PAYMENT_UUID1,PAYMENT_UUID2 --note 'Verified full allocation' --json
+mm links delete LINK_UUID --note 'Reversing incorrect match' --json
+```
+
+IDs are exact owned UUIDs from reads. --source = canonical purchase(s) or outgoing transfer; --target = corresponding debit/payment(s), transfer credit or duplicate rows. Optional --mirror comma-separated UUIDs = Klarna credit repayment evidence (not extra income). Link kinds: klarna_direct_charge, klarna_invoice_payment, internal_transfer, duplicate. links delete marks rejected, retaining evidence. Relink replaces the complete group; source/target must balance except a verified partial invoice where payment total may be less than purchase total. --role on confirm supports spend/income/transfer/debt_repayment/refund; debt repayment requires an owned Klarna liability account, ignored_duplicate requires a confirmed link. No raw financial record deletion. Resolve an import gap only after checking statement evidence and ensuring the corresponding real flow is represented; a dismissed gap remains flagged. Do not confirm an unrelated link or use a blanket rule for all Klarna payments. A rejected match is not permission to count both sides as spending. Notes required (1–2000 characters).
+
+reconcile run data contains dryRun and plan (links, reviews, roles, pending_ids), plus result when committed. review show returns review, transactions and link. Reconcile report defaults to the current Stockholm month; data includes month, incomeOre, spendOre, refundOre, expenseOre (net spend), netOre, transfersOre (outgoing transfer volume), transferCreditsOre, debtRepaymentsOre, ignoredDuplicateOre, unresolvedIncomeOre, unresolvedExpenseOre, unresolvedCount, liabilities (observed movement across imported history, latest comparable booked balance, difference and openingBalanceKnown=false), openReviews, importGaps and issues. All monetary values are integer öre. Never treat transfer credits, repayment mirrors or duplicate evidence as income, or net spending as actual bank account balance change. A report with unresolved entries/gaps is provisional. No guaranteed opening balance or complete Klarna invoice coverage.
+
+Daily routine: sync both banks; inspect every connection and reconciliation result/error; run reconcile if needed, review show for each item and cross-check dates, merchant, amount, payment mode, statement/invoice evidence and prior confirmed groups. Confirm only clear evidence, reject false suggestions, relink full verified allocations and retain reason notes. Ask about ambiguous modes, payment gaps, odd amounts and category disagreements; do not fabricate invoice details, balances or payment dates. Compare liability and transfer checks, unresolved amounts and import gaps before refreshing the plan. Categorise genuine purchases, review recurring candidates, run role-aware summaries and forecast, maintain budgets/goals/plans, then report changes and uncertainties. Check the original bank statements for coverage, especially opening Klarna debt and missing references. Do not mark a bank-imported payment paid twice.
