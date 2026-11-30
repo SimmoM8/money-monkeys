@@ -48,8 +48,8 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
    return row;
  }
  async function review(id:string,value:string,saveRule:boolean,author:"grok"|"user"="user"){
-   const tx=(await reviewList()).find(row=>row.id===requireId(id));
-   if(!tx)throw new Error("Review item not found.");
+   const tx=(await data.read("transactions",{where:[{field:"id",op:"eq",value:requireId(id)}],limit:1}))[0] as unknown as Transaction|undefined;
+   if(!tx||(!tx.bank_account_id&&!tx.needs_review))throw new Error("Review item not found.");
    const cat=await category(value);
    if(saveRule&&!tx.counterparty?.trim())throw new Error("No counterparty to save as rule.");
    // Rule first: if it fails, do not claim categorisation succeeded. Rule creation and review are separate writes.
@@ -60,7 +60,7 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
      if(!existing)await addRule(pattern,cat.id,0,author);
    }
    const {data:updated,error}=await client.from("transactions").update({category:cat.key,category_source:author,needs_review:false})
-     .eq("user_id",userId).eq("id",tx.id).eq("updated_at",tx.updated_at).eq("needs_review",true).select("id");
+     .eq("user_id",userId).eq("id",tx.id).eq("updated_at",tx.updated_at).select("id");
    if(error||updated?.length!==1)throw new Error("Review item changed. Refresh.");
    return {id:tx.id,category:cat.key};
  }
