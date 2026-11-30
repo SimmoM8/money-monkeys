@@ -69,7 +69,19 @@ export async function syncOwner(db:Admin,userId:string) {
           const rows=deduplicateBankRows(mapped);
           // Persist observations before advancing the checkpoint, including when a later page fails.
           for(const [key,gap] of gaps){
-            check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:"+account.id+":"+key,type:"import_gap",transaction_ids:[],question:"A booked provider observation could not be imported safely. Check its reference, amount and statement.",suggestion:{...gap.observation,observationsInFetch:gap.count},blocking:true},{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+            check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:"+account.id+":"+key,type:"import_gap",transaction_ids:[],question:"A booked provider observation could not be imported safely. Check its reference, amount and statement.",suggestion:{...gap.observation,observationsInFetch:gap.count},blocking:true},{onConflict:"user_id,item_key"}));
+          }
+          // Flag changed booked evidence instead of overwriting or silently discarding corrections.
+          for(let offset=0;offset<rows.length;offset+=200){
+            const group=rows.slice(offset,offset+200);
+            const previous=check(await db.from("transactions").select("id,external_id,amount_ore,direction,transaction_date").eq("user_id",userId).eq("bank_account_id",account.id).in("external_id",group.map(row=>row.external_id)))??[];
+            for(const row of group){
+              const old=previous.find(p=>p.external_id===row.external_id);
+              if(!old||old.amount_ore===row.amount_ore&&old.direction===row.direction&&old.transaction_date===row.transaction_date)continue;
+              const observation={accountId:account.id,previousAmountOre:old.amount_ore,observedAmountOre:row.amount_ore,previousDate:old.transaction_date,observedDate:row.transaction_date,previousDirection:old.direction,observedDirection:row.direction};
+              check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:correction:"+old.id+":"+await hash(JSON.stringify(observation)),type:"import_gap",transaction_ids:[old.id],question:"Provider returned changed evidence for an existing booked reference. Verify against the statement before recording a correction.",suggestion:observation,blocking:true},{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+              skipped++;
+            }
           }
           // Ignore already imported rows, preserving user categories and settlement links.
           for(let offset=0;offset<rows.length;offset+=200) {
