@@ -13,7 +13,7 @@ function ReviewRow({item,transactions,disabled,decide}:{item:ReviewItem;transact
  <Text style={styles.muted}>{JSON.stringify(item.suggestion,null,2)}</Text>
  {classification&&<><Text style={styles.muted}>Select verified accounting role</Text><View style={styles.row}>{(["spend","income","transfer","debt_repayment","refund"] as const).map(value=><Button key={value} title={value} secondary={role!==value} disabled={disabled} onPress={()=>setRole(value)}/>)}</View><Field label="Klarna liability account UUID (if applicable)" value={account} onChangeText={setAccount} editable={!disabled}/></>}
  <Field label="Evidence / decision note" value={note} onChangeText={setNote} maxLength={2000} multiline editable={!disabled}/>
- <Button title="Confirm" disabled={disabled||!note.trim()||(!item.link_id&&item.blocking&&!role)} onPress={()=>decide("confirm",note,role||undefined,account||undefined)}/>
+ <Button title="Confirm" disabled={disabled||!note.trim()||(!item.link_id&&item.blocking&&item.type!=="import_gap"&&!role)} onPress={()=>decide("confirm",note,role||undefined,account||undefined)}/>
  <Button title="Reject" secondary disabled={disabled||!note.trim()} onPress={()=>decide("reject",note)}/>
  {item.blocking&&!item.link_id&&<Text style={styles.muted}>Use Grok for grouped relinks. Rejecting leaves accounting unresolved.</Text>}</Card>;
 }
