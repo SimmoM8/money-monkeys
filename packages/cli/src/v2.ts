@@ -1,7 +1,14 @@
 import { DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
- createDataAccess, createBankRepository, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
+ createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type ReconciliationTransaction, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | { kind:"reconcile-run"; dryRun:boolean }
+ | { kind:"reconcile-report"; month?:string }
+ | { kind:"review-show"; id:string }
+ | { kind:"review-resolve"; id:string; action:"confirm"|"reject"|"relink"; note:string; linkId?:string; draft?:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[]} | {role:Exclude<AccountingRole,"ignored_duplicate">;liability_account_id?:string} }
+ | { kind:"links-list" }
+ | { kind:"links-create"; note:string; draft:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[]}; linkId?:string }
+ | { kind:"links-delete"; id:string; note:string }
  | { kind:"query"; table:DataTable; spec:ReadSpec }
  | { kind:"export"; from?:string; to?:string }
  | { kind:"summary"; by:SummaryBy; from?:string; to?:string }
@@ -17,6 +24,9 @@ export const V2_HELP = [
  "summary --by category|tag|counterparty|month [--from DATE] [--to DATE]",
  "create TABLE --data JSON | update TABLE ID --data JSON | remove tags|entity_tags|notes ID",
  "bank status | bank sync | review list | review set UUID --category ID_OR_NAME [--rule]",
+ "review show UUID | review resolve UUID --action confirm|reject|relink --note TEXT [--role ROLE] [--liability-account UUID] [--link UUID] [--kind KIND --source UUID,UUID --target UUID,UUID --mirror UUID,UUID]",
+ "links list | links create --kind KIND --source UUID,UUID --target UUID,UUID [--mirror UUID,UUID] [--replace UUID] --note TEXT | links delete UUID --note TEXT",
+ "reconcile run [--dry-run] | reconcile report [--month YYYY-MM]",
  "rules list | rules add --pattern TEXT --category ID_OR_NAME [--priority N]",
  "suggestions list | suggestions accept ID",
 ].join("\n");
@@ -26,7 +36,7 @@ function objectJson(text:string) {
 export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -65,6 +75,42 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ const kinds=["klarna_direct_charge","klarna_invoice_payment","internal_transfer","duplicate"];
+ const readDraft=(flags:ReturnType<typeof options>)=>{
+   const kind=required(flags.get("kind"));
+   if(!kinds.includes(kind))throw new Error("Invalid link kind.");
+   const ids=(value:string)=>value.split(",").map(requireId);
+   const source_ids=ids(required(flags.get("source"))),target_ids=ids(required(flags.get("target")));
+   const mirror_ids=flags.get("mirror")?ids(flags.get("mirror")!):[];
+   const all=[...source_ids,...target_ids,...mirror_ids];
+   if(new Set(all).size!==all.length||source_ids.length>32||target_ids.length>32||mirror_ids.length>32)throw new Error("Invalid link members.");
+   return {kind:kind as LinkKind,source_ids,target_ids,mirror_ids};
+ };
+ const note=(flags:ReturnType<typeof options>)=>{
+   const value=required(flags.get("note")).trim();
+   if(!value||value.length>2000)throw new Error("A reconciliation note is required (1–2000 characters).");
+   return value;
+ };
+ if(top==="reconcile"){
+   if(action==="run"){const flags=options(["dry-run"],["dry-run"]);return {kind:"reconcile-run",dryRun:flags.get("dry-run")==="true"};}
+   if(action==="report"){const flags=options(["month"]),month=flags.get("month");if(month!==undefined&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Invalid month.");return {kind:"reconcile-report",...(month?{month}:{})};}
+ }
+ if(top==="links"){
+   if(action==="list"){options([]);return {kind:"links-list"};}
+   if(action==="create"){const flags=options(["kind","source","target","mirror","replace","note"]);const replace=flags.get("replace");return {kind:"links-create",note:note(flags),draft:readDraft(flags),...(replace?{linkId:requireId(replace)}:{})};}
+   if(action==="delete"){const id=requireId(take()),flags=options(["note"]);return {kind:"links-delete",id,note:note(flags)};}
+ }
+ if(top==="review"&&action==="show"){const id=requireId(take());options([]);return {kind:"review-show",id};}
+ if(top==="review"&&action==="resolve"){
+   const id=requireId(take()),flags=options(["action","note","link","role","liability-account","kind","source","target","mirror"]);
+   const decision=flags.get("action");
+   if(decision!=="confirm"&&decision!=="reject"&&decision!=="relink")throw new Error("Invalid review action.");
+   const role=flags.get("role"),liability=flags.get("liability-account"),link=flags.get("link");
+   if(role!==undefined&&!["spend","income","transfer","debt_repayment","refund"].includes(role))throw new Error("Invalid accounting role.");
+   if(decision!=="confirm"&&(role||liability)||liability&&!role||decision!=="relink"&&["kind","source","target","mirror"].some(key=>flags.get(key)!==undefined))throw new Error("Invalid review options.");
+   const draft=decision==="relink"?readDraft(flags):role?{role:role as Exclude<AccountingRole,"ignored_duplicate">,...(liability?{liability_account_id:requireId(liability)}:{})}:undefined;
+   return {kind:"review-resolve",id,action:decision,note:note(flags),...(link?{linkId:requireId(link)}:{}),...(draft?{draft}:{})};
+ }
  if(top==="bank"&&(action==="status"||action==="sync")){options([]);return {kind:action==="status"?"bank-status":"bank-sync"};}
  if(top==="review"&&action==="list"){options([]);return {kind:"review-list"};}
  if(top==="review"&&action==="set"){const id=requireId(take()),flags=options(["category","rule"],["rule"]);return {kind:"review-set",id,category:required(flags.get("category")),rule:flags.get("rule")==="true"};}
@@ -75,20 +121,27 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  throw new Error("Unknown command.");
 }
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
- const data=createDataAccess(client,userId),bank=createBankRepository(client,userId);
+ const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId);
  switch(command.kind){
+ case "reconcile-run":return reconcile.run(today,command.dryRun);
+ case "reconcile-report":return reconcile.report(command.month??today.slice(0,7));
+ case "review-show":return reconcile.show(command.id);
+ case "review-resolve":return reconcile.decide({action:command.action,reviewId:command.id,note:command.note,author:"grok",...(command.linkId?{linkId:command.linkId}:{}),...(command.draft?{draft:command.draft}:{})});
+ case "links-list":return {rows:await reconcile.links()};
+ case "links-create":return reconcile.decide({action:command.linkId?"relink":"create",note:command.note,author:"grok",draft:command.draft,...(command.linkId?{linkId:command.linkId}:{})});
+ case "links-delete":return reconcile.decide({action:"reject",linkId:command.id,note:command.note,author:"grok"});
  case "query":return {table:command.table,rows:await data.read(command.table,command.spec)};
  case "export":return Object.fromEntries(await Promise.all(DATA_TABLES.map(async table=>[table,await data.read(table,table==="transactions"?{where:dateFilters(command.from,command.to)}:{})])));
  case "summary":{
    const tx=await data.read("transactions",{where:dateFilters(command.from,command.to)});
    const [tags,links]=command.by==="tag"?await Promise.all([data.read("tags"),data.read("entity_tags")]):[[],[]];
-   return {by:command.by,rows:summarize(tx,command.by,tags,links)};
+   return {by:command.by,rows:summarize(tx,command.by,tags,links),accounting:transactionAccountingTotals(tx as unknown as ReconciliationTransaction[])};
  }
  case "create":case "update":return {table:command.table,row:await data.write(command.table,command.payload,command.id)};
  case "remove":await data.remove(command.table,command.id);return {table:command.table,id:command.id};
  case "bank-status":return bank.status();
  case "bank-sync":return bank.sync();
- case "review-list":return {rows:await bank.reviewList()};
+ case "review-list":return {rows:await reconcile.reviewList(),categorisation:await bank.reviewList()};
  case "review-set":return bank.review(command.id,command.category,command.rule,"grok");
  case "rules-list":return {rows:await bank.rules()};
  case "rules-add":return bank.addRule(command.pattern,command.category,command.priority,"grok");
