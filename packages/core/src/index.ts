@@ -40,3 +40,7 @@ export type { BankChoice } from "./bank-repository";
 
 export { requireBankConsentUrl, filterSwedishBanks } from "./bank-consent";
 export { bankConsentErrorMessage } from "./bank-errors";
+
+export * from "./reconciliation";
+export type { TransactionLink, ReviewItem } from "./database";
+export { createReconciliationRepository } from "./reconciliation-repository";
