@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
+import { effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, styles } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
@@ -46,6 +46,7 @@ export default function CashFlow() {
   const [adding, setAdding] = useState(false);
   const summary = snapshot ? monthlySummary(snapshot.transactions, month) : null;
   const rows = snapshot ? transactionsForMonth(snapshot.transactions, month) : [];
+  const accounting = transactionAccountingTotals(rows);
   return <Page refresh={() => void refresh()} refreshing={busy}>
     <Text style={styles.title}>Cash flow</Text>
     <ErrorText message={error} />
@@ -56,9 +57,11 @@ export default function CashFlow() {
       <Button title="Next" secondary disabled={busy || adding} onPress={() => setMonth(shiftMonth(month, 1))} />
     </View>
     {summary && <>
-      <Card><Text style={styles.muted}>Money in</Text><Text style={styles.amount}>{formatSek(summary.incomeOre)}</Text>
-        <Text style={styles.muted}>Money out</Text><Text style={styles.amount}>{formatSek(summary.expenseOre)}</Text>
-        <Text style={styles.muted}>Net cash flow</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
+      <Card><Text style={styles.muted}>Income</Text><Text style={styles.amount}>{formatSek(summary.incomeOre)}</Text>
+        <Text style={styles.muted}>Net spending</Text><Text style={styles.amount}>{formatSek(summary.expenseOre)}</Text>
+        <Text style={styles.muted}>Economic net</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
+      <Text style={styles.muted}>Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Refunds {formatSek(accounting.refundOre)}</Text>
+      {accounting.unresolvedCount>0&&<ErrorText message={accounting.unresolvedCount+" unresolved rows; totals provisional. Debits "+formatSek(accounting.unresolvedExpenseOre)+" / credits "+formatSek(accounting.unresolvedIncomeOre)+". See Review."}/>}
       <Text style={styles.heading}>By category</Text>
       {categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
         <Text style={styles.heading}>{categoryLabel(snapshot?.categories ?? [], row.key)}</Text>
@@ -70,7 +73,7 @@ export default function CashFlow() {
       {rows.map((row) => <Card key={row.id}>
         <Text style={styles.heading}>{row.description}</Text>
         <Text style={styles.text}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</Text>
-        <Text style={styles.muted}>{row.transaction_date} · {categoryLabel(snapshot?.categories ?? [], row.category)}</Text>
+        <Text style={styles.muted}>{row.transaction_date} · {categoryLabel(snapshot?.categories ?? [], row.category)} · {effectiveAccountingRole(row).replaceAll("_"," ")}{row.reconciliation_link_id?" · Linked":""}</Text>
         {row.bill_id && <Text style={styles.muted}>Bill payment · Due {row.occurrence_date}</Text>}
       </Card>)}
     </>}

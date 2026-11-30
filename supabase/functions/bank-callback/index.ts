@@ -32,7 +32,7 @@ Deno.serve(async req=>{
         const existing=check(await db.from("bank_accounts").select("id,include_balance").eq("user_id",userId).eq("connection_id",id).eq("account_hash",a.identification_hash).maybeSingle());
         const fields={external_uid:a.uid,name:(a.name||a.product||"Bank account").slice(0,500),iban_masked:a.account_id?.iban?"••••"+a.account_id.iban.slice(-4):null,currency:a.currency||"UNKNOWN",cash_account_type:a.cash_account_type??null,active:true,last_balance_ore:null,balance_at:null};
         if(existing)check(await db.from("bank_accounts").update(fields).eq("user_id",userId).eq("id",existing.id));
-        else check(await db.from("bank_accounts").insert({...fields,user_id:userId,connection_id:id,account_hash:a.identification_hash,include_balance:a.currency==="SEK"&&a.cash_account_type==="CACC"&&!a.credit_limit}));
+        else check(await db.from("bank_accounts").insert({...fields,user_id:userId,connection_id:id,account_hash:a.identification_hash,include_balance:a.currency==="SEK"&&a.cash_account_type==="CACC"&&!a.credit_limit&&!/klarna/i.test(session.aspsp.name)}));
       }
       check(await db.from("bank_connections").update({status:"active",last_error:null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
     }finally{check(await db.from("bank_connections").update({sync_token:null,sync_until:null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));}

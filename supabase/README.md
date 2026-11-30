@@ -42,3 +42,7 @@ Apply migrations/20261128060000_v1_3_current_balance.sql once after v1.2 (record
 ## v2 upgrade
 
 Apply migrations/20261129050000_v2_bank_and_planning.sql once after v1.3, without reapplying earlier recorded versions. Run all SQL RLS tests including tests/v2_rls.sql against a disposable project. Configure and deploy the four Edge Functions and optional hourly cron according to ../docs/V2.md. Never expose private keys, provider session IDs or service-role credentials. No live deployment is automated by this repo.
+
+## v2.1 upgrade
+
+Apply migrations/20261130140000_v2_1_reconciliation.sql once after v2.0; do not reapply earlier migrations. Verify all RLS scripts plus tests/v2_1_rls.sql in a disposable database only. Redeploy bank-sync and bank-callback to use the new shared reconciliation module. Run the initial dry-run and review before relying on economic totals. See ../docs/V2.md.

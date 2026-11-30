@@ -1,4 +1,5 @@
 import type { AmountOre, TransactionDirection } from "./index";
+import type { AccountingRole, LinkKind, LinkStatus } from "./reconciliation";
 
 export type BillRecurrence = "none" | "monthly";
 export type BillStatus = "pending" | "paid" | "cancelled";
@@ -42,6 +43,12 @@ export type Transaction = OwnedRecord & {
   raw_description?: string | null;
   category_source?: "rule" | "grok" | "user" | null;
   needs_review?: boolean;
+  accounting_role?: AccountingRole | null;
+  accounting_role_source?: "auto" | "grok" | "user" | null;
+  reconciliation_pending?: boolean;
+  reconciliation_link_id?: string | null;
+  liability_account_id?: string | null;
+  liability_delta_ore?: number;
 };
 
 type DefaultedFields = keyof OwnedRecord;
@@ -83,7 +90,7 @@ export type CurrentBalanceInsert = BalanceProvenance & { user_id?: string; amoun
 export type CurrentBalanceUpdate = Partial<Pick<CurrentBalance, "amount_ore" | "as_of" | "metadata" | keyof BalanceProvenance>>;
 
 export type BankConnection = Omit<CatalogOwned,"metadata"> & { provider:string; aspsp_name:string; aspsp_country:string; status:string; valid_until:Timestamp; last_synced_at:Timestamp|null; last_error:string|null };
-export type BankAccount = Omit<CatalogOwned,"metadata"> & { connection_id:string; external_uid:string; account_hash:string; name:string; iban_masked:string|null; currency:string; cash_account_type:string|null; active:boolean; include_balance:boolean; last_balance_ore:number|null; balance_at:Timestamp|null };
+export type BankAccount = Omit<CatalogOwned,"metadata"> & { connection_id:string; external_uid:string; account_hash:string; name:string; iban_masked:string|null; currency:string; cash_account_type:string|null; active:boolean; include_balance:boolean; last_balance_ore:number|null; balance_at:Timestamp|null; reported_booked_balance_ore?:number|null; booked_balance_at?:Timestamp|null };
 export type CategorisationRule = Omit<CatalogOwned,"metadata"> & { match_pattern:string; category_id:string; priority:number; created_by:"grok"|"user"|"system" };
 export type Tag = Omit<CatalogOwned,"metadata"> & { name:string };
 export type EntityType = "transactions"|"bills"|"subscriptions"|"debts"|"income_sources";
@@ -92,12 +99,16 @@ export type FinanceNote = Omit<CatalogOwned,"metadata"> & { entity_type:EntityTy
 export type Budget = Omit<CatalogOwned,"metadata"> & { category_id:string|null; tag_id:string|null; period:"month"|"week"|"custom"; amount_ore:number; start_date:string|null; end_date:string|null };
 export type Goal = Omit<CatalogOwned,"metadata"> & { name:string; target_ore:number; target_date:string|null; progress_source:"manual"|"balance"|"tag"; progress_ore:number; tag_id:string|null; status:"active"|"completed"|"cancelled" };
 export type Plan = Omit<CatalogOwned,"metadata"> & { title:string; period:string; body:string; payload:Metadata; author:"grok"|"user"; version:number };
+export type TransactionLink = Omit<CatalogOwned,"metadata"> & {kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[];match_key:string;confidence:number;status:LinkStatus;created_by:"auto"|"grok"|"user";reason:string};
+export type ReviewItem = Omit<CatalogOwned,"metadata"> & {item_key:string;type:string;transaction_ids:string[];link_id:string|null;question:string;suggestion:Metadata;blocking:boolean;status:"open"|"resolved"|"dismissed";resolution_notes:string|null;resolved_by:"auto"|"grok"|"user"|null};
 type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at:string}> = { Row:T; Insert:Omit<T,"id"|"user_id"|"created_at"|"updated_at"> & Partial<Pick<T,"id"|"user_id"|"created_at"|"updated_at">>; Update:Partial<Omit<T,"id"|"user_id"|"created_at"|"updated_at">>; Relationships:[] };
 
-/** Mirrors the v1 through v2 migrations. Regenerate/check against Supabase after applying it. */
+/** Mirrors the v1 through v2.1 migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      transaction_links: ExtraTable<TransactionLink>;
+      review_items: ExtraTable<ReviewItem>;
       bank_connections: ExtraTable<BankConnection>;
       bank_accounts: ExtraTable<BankAccount>;
       categorisation_rules: ExtraTable<CategorisationRule>;
@@ -134,7 +145,10 @@ export type Database = {
       };
     };
     Views: Record<never, never>;
-    Functions: Record<never, never>;
+    Functions: {
+      reconcile_apply_plan: { Args: { p_user_id:string; p_plan:Json }; Returns:Json };
+      reconcile_decide: { Args: { p_user_id:string;p_action:string;p_author:string;p_note:string;p_review_id?:string|null;p_link_id?:string|null;p_draft?:Json }; Returns:Json };
+    };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;
   };

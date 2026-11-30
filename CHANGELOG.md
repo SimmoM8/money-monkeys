@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 — Reconciliation and review
+
+- Retain imported evidence and group direct Klarna charges, deferred invoice payments, internal transfers and duplicates with reversible accounting roles.
+- Purchase-date spending, refunds, repayment-date liability movements, provisional unmatched amounts and booked-balance consistency checks.
+- Persistent Grok review queue, CLI reconciliation/link decisions and reports; desktop/mobile Review screens and transaction role badges.
+- Additive v2.1 migration and rollback-only RLS tests. Enable Banking coverage gaps are flagged, not treated as verified financial flows. See docs/V2.md.
+
+
 ## 2.0.1 — Bank consent fix
 
 - Accept the exact HTTPS auth.enablebanking.com and tilisy.enablebanking.com consent origins in the Edge Function, shared client and native macOS browser opener.

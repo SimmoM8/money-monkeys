@@ -1,7 +1,9 @@
-import { bank, check, ProviderError, type Admin } from "./enable-banking.ts";
+import { bank, check, hash, ProviderError, type Admin } from "./enable-banking.ts";
 import { bankAmountOre, mapBankTransaction, deduplicateBankRows, type BankTransaction, type BankRule, type BankCategory } from "../../../packages/core/src/bank.ts";
 
-type Connection = { id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
+import { reconcileOwner } from "./reconcile.ts";
+
+type Connection = { aspsp_name:string; id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
 type Account = { id:string; external_uid:string; currency:string; include_balance:boolean };
 type Balance = { balance_type:string; balance_amount:{currency:string;amount:string} };
 async function pages<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;error:unknown}>):Promise<T[]> {
@@ -12,7 +14,7 @@ async function pages<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;er
   }
 }
 export async function syncOwner(db:Admin,userId:string) {
-  const connections=await pages<Connection>(offset=>db.from("bank_connections").select("id,user_id,session_id,status,valid_until,last_synced_at").eq("user_id",userId).order("id").range(offset,offset+199));
+  const connections=await pages<Connection>(offset=>db.from("bank_connections").select("id,user_id,aspsp_name,session_id,status,valid_until,last_synced_at").eq("user_id",userId).order("id").range(offset,offset+199));
   const results:{id:string;status:string;imported:number;skipped:number;error?:string}[]=[];
   const now=new Date();
   const rules=await pages<BankRule>(offset=>db.from("categorisation_rules").select("id,match_pattern,category_id,priority").eq("user_id",userId).order("id").range(offset,offset+199));
@@ -33,11 +35,16 @@ export async function syncOwner(db:Admin,userId:string) {
       const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,currency,include_balance").eq("user_id",userId).eq("connection_id",id).eq("active",true).order("id").range(offset,offset+199));
       const from=new Date(connection.last_synced_at ? Date.parse(connection.last_synced_at)-7*86400000 : now.getTime()-90*86400000).toISOString().slice(0,10);
       for(const account of accounts) {
-        if(account.currency!=="SEK")continue;
+        if(account.currency!=="SEK"){
+          check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:currency:"+account.id,type:"import_gap",transaction_ids:[],question:"Non-SEK bank account is outside the SEK ledger. Verify coverage.",suggestion:{accountId:account.id,currency:account.currency},blocking:true},{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+          continue;
+        }
         const path="/accounts/"+encodeURIComponent(account.external_uid);
         const balances=await bank<{balances:Balance[]}>(path+"/balances");
         const selected=["ITAV","CLAV"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
-        check(await db.from("bank_accounts").update({last_balance_ore:selected?bankAmountOre(selected.balance_amount.amount):null,balance_at:selected?new Date().toISOString():null}).eq("user_id",userId).eq("id",account.id));
+        const booked=["ITBD","CLBD"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
+        check(await db.from("bank_accounts").update({reported_booked_balance_ore:booked?bankAmountOre(booked.balance_amount.amount):null,booked_balance_at:booked?new Date().toISOString():null,last_balance_ore:selected?bankAmountOre(selected.balance_amount.amount):null,balance_at:selected?new Date().toISOString():null}).eq("user_id",userId).eq("id",account.id));
+        const gaps=new Map<string,{count:number;observation:Record<string,unknown>}>();
         let continuation:string|null=null;
         const seen=new Set<string>();
         for(let page=0;;page++) {
@@ -45,10 +52,49 @@ export async function syncOwner(db:Admin,userId:string) {
           const params=new URLSearchParams({date_from:from,date_to:now.toISOString().slice(0,10),transaction_status:"BOOK"});
           if(continuation)params.set("continuation_key",continuation);
           const data=await bank<{transactions:BankTransaction[];continuation_key?:string|null}>(path+"/transactions?"+params.toString());
-          const rows=deduplicateBankRows(data.transactions.flatMap(tx=>{
-            const row=mapBankTransaction(tx,userId,account.id,rules,categories);
-            if(!row){if(tx.status==="BOOK")skipped++;return [];}return [row];
-          }));
+          const mapped=[];
+          for(const tx of data.transactions){
+            let row;
+            try{row=mapBankTransaction(tx,userId,account.id,rules,categories,connection.aspsp_name);}
+            catch{row=null;}
+            if(row){mapped.push(row);continue;}
+            if(tx.status!=="BOOK")continue;
+            skipped++;
+            // Preserve a bounded observation and its multiplicity rather than invent a stable bank ID.
+            const observation={accountId:account.id,amount:tx.transaction_amount?.amount??null,currency:tx.transaction_amount?.currency??null,direction:tx.credit_debit_indicator,date:tx.booking_date??tx.value_date??tx.transaction_date??null,description:(tx.remittance_information??[]).join(" ").slice(0,500)};
+            const key=await hash(JSON.stringify(observation));
+            const previous=gaps.get(key);
+            gaps.set(key,{count:(previous?.count??0)+1,observation});
+          }
+          // Conflicting rows for one stable reference are not interchangeable, even within a page.
+          const byReference=new Map<string,typeof mapped>();
+          for(const row of mapped){const group=byReference.get(row.external_id)??[];group.push(row);byReference.set(row.external_id,group);}
+          const conflicting=new Set<string>();
+          for(const [reference,group] of byReference){
+            const first=group[0]!;
+            if(group.every(row=>row.amount_ore===first.amount_ore&&row.direction===first.direction&&row.transaction_date===first.transaction_date))continue;
+            conflicting.add(reference);
+            const observation={accountId:account.id,entries:group.map(row=>({amountOre:row.amount_ore,direction:row.direction,date:row.transaction_date,description:row.description})).slice(0,32),observationsInFetch:group.length};
+            check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:conflicting_reference:"+account.id+":"+await hash(reference),type:"import_gap",transaction_ids:[],question:"The same booked reference has conflicting amounts, dates or directions. Verify the statement; no new entry was guessed.",suggestion:observation,blocking:true},{onConflict:"user_id,item_key"}));
+            skipped+=group.length;
+          }
+          const rows=deduplicateBankRows(mapped.filter(row=>!conflicting.has(row.external_id)));
+          // Persist observations before advancing the checkpoint, including when a later page fails.
+          for(const [key,gap] of gaps){
+            check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:"+account.id+":"+key,type:"import_gap",transaction_ids:[],question:"A booked provider observation could not be imported safely. Check its reference, amount and statement.",suggestion:{...gap.observation,observationsInFetch:gap.count},blocking:true},{onConflict:"user_id,item_key"}));
+          }
+          // Flag changed booked evidence instead of overwriting or silently discarding corrections.
+          for(let offset=0;offset<rows.length;offset+=200){
+            const group=rows.slice(offset,offset+200);
+            const previous=check(await db.from("transactions").select("id,external_id,amount_ore,direction,transaction_date").eq("user_id",userId).eq("bank_account_id",account.id).in("external_id",group.map(row=>row.external_id)))??[];
+            for(const row of group){
+              const old=previous.find(p=>p.external_id===row.external_id);
+              if(!old||old.amount_ore===row.amount_ore&&old.direction===row.direction&&old.transaction_date===row.transaction_date)continue;
+              const observation={accountId:account.id,previousAmountOre:old.amount_ore,observedAmountOre:row.amount_ore,previousDate:old.transaction_date,observedDate:row.transaction_date,previousDirection:old.direction,observedDirection:row.direction};
+              check(await db.from("review_items").upsert({user_id:userId,item_key:"import_gap:correction:"+old.id+":"+await hash(JSON.stringify(observation)),type:"import_gap",transaction_ids:[old.id],question:"Provider returned changed evidence for an existing booked reference. Verify against the statement before recording a correction.",suggestion:observation,blocking:true},{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+              skipped++;
+            }
+          }
           // Ignore already imported rows, preserving user categories and settlement links.
           for(let offset=0;offset<rows.length;offset+=200) {
             const saved=check(await db.from("transactions").upsert(rows.slice(offset,offset+200),{onConflict:"user_id,bank_account_id,external_id",ignoreDuplicates:true}).select("id"));
@@ -80,5 +126,13 @@ export async function syncOwner(db:Admin,userId:string) {
     check(await db.from("current_balances").upsert({user_id:userId,amount_ore:Number(sum),balance_source:"bank",bank_balance_at:selected.map(a=>a.balance_at!).sort()[0],bank_balance_stale:false},{onConflict:"user_id"}));
   }
   if(!complete)check(await db.from("current_balances").update({bank_balance_stale:true}).eq("user_id",userId).eq("balance_source","bank"));
-  return {connections:results,balanceUpdated:complete};
+  let reconciliation:unknown;
+  try {
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+    reconciliation=await reconcileOwner(db,userId,today);
+  } catch {
+    // Imports are already committed. Do not claim the reconciliation succeeded.
+    reconciliation={error:"Reconciliation incomplete; run reconcile again before relying on totals."};
+  }
+  return {connections:results,balanceUpdated:complete,reconciliation};
 }

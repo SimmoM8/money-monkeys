@@ -2,11 +2,12 @@ import type { MoneyMonkeysClient } from "./supabase";
 import type { Database, Metadata } from "./database";
 import { requireDate } from "./dates";
 import { checkedAdd } from "./money";
+import { effectiveAccountingRole, type ReconciliationTransaction } from "./reconciliation";
 
 /** Explicit projections are the contract; no secrets, embedded relations or arbitrary SQL. */
 const OWNED = ["id","user_id","created_at","updated_at"] as const;
 const FIELDS = {
-  transactions: [...OWNED,"description","amount_ore","direction","transaction_date","category","notes","bill_id","occurrence_date","bank_account_id","external_id","booking_status","counterparty","raw_description","category_source","needs_review","metadata"],
+  transactions: [...OWNED,"description","amount_ore","direction","transaction_date","category","notes","bill_id","occurrence_date","bank_account_id","external_id","booking_status","counterparty","raw_description","category_source","needs_review","metadata","accounting_role","accounting_role_source","reconciliation_pending","reconciliation_link_id","liability_account_id","liability_delta_ore"],
   bills: [...OWNED,"title","amount_ore","due_date","recurrence","category","status","notes","metadata"],
   categories: [...OWNED,"key","name","kind","metadata"],
   subscriptions: [...OWNED,"name","amount_ore","billing_cycle","next_renewal","category","status","metadata"],
@@ -14,8 +15,10 @@ const FIELDS = {
   income_sources: [...OWNED,"name","amount_ore","pay_day","category","active","metadata"],
   current_balances: ["user_id","amount_ore","as_of","metadata","balance_source","bank_balance_at","bank_balance_stale"],
   bank_connections: [...OWNED,"provider","aspsp_name","aspsp_country","status","valid_until","last_synced_at","last_error"],
-  bank_accounts: [...OWNED,"connection_id","external_uid","name","iban_masked","currency","cash_account_type","active","include_balance","last_balance_ore","balance_at"],
+  bank_accounts: [...OWNED,"connection_id","external_uid","name","iban_masked","currency","cash_account_type","active","include_balance","last_balance_ore","balance_at","reported_booked_balance_ore","booked_balance_at"],
   categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
+  transaction_links: [...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
+  review_items: [...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
   tags: [...OWNED,"name"], entity_tags: [...OWNED,"tag_id","entity_type","entity_id"],
   notes: [...OWNED,"entity_type","entity_id","body","author"],
   budgets: [...OWNED,"category_id","tag_id","period","amount_ore","start_date","end_date"],
@@ -160,11 +163,13 @@ export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly Dat
    const set=byEntity.get(link.entity_id)??new Set<string>();set.add(names.get(link.tag_id)!);byEntity.set(link.entity_id,set);
  }
  for(const row of rows) {
+   const role=effectiveAccountingRole(row as unknown as ReconciliationTransaction);
+   if(role!=="income"&&role!=="spend"&&role!=="refund")continue;
    const keys=by==="tag"?[...(byEntity.get(row.id)??new Set(["Untagged"]))]:[String(by==="month"?String(row.transaction_date).slice(0,7):row[by]??"Unknown")];
    for(const key of keys){
      const total=totals.get(key)??{key,incomeOre:0,expenseOre:0,netOre:0,count:0};
      const amount=Number(row.amount_ore);
-     if(row.direction==="income")total.incomeOre=checkedAdd(total.incomeOre,amount);else total.expenseOre=checkedAdd(total.expenseOre,amount);
+     if(role==="income")total.incomeOre=checkedAdd(total.incomeOre,amount);else total.expenseOre=checkedAdd(total.expenseOre,role==="refund"?-amount:amount);
      total.netOre=checkedAdd(total.incomeOre,-total.expenseOre);total.count++;totals.set(key,total);
    }
  }

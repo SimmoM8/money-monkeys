@@ -72,10 +72,11 @@ export function renderResult(result: Result, json: boolean): string {
       const { month, summary, stillToPayOre, overdue, dueSoon, history } = result.data;
       return [
         "Overview — " + month,
-        table(["Money in", "Money out", "Net", "Still to pay"], [[formatSek(summary.incomeOre),
+        table(["Income", "Net spending", "Net", "Still to pay"], [[formatSek(summary.incomeOre),
           formatSek(summary.expenseOre), formatSek(summary.netOre), formatSek(stillToPayOre)]]),
         "Overdue bills", occurrenceTable(overdue), "Due today through seven days ahead", occurrenceTable(dueSoon),
-        "Six-month history", table(["Month", "Money in", "Money out", "Net"], history.map((row) =>
+        ...(summary.unresolvedCount ? ["Provisional: "+summary.unresolvedCount+" unresolved entries; use reconcile report."] : []),
+        "Six-month history", table(["Month", "Income", "Net spending", "Net"], history.map((row) =>
           [row.month, formatSek(row.incomeOre), formatSek(row.expenseOre), formatSek(row.netOre)])),
       ].join("\n\n");
     }
