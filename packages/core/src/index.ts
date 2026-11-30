@@ -37,3 +37,6 @@ export * from "./bank";
 export * from "./data-access";
 export { createBankRepository } from "./bank-repository";
 export type { BankChoice } from "./bank-repository";
+
+export { requireBankConsentUrl, filterSwedishBanks } from "./bank-consent";
+export { bankConsentErrorMessage } from "./bank-errors";
