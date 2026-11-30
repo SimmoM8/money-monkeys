@@ -24,7 +24,7 @@ alter table public.transactions
  add column liability_delta_ore bigint not null default 0 check(liability_delta_ore between -9007199254740991 and 9007199254740991),
  add constraint transactions_reconciliation_link_fk foreign key(reconciliation_link_id,user_id) references public.transaction_links(id,user_id),
  add constraint transactions_liability_owner_fk foreign key(liability_account_id,user_id) references public.bank_accounts(id,user_id),
- add constraint transactions_liability_shape check((liability_delta_ore=0 and liability_account_id is null) or (liability_account_id is not null and ((accounting_role='spend' and liability_delta_ore=amount_ore) or (accounting_role in ('refund','debt_repayment') and liability_delta_ore=-amount_ore)))),
+ add constraint transactions_liability_shape check((liability_delta_ore=0 and liability_account_id is null) or (liability_account_id is not null and accounting_role is not null and ((accounting_role='spend' and liability_delta_ore=amount_ore) or (accounting_role in ('refund','debt_repayment') and liability_delta_ore=-amount_ore)))),
  add constraint transactions_duplicate_requires_link check(accounting_role is distinct from 'ignored_duplicate' or reconciliation_link_id is not null),
  add constraint transactions_accounting_direction check(accounting_role is null or accounting_role in ('transfer','ignored_duplicate') or (direction='expense' and accounting_role in ('spend','debt_repayment')) or (direction='income' and accounting_role in ('income','refund')));
 create index transactions_reconciliation_link_idx on public.transactions(user_id,reconciliation_link_id);
@@ -190,17 +190,17 @@ begin
    get diagnostics changed=row_count; queued:=queued+changed;
  end loop;
  -- Competing suggestions become obsolete when a member is confirmed elsewhere; retain history.
- update public.review_items q set status='dismissed',resolved_by='auto',resolution_notes='A member was confirmed in a different link; review the remaining unresolved entries.'
- where q.user_id=p_user_id and q.status='open' and q.type='uncertain_match' and exists(
-   select 1 from public.transactions t where t.user_id=p_user_id and t.id=any(q.transaction_ids) and t.reconciliation_link_id is not null and t.reconciliation_link_id is distinct from q.link_id);
+ update public.review_items ri set status='dismissed',resolved_by='auto',resolution_notes='A member was confirmed in a different link; review the remaining unresolved entries.'
+ where ri.user_id=p_user_id and ri.status='open' and ri.type='uncertain_match' and exists(
+   select 1 from public.transactions t where t.user_id=p_user_id and t.id=any(ri.transaction_ids) and t.reconciliation_link_id is not null and t.reconciliation_link_id is distinct from ri.link_id);
  return jsonb_build_object('linksInserted',inserted,'reviewsInserted',queued);
 end $$;
 -- Link decisions are atomic with row roles and the review item. Rejected links are retained for audit and suppression.
 create function public.reconcile_decide(p_user_id uuid,p_action text,p_author text,p_note text,p_review_id uuid default null,p_link_id uuid default null,p_draft jsonb default null) returns jsonb language plpgsql security invoker set search_path='' as $$
 declare q public.review_items%rowtype; link_uuid uuid; ids uuid[]; source uuid[]; target uuid[]; mirrors uuid[]; role_value text; liability uuid; delta bigint; changed integer;
 begin
- if auth.uid() is distinct from p_user_id or p_author not in ('grok','user') then raise exception 'Owner mismatch' using errcode='42501'; end if;
- if p_action not in ('confirm','reject','relink','create') or length(btrim(coalesce(p_note,''))) not between 1 and 2000 then raise exception 'Invalid reconciliation decision'; end if;
+ if auth.uid() is distinct from p_user_id or p_author is null or p_author not in ('grok','user') then raise exception 'Owner mismatch' using errcode='42501'; end if;
+ if p_action is null or p_action not in ('confirm','reject','relink','create') or length(btrim(coalesce(p_note,''))) not between 1 and 2000 then raise exception 'Invalid reconciliation decision'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_user_id::text,2101));
  link_uuid:=p_link_id;
  if p_review_id is not null then
@@ -240,7 +240,7 @@ begin
    liability_delta_ore=case when liability is null then 0 when role_value='spend' then amount_ore else -amount_ore end
    where user_id=p_user_id and id=q.transaction_ids[1] and reconciliation_link_id is null;
    if not found then raise exception 'Transaction already linked'; end if;
- elsif p_review_id is not null and p_action='confirm' and q.blocking then
+ elsif p_review_id is not null and p_action='confirm' and q.blocking and q.type<>'import_gap' then
    raise exception 'Blocking review requires a link or explicit accounting role';
  elsif p_review_id is null then raise exception 'Review or link required';
  end if;
