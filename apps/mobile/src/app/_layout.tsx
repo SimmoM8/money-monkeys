@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Text } from "react-native";
 import { AuthProvider, useAuth } from "../features/auth/auth";
-import { Loading, Page, styles } from "../components/ui";
+import { Loading, Page, useUI } from "../components/ui";
 import { supabase } from "../lib/supabase";
 
 function Routes() {
@@ -15,8 +15,9 @@ function Routes() {
 }
 
 export default function RootLayout() {
+  const {styles}=useUI();
   if (!supabase) return <Page><Text style={styles.title}>Money Monkeys</Text>
     <Text style={styles.error}>Configure EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/mobile/.env, then restart Expo.</Text>
   </Page>;
-  return <AuthProvider client={supabase}><StatusBar style="dark" /><Routes /></AuthProvider>;
+  return <AuthProvider client={supabase}><StatusBar style="auto" /><Routes /></AuthProvider>;
 }

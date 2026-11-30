@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Text } from "react-native";
 import { useAuth } from "../features/auth/auth";
-import { Button, Card, ErrorText, Field, Page, styles } from "../components/ui";
+import { Button, Card, ErrorText, Field, Page, useUI } from "../components/ui";
 
 export default function SignIn() {
+ const {styles}=useUI();
   const { client, error: restoreError } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

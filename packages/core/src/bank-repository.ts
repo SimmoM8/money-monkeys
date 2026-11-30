@@ -8,7 +8,7 @@ import { createFinanceRepository } from "./finance-repository";
 import { requireBankConsentUrl } from "./bank-consent";
 import { bankFunctionErrorMessage } from "./bank-errors";
 
-export type BankChoice={name:string;country:string;maximum_consent_validity:number};
+export type BankChoice={name:string;country:string;maximum_consent_validity:number;logo?:string};
 export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  const data=createDataAccess(client,userId);
  async function invoke<T>(name:string,body:Record<string,unknown>={}) {
@@ -21,8 +21,10 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
    return {connections:connections as unknown as BankConnection[],accounts:accounts as unknown as BankAccount[]};
  }
  async function listBanks(){return (await invoke<{aspsps:BankChoice[]}>("bank-aspsps")).aspsps;}
- async function connect(name:string){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name});return {...result,url:requireBankConsentUrl(result.url)};}
- async function sync(){return invoke<{connections:{id:string;status:string;imported:number;skipped:number;error?:string}[];balanceUpdated:boolean;reconciliation?:{error?:string;linksInserted?:number;reviewsInserted?:number}}>("bank-sync");}
+ async function connect(name:string,defaultAuth=false){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name,...(defaultAuth?{defaultAuth:true}:{})});return {...result,url:requireBankConsentUrl(result.url)};}
+ async function renew(connection:{id:string;aspsp_name:string},defaultAuth=false){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name:connection.aspsp_name,connectionId:requireId(connection.id),...(defaultAuth?{defaultAuth:true}:{})});return {...result,url:requireBankConsentUrl(result.url)};}
+ async function disconnect(id:string){return invoke<{disconnected:boolean;providerClosed?:boolean;alreadyDisconnected?:boolean}>("bank-disconnect",{connectionId:requireId(id)});}
+ async function sync(connectionId?:string){return invoke<{connections:{id:string;status:string;imported:number;skipped:number;error?:string}[];balanceUpdated:boolean;reconciliation?:{error?:string;linksInserted?:number;reviewsInserted?:number}}>("bank-sync",connectionId?{connectionId:requireId(connectionId)}:{});}
  async function includeAccount(id:string,include:boolean) {
    const {data:updated,error}=await client.from("bank_accounts").update({include_balance:include}).eq("user_id",userId).eq("id",requireId(id)).select("id");
    if(error||updated?.length!==1)throw new Error("Could not update balance selection.");
@@ -90,5 +92,5 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
    if(error||!row)throw new Error("Could not accept suggestion.");
    return {id:row.id,kind:suggestion.kind};
  }
- return {status,listBanks,connect,sync,includeAccount,reviewList,categories,rules,addRule,review,suggestions,accept};
+ return {status,listBanks,connect,renew,disconnect,sync,includeAccount,reviewList,categories,rules,addRule,review,suggestions,accept};
 }

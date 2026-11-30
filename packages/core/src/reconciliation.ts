@@ -12,7 +12,7 @@ export type ReconciliationTransaction = {
 };
 export type ReconciliationAccount = {
   id:string; connection_id:string; name:string; currency:string; cash_account_type?:string|null;
-  reported_booked_balance_ore?:number|null; booked_balance_at?:string|null; active?:boolean;
+  reported_booked_balance_ore?:number|null; booked_balance_at?:string|null; active?:boolean; merged_into_account_id?:string|null;
 };
 export type ReconciliationConnection = {id:string;aspsp_name:string;aspsp_country:string};
 export type LinkDraft = { kind:LinkKind; source_ids:string[]; target_ids:string[]; mirror_ids:string[]; confidence:number; status:LinkStatus; reason:string };
@@ -236,10 +236,11 @@ export function reconciliationReport(rows:readonly ReconciliationTransaction[],a
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Invalid month.");
   const selected=rows.filter(r=>r.transaction_date.slice(0,7)===month);
   const totals=transactionAccountingTotals(selected);
-  const liabilities=accounts.filter(a=>a.currency==="SEK"&&bankPattern.test(provider(a,connections))&&(rows.some(r=>r.liability_account_id===a.id)||/CARD|LOAN/i.test(a.cash_account_type??""))).map(account=>{
-    const observedLiabilityOre=sum(rows.filter(r=>r.liability_account_id===account.id&&effectiveAccountingRole(r)!=="unresolved").map(r=>r.liability_delta_ore??0));
-    const monthMovementOre=sum(selected.filter(r=>r.liability_account_id===account.id&&effectiveAccountingRole(r)!=="unresolved").map(r=>r.liability_delta_ore??0));
-    const booked=account.reported_booked_balance_ore;
+  const liabilities=accounts.filter(a=>!a.merged_into_account_id&&a.currency==="SEK"&&bankPattern.test(provider(a,connections))&&(rows.some(r=>r.liability_account_id===a.id||accounts.some(alias=>alias.id===r.liability_account_id&&alias.merged_into_account_id===a.id))||/CARD|LOAN/i.test(a.cash_account_type??""))).map(account=>{
+    const accountIds=new Set([account.id,...accounts.filter(a=>a.merged_into_account_id===account.id).map(a=>a.id)]);
+    const observedLiabilityOre=sum(rows.filter(r=>accountIds.has(r.liability_account_id??"")&&effectiveAccountingRole(r)!=="unresolved").map(r=>r.liability_delta_ore??0));
+    const monthMovementOre=sum(selected.filter(r=>accountIds.has(r.liability_account_id??"")&&effectiveAccountingRole(r)!=="unresolved").map(r=>r.liability_delta_ore??0));
+    const booked=account.active===false||account.booked_balance_at===null?null:account.reported_booked_balance_ore;
     const reportedLiabilityOre=typeof booked==="number"&&booked<=0?-booked:null;
     return {accountId:account.id,name:account.name,observedLiabilityOre,monthMovementOre,reportedLiabilityOre,reportedAt:account.booked_balance_at??null,
       differenceOre:reportedLiabilityOre===null?null:sum([observedLiabilityOre,-reportedLiabilityOre]),openingBalanceKnown:false};

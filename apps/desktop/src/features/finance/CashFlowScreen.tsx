@@ -1,6 +1,6 @@
 import { useState } from "react";
 import MonthPicker from "./MonthPicker";
-import { effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
+import { filterTransactions, TRANSACTION_FILTERS, type TransactionFilter, effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, transactionsForMonth, type FinanceRepository, type FinanceSnapshot,
   type Transaction } from "@money-monkeys/core";
 import TransactionForm from "./TransactionForm";
 
@@ -14,15 +14,18 @@ type Props = {
 
 export default function CashFlowScreen({ snapshot, repository, today, busy, run }: Props) {
   const [month, setMonth] = useState(today.slice(0, 7));
+  const [search,setSearch]=useState("");
+  const [filter,setFilter]=useState<TransactionFilter>("all");
   const [editor, setEditor] = useState<Transaction | "new" | null>(null);
   const summary = monthlySummary(snapshot.transactions, month);
   const rows = transactionsForMonth(snapshot.transactions, month);
   const accounting = transactionAccountingTotals(rows);
+  const visible=filterTransactions(rows,search,filter);
   const billTitles = new Map(snapshot.bills.map((bill) => [bill.id, bill.title]));
 
   return (
     <section aria-labelledby="cash-flow-title">
-      <div className="section-heading"><div><h2 id="cash-flow-title">Monthly cash flow</h2><p className="muted">Economic income and net spending by transaction date; transfers and repayments are separate.</p></div>
+      <div className="section-heading"><div><p className="eyebrow">MONEY ACTIVITY</p><h2 id="cash-flow-title">Transactions & cash flow</h2><p className="muted">Economic income and net spending by transaction date; transfers and repayments are separate.</p></div>
         <button disabled={busy} onClick={() => setEditor("new")}>Add transaction</button></div>
       <MonthPicker month={month} busy={busy} onChange={(value) => { setMonth(value); setEditor(null); }} />
       <div className="summary-grid">
@@ -44,24 +47,25 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
           if (success) { setEditor(null); setMonth(input.transaction_date.slice(0, 7)); }
           return success;
         }} />}
-      <h3>By category</h3>
+      <details className="overview-panel"><summary>Spending by category</summary>
       <div className="record-list">{categoryTotals(snapshot.transactions, month).map((row) => <article className="record" key={row.key}>
         <strong>{categoryLabel(snapshot.categories, row.key)}</strong><div><p>In {formatSek(row.incomeOre)}</p><p>Out {formatSek(row.expenseOre)}</p></div>
-      </article>)}</div>
-      <h3>Transactions</h3>
-      {rows.length === 0 && <p className="empty">No transactions recorded for this month.</p>}
-      <div className="record-list">{rows.map((row) => (
+      </article>)}</div></details>
+      <div className="section-heading"><h3>Transactions <span className="count">{visible.length} / {rows.length}</span></h3></div>
+      <div className="transaction-filters"><label>Search activity<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Merchant, category or date"/></label><label>Show<select value={filter} onChange={e=>setFilter(e.target.value as TransactionFilter)}>{TRANSACTION_FILTERS.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label></div>
+      {visible.length===0&&<p className="empty">{rows.length?"No matching transactions. Change the search or filter.":"No transactions recorded for this month."}</p>}
+      <div className="record-list">{visible.map((row) => (
         <article className="record" key={row.id}>
           <div><h3>{row.description}</h3><p className="muted">{row.transaction_date} · {categoryLabel(snapshot.categories, row.category)} · {effectiveAccountingRole(row).replaceAll("_"," ")}{row.reconciliation_link_id?" · Linked":""}</p>
             {row.bill_id && <p className="muted">Bill: {billTitles.get(row.bill_id) ?? "Linked bill"} · due {row.occurrence_date}</p>}
             {row.notes && <p>{row.notes}</p>}</div>
           <strong className={row.direction === "income" ? "positive" : ""}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</strong>
-          <div className="actions">
+          {!row.bank_account_id&&!row.reconciliation_link_id&&<div className="actions">
             <button disabled={busy || !!row.bank_account_id || !!row.reconciliation_link_id} className="secondary" onClick={() => setEditor(row)}>Edit</button>
             <button disabled={busy || !!row.bank_account_id || !!row.reconciliation_link_id} className="danger secondary" onClick={() => {
               if (window.confirm(row.bill_id ? "Delete this bill payment? This also reopens the outstanding bill balance." : "Delete this transaction?")) void run(() => repository.deleteTransaction(row));
             }}>Delete</button>
-          </div>
+          </div>}
         </article>
       ))}</div>
     </section>

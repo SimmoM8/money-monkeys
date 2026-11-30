@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { createDataAccess, PLANNING_TABLES, planningDraft, editablePlanningData, type PlanningTable, type DataRow } from "@money-monkeys/core";
 import { useAuth } from "../../features/auth/auth";
-import { Button, Card, ErrorText, Field, Page, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, Page, useUI } from "../../components/ui";
 export default function Planning(){
+ const {styles}=useUI();
  const {client,session}=useAuth();
  const access=useMemo(()=>createDataAccess(client,session!.user.id),[client,session?.user.id]);
  const [table,setTable]=useState<PlanningTable>("plans"),[rows,setRows]=useState<DataRow[]>([]);

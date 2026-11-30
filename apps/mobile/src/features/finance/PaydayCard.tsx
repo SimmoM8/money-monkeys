@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { balanceInput, buildDue, buildSafeToSpend, formatSek, parseCurrentBalance, type BillOccurrence, type DueItem, type FinanceSnapshot } from "@money-monkeys/core";
-import { Button, Card, ErrorText, Field, styles } from "../../components/ui";
+import { Button, Card, ErrorText, Field, useUI } from "../../components/ui";
 import { useFinance } from "./finance";
 import { PaymentEditor } from "./PaymentList";
 
 function DueRows({ items, disabled, onPay }: { items: DueItem[]; disabled: boolean; onPay: (row: BillOccurrence) => void }) {
+ const {styles}=useUI();
   return <View style={{ gap: 8 }}>{!items.length && <Text style={styles.muted}>No items due.</Text>}
     {items.map((item) => <Card key={item.source + ":" + item.id + ":" + item.dueDate}>
       <Text style={styles.heading}>{item.name}</Text>
@@ -17,6 +18,7 @@ function DueRows({ items, disabled, onPay }: { items: DueItem[]; disabled: boole
 }
 
 export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) {
+ const {styles}=useUI();
   const { repository, today, disabled, run } = useFinance();
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");

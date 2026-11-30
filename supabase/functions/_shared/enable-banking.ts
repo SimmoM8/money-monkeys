@@ -22,13 +22,13 @@ export async function owner(req: Request, db: Admin): Promise<string> {
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-export async function bank<T>(path: string, body?: unknown): Promise<T> {
+export async function bank<T>(path: string, body?: unknown, method: "GET"|"POST"|"DELETE" = body === undefined ? "GET" : "POST"): Promise<T> {
   const pem = secret("ENABLE_BANKING_PRIVATE_KEY").replace(/\\n/g,"\n");
   const key = await importPKCS8(pem, "RS256");
   const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256", typ: "JWT", kid: secret("ENABLE_BANKING_APP_ID") })
     .setIssuer("enablebanking.com").setAudience("api.enablebanking.com").setIssuedAt().setExpirationTime("5m").sign(key);
   const response = await fetch("https://api.enablebanking.com" + path, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: { authorization: "Bearer " + token, accept: "application/json", "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: "error", signal: AbortSignal.timeout(25000),
   });
@@ -40,6 +40,7 @@ export async function bank<T>(path: string, body?: unknown): Promise<T> {
       ...["state","code","session_id"].map(name => typeof request[name] === "string" ? request[name] as string : "")];
     throw await readProviderError(response, sensitive);
   }
+  if (method === "DELETE") return undefined as T;
   return await response.json() as T;
 }
 export async function hash(value: string) {
@@ -69,7 +70,8 @@ export function check<T>(result: {data:T;error:unknown}): T {
   if(result.error) throw new Error("Database operation failed.");
   return result.data;
 }
-export type Aspsp = { name:string; country:string; psu_types?:string[]; maximum_consent_validity:number };
+import type { AuthMethod } from "../../../packages/core/src/bank-lifecycle.ts";
+export type Aspsp = { auth_methods?:AuthMethod[]; logo?:string; name:string; country:string; psu_types?:string[]; maximum_consent_validity:number };
 export async function banks() {
   const data = await bank<{aspsps:Aspsp[]}>("/aspsps?country=SE");
   return data.aspsps.filter(a=>a.country==="SE" && (!a.psu_types || a.psu_types.includes("personal")));

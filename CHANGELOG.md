@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 — Independent bank connections and workspace refresh
+
+- Separate Add bank, Renew/Reconnect, per-bank Sync, Sync all and confirmed Disconnect. Consent completion atomically preserves connection and account history.
+- Stable account identity aliases, per-account import checkpoints and non-destructive duplicate repair; hidden personal decoupled BankID when advertised.
+- Calm system-aware desktop/sidebar and mobile navigation, grouped bank cards, searchable activity, focused Review and shared accessible design tokens.
+- Additive v2.2 migration and synthetic lifecycle tests. See docs/V2.md for deployment and coverage limitations.
+
+
 ## 2.1.0 — Reconciliation and review
 
 - Retain imported evidence and group direct Klarna charges, deferred invoice payments, internal transfers and duplicates with reversible accounting roles.

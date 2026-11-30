@@ -2,13 +2,13 @@
   "expo": {
     "name": "Money Monkeys",
     "slug": "money-monkeys",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "scheme": "money-monkeys",
     "platforms": [
       "ios",
       "android"
     ],
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.simmom8.moneymonkeys"
     },

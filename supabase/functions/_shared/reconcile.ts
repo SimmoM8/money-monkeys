@@ -12,7 +12,7 @@ async function all<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;erro
 export async function reconcileOwner(db:Admin,userId:string,today:string) {
  const [transactions,accounts,connections,links,subscriptions,income]=await Promise.all([
    all<ReconciliationTransaction>(offset=>db.from("transactions").select("*").eq("user_id",userId).order("id").range(offset,offset+199)),
-   all<ReconciliationAccount>(offset=>db.from("bank_accounts").select("id,connection_id,name,currency,cash_account_type,reported_booked_balance_ore,booked_balance_at,active").eq("user_id",userId).order("id").range(offset,offset+199)),
+   all<ReconciliationAccount>(offset=>db.from("bank_accounts").select("id,connection_id,name,currency,cash_account_type,reported_booked_balance_ore,booked_balance_at,active,merged_into_account_id").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<ReconciliationConnection>(offset=>db.from("bank_connections").select("id,aspsp_name,aspsp_country").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<ExistingLink>(offset=>db.from("transaction_links").select("id,kind,source_ids,target_ids,mirror_ids,confidence,status,reason,match_key").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<{name:string}>(offset=>db.from("subscriptions").select("name").eq("user_id",userId).order("id").range(offset,offset+199)),
