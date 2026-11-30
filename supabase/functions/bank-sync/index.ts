@@ -15,6 +15,6 @@ endpoint(async(req,db)=>{
   }
   const userId=await owner(req,db);
   const {connectionId}=await req.json();
-  if(connectionId!==undefined&&(typeof connectionId!=="string"||!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/u.test(connectionId)))throw new HttpError(400,"Select a connection.");
+  if(connectionId!==undefined&&(typeof connectionId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(connectionId)))throw new HttpError(400,"Select a connection.");
   return await syncOwner(db,userId,connectionId);
 });
