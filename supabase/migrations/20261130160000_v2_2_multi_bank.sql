@@ -130,7 +130,7 @@ grant execute on function public.bank_enrich_account_identity(uuid,uuid,uuid,tex
 -- Existing aliases can contain duplicate historical references. Exact single pairs only; everything else stays in Review.
 create function public.bank_reconcile_aliases(p_user_id uuid) returns integer
 language plpgsql security invoker set search_path='' as $$
-declare g record; first_row public.transactions%rowtype; second_row public.transactions%rowtype; changed integer:=0;
+declare g record; candidate record; first_row public.transactions%rowtype; second_row public.transactions%rowtype; changed integer:=0;
 begin
  if auth.role() is distinct from 'service_role' then raise exception 'Server only' using errcode='42501'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_user_id::text,2101));
@@ -157,8 +157,27 @@ begin
    on conflict(user_id,item_key) do nothing;
    update public.transactions set reconciliation_pending=true where user_id=p_user_id and id=any(g.ids) and reconciliation_link_id is null and accounting_role_source is distinct from 'user' and accounting_role_source is distinct from 'grok';
  end loop;
+ -- Without stable account identity, a matching reference across active/inactive accounts is only a review candidate.
+ for candidate in
+   select x.id first_id,y.id second_id,a.id current_id,b.id historical_id
+   from public.transactions x join public.bank_accounts a on a.user_id=x.user_id and a.id=x.bank_account_id
+   join public.bank_accounts b on b.user_id=a.user_id and b.connection_id=a.connection_id and b.currency=a.currency and b.id<>a.id and not b.active and b.merged_into_account_id is null
+   join public.transactions y on y.user_id=x.user_id and y.bank_account_id=b.id and y.external_id=x.external_id and y.amount_ore=x.amount_ore and y.direction=x.direction and y.transaction_date=x.transaction_date
+   where x.user_id=p_user_id and a.active and a.merged_into_account_id is null and x.external_id is not null
+ loop
+   if exists(select 1 from public.transaction_links l where l.user_id=p_user_id and l.kind='duplicate' and l.status='confirmed' and array[candidate.first_id,candidate.second_id] <@ (l.source_ids||l.target_ids)) then continue; end if;
+   insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
+   values(p_user_id,'possible_legacy_duplicate:'||least(candidate.first_id,candidate.second_id)::text||':'||greatest(candidate.first_id,candidate.second_id)::text,'import_gap',
+     array[candidate.first_id,candidate.second_id],'Matching booked references on current and historical accounts; account identity is not proven. Verify both statements before suppressing either entry.',
+     jsonb_build_object('accountIds',array[candidate.current_id,candidate.historical_id]),true)
+   on conflict(user_id,item_key) do nothing;
+   if found then
+     update public.transactions set reconciliation_pending=true where user_id=p_user_id and id=any(array[candidate.first_id,candidate.second_id])
+       and reconciliation_link_id is null and accounting_role_source is distinct from 'user' and accounting_role_source is distinct from 'grok';
+   end if;
+ end loop;
  return changed;
-end $$;
+end $;
 revoke all on function public.bank_finish_consent(uuid,text,text,uuid,integer,text,timestamptz,jsonb),public.bank_stop_connection(uuid,uuid,uuid),public.bank_reconcile_aliases(uuid) from public,anon,authenticated;
 grant execute on function public.bank_finish_consent(uuid,text,text,uuid,integer,text,timestamptz,jsonb),public.bank_stop_connection(uuid,uuid,uuid),public.bank_reconcile_aliases(uuid) to service_role;
 commit;
