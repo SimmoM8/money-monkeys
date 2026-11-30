@@ -147,3 +147,10 @@ summary { cursor:pointer;font-weight:600; }
 @media (max-width:900px) { .finance-shell {grid-template-columns:190px minmax(0,1fr);} .finance-main {padding:var(--s5);} .summary-grid {grid-template-columns:repeat(2,minmax(0,1fr));} }
 @media (max-width:680px) { .finance-shell {display:block;} .finance-sidebar {position:static;height:auto;max-height:none;gap:var(--s3);border-right:0;border-bottom:1px solid var(--line);padding:var(--s3);} .finance-nav {display:flex;overflow-x:auto;gap:var(--s3);padding:var(--s1);} .nav-group {display:flex;gap:var(--s1);flex:none;} .nav-group + .nav-group {margin-top:0;} .nav-label {display:none;} .finance-nav button {width:auto;white-space:nowrap;} .sidebar-bottom {display:flex;align-items:center;justify-content:space-between;} .finance-main {padding:var(--s4);} .record,.bank-account,.bank-meta,.overview-due-grid {grid-template-columns:1fr;} .bank-account-amount,.amount {text-align:left;} .summary-grid > div {padding:var(--s4);} }
 @media (prefers-reduced-motion:no-preference) { button {transition:background-color .12s,border-color .12s;} }
+
+.transaction-filters {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--s3);margin-bottom:var(--s4);}
+.review-card {display:block;padding:var(--s5);}
+.review-card > div {display:grid;gap:var(--s3);}
+.review-card .section-heading {margin:0;}
+.review-evidence {padding:var(--s3);background:var(--subtle);border-radius:var(--radius-sm);}
+@media (max-width:680px) {.transaction-filters {grid-template-columns:1fr;}}
