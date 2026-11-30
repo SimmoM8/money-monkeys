@@ -26,11 +26,13 @@ export default function Overview() {
     <ErrorText message={error || signOutError} />
     {!overview && busy && <Loading />}
     {overview && <>
-      <Card><Text style={styles.muted}>Money in</Text><Text style={styles.amount}>{formatSek(overview.summary.incomeOre)}</Text>
-        <Text style={styles.muted}>Money out</Text><Text style={styles.amount}>{formatSek(overview.summary.expenseOre)}</Text>
-        <Text style={styles.muted}>Net cash flow</Text><Text style={styles.amount}>{formatSek(overview.summary.netOre)}</Text>
+      <Card><Text style={styles.muted}>Income</Text><Text style={styles.amount}>{formatSek(overview.summary.incomeOre)}</Text>
+        <Text style={styles.muted}>Net spending</Text><Text style={styles.amount}>{formatSek(overview.summary.expenseOre)}</Text>
+        <Text style={styles.muted}>Economic net</Text><Text style={styles.amount}>{formatSek(overview.summary.netOre)}</Text>
         <Text style={styles.muted}>Still to pay this month (excluding older overdue bills)</Text>
         <Text style={styles.amount}>{formatSek(overview.stillToPayOre)}</Text></Card>
+      <Text style={styles.muted}>Economic totals exclude matched transfers, repayments and duplicates. Check Review for coverage and unresolved flows.</Text>
+      {!!overview.summary.unresolvedCount&&<ErrorText message={"Provisional: "+overview.summary.unresolvedCount+" unresolved rows ("+formatSek(overview.summary.unresolvedExpenseOre??0)+" debits / "+formatSek(overview.summary.unresolvedIncomeOre??0)+" credits)."} />}
       {snapshot && <PaydayCard snapshot={snapshot} />}
     </>}
     <Button title="Refresh" secondary disabled={busy || signingOut} onPress={() => void refresh()} />
