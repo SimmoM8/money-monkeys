@@ -45,4 +45,4 @@ export * from "./reconciliation";
 export type { TransactionLink, ReviewItem } from "./database";
 export { createReconciliationRepository } from "./reconciliation-repository";
 
-export { connectionPresentation, addableBanks, bankMark, personalAuthMethod, normalizeIban, consentTarget, matchingAccounts, sameAccount } from "./bank-lifecycle";
+export { connectionPresentation, addableBanks, bankMark, personalAuthMethod, normalizeIban, consentTarget, matchingAccounts, sameAccount, selectSyncConnections } from "./bank-lifecycle";
