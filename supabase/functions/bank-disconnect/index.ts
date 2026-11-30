@@ -2,7 +2,7 @@ import { endpoint, owner, bank, check, HttpError, ProviderError } from "../_shar
 endpoint(async(req,db)=>{
  const userId=await owner(req,db);
  const {connectionId}=await req.json();
- if(typeof connectionId!=="string"||!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/u.test(connectionId))throw new HttpError(400,"Select a connection.");
+ if(typeof connectionId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(connectionId))throw new HttpError(400,"Select a connection.");
  const token=crypto.randomUUID();
  const existing=check(await db.from("bank_connections").select("id,disconnected_at,sync_until").eq("user_id",userId).eq("id",connectionId).maybeSingle());
  if(!existing)throw new HttpError(404,"Connection not found.");
