@@ -34,7 +34,7 @@ begin
  end if;
  for a in select * from jsonb_to_recordset(p_accounts) as x(uid text,account_hash text,identity_hashes text[],iban_hash text,iban_masked text,name text,currency text,cash_account_type text,include_balance boolean) loop
    if coalesce(length(a.uid),0)=0 or coalesce(length(a.account_hash),0)=0 or coalesce(length(a.currency),0)=0 then raise exception 'Missing account identity'; end if;
-   hashes:=array(select distinct h from unnest(array[a.account_hash]||coalesce(a.identity_hashes,'{}')) h where h is not null and length(h)>0);
+   hashes:=array(select distinct h from unnest(array[a.account_hash]||coalesce(a.identity_hashes,'{}')) h where h is not null and length(h)>0 order by h);
    -- Stable provider hashes (including secondary BBAN/IBAN hashes) or validated owner-scoped full IBAN hash; never masked digits.
    select coalesce(array_agg(distinct coalesce(b.merged_into_account_id,b.id)),'{}') into matches
    from public.bank_accounts b where b.user_id=p_user_id and b.connection_id=c.id
@@ -52,7 +52,7 @@ begin
      if exists(select 1 from public.bank_accounts b where b.user_id=p_user_id and b.connection_id=c.id and b.id=any(matches) and b.iban_hash is not null and a.iban_hash is not null and b.iban_hash<>a.iban_hash) then raise exception 'Conflicting account IBAN evidence'; end if;
      if canonical=any(used) or exists(select 1 from unnest(matches) m where m=any(used)) then raise exception 'Duplicate account in consent'; end if;
      select coalesce(array_agg(b.id),'{}') into aliases from public.bank_accounts b where b.user_id=p_user_id and b.connection_id=c.id and b.id<>canonical and (b.id=any(matches) or b.merged_into_account_id=any(matches));
-     select array(select distinct h from public.bank_accounts b cross join lateral unnest(array[b.account_hash]||b.identity_hashes) h where b.user_id=p_user_id and b.connection_id=c.id and (b.id=canonical or b.id=any(aliases)) union select unnest(hashes)) into hashes;
+     select array(select distinct h from public.bank_accounts b cross join lateral unnest(array[b.account_hash]||b.identity_hashes) h where b.user_id=p_user_id and b.connection_id=c.id and (b.id=canonical or b.id=any(aliases)) union select unnest(hashes) order by 1) into hashes;
      -- Keep original IDs and transaction FKs. Alias rows are inactive and excluded from cash.
      update public.bank_accounts set merged_into_account_id=canonical,active=false,include_balance=false where user_id=p_user_id and connection_id=c.id and id=any(aliases);
      update public.bank_accounts set external_uid=a.uid,identity_hashes=hashes,iban_hash=coalesce(a.iban_hash,existing_iban),iban_masked=coalesce(a.iban_masked,iban_masked),
@@ -95,6 +95,38 @@ begin
  update public.current_balances set bank_balance_stale=true where user_id=p_user_id and balance_source='bank';
  return c.session_id;
 end $$;
+-- Learn stable alternatives from the current provider session, including for accounts renewed before 2.2.
+-- Current active account remains the canonical sync target; older inactive IDs retain their history.
+create function public.bank_enrich_account_identity(p_user_id uuid,p_connection_id uuid,p_token uuid,p_uid text,p_hashes text[])
+returns integer language plpgsql security invoker set search_path='' as $
+declare a public.bank_accounts%rowtype; aliases uuid[]; combined text[]; changed integer;
+begin
+ if auth.role() is distinct from 'service_role' then raise exception 'Server only' using errcode='42501'; end if;
+ perform 1 from public.bank_connections where user_id=p_user_id and id=p_connection_id and sync_token=p_token and disconnected_at is null for update;
+ if not found then raise exception 'Sync lease changed'; end if;
+ select * into a from public.bank_accounts where user_id=p_user_id and connection_id=p_connection_id and external_uid=p_uid and active and merged_into_account_id is null;
+ if not found then return 0; end if;
+ -- Verify that the session UID also agrees with stored stable identity; never equate UIDs across sessions.
+ if not ((array[a.account_hash]||a.identity_hashes) && p_hashes) then
+   insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
+   values(p_user_id,'account_identity_conflict:'||a.id::text,'import_gap','{}','Current session account identifier disagrees with saved stable identity. Verify bank coverage.',jsonb_build_object('accountId',a.id),true)
+   on conflict(user_id,item_key) do nothing;
+   return 0;
+ end if;
+ combined:=array(select distinct h from unnest(array[a.account_hash]||a.identity_hashes||p_hashes) h where h is not null and length(h)>0 order by h);
+ select coalesce(array_agg(b.id),'{}') into aliases from public.bank_accounts b
+ where b.user_id=p_user_id and b.connection_id=p_connection_id and b.id<>a.id and not b.active and b.merged_into_account_id is null and b.currency=a.currency
+ and ((array[b.account_hash]||b.identity_hashes) && combined or (a.iban_hash is not null and b.iban_hash=a.iban_hash))
+ and (a.iban_hash is null or b.iban_hash is null or a.iban_hash=b.iban_hash);
+ -- Flatten earlier aliases to a single canonical account.
+ update public.bank_accounts set merged_into_account_id=a.id,active=false,include_balance=false where user_id=p_user_id and connection_id=p_connection_id and (id=any(aliases) or merged_into_account_id=any(aliases));
+ get diagnostics changed=row_count;
+ select array(select distinct h from public.bank_accounts b cross join lateral unnest(array[b.account_hash]||b.identity_hashes) h where b.user_id=p_user_id and b.connection_id=p_connection_id and (b.id=a.id or b.merged_into_account_id=a.id) union select unnest(combined) order by 1) into combined;
+ update public.bank_accounts set identity_hashes=combined where user_id=p_user_id and id=a.id and identity_hashes is distinct from combined;
+ return changed;
+end $;
+revoke all on function public.bank_enrich_account_identity(uuid,uuid,uuid,text,text[]) from public,anon,authenticated;
+grant execute on function public.bank_enrich_account_identity(uuid,uuid,uuid,text,text[]) to service_role;
 -- Existing aliases can contain duplicate historical references. Exact single pairs only; everything else stays in Review.
 create function public.bank_reconcile_aliases(p_user_id uuid) returns integer
 language plpgsql security invoker set search_path='' as $$
