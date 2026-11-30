@@ -42,6 +42,7 @@ end $$;
 select public.reconcile_decide(auth.uid(),'reject','user','Synthetic reversal',null,'00000000-0000-4000-8000-000000000541');
 do $$ begin
  if (select count(*) from public.transactions)<>3 or exists(select 1 from public.transactions where accounting_role is not null or reconciliation_link_id is not null or not reconciliation_pending) then raise exception 'Reversal lost evidence or did not reopen accounting'; end if;
+ if (select count(*) from public.review_items where type='reversed_link' and status='open')<>3 then raise exception 'Reversal did not reopen the review queue'; end if;
 end $$;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000502',true);
 do $$ declare n integer; begin
