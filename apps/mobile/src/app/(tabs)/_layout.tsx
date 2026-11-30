@@ -1,10 +1,10 @@
 import { Tabs } from "expo-router";
-import { Text } from "react-native";
+import { Text, type ColorValue } from "react-native";
 import { useAuth } from "../../features/auth/auth";
 import { FinanceProvider } from "../../features/finance/finance";
 import { useUI } from "../../components/ui";
 
-const glyph=(symbol:string)=>({color,size}:{color:string;size:number})=><Text accessibilityElementsHidden importantForAccessibility="no" style={{color,fontSize:size,fontWeight:"600"}}>{symbol}</Text>;
+const glyph=(symbol:string)=>({color,size}:{color:ColorValue|null;size:number})=><Text accessibilityElementsHidden importantForAccessibility="no" style={{...(color!==null?{color}:{}),fontSize:size,fontWeight:"600"}}>{symbol}</Text>;
 export default function TabLayout(){
  const {client,session}=useAuth();
  const {colors}=useUI();
