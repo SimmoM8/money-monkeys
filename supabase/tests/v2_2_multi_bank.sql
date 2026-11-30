@@ -4,7 +4,7 @@ insert into auth.users(id) values ('00000000-0000-4000-8000-000000000601'),('000
 set local role service_role;
 select set_config('request.jwt.claim.role','service_role',true);
 do $$
-declare u uuid:='00000000-0000-4000-8000-000000000601'; h uuid;k uuid;a uuid;b uuid;alias uuid; token uuid:='00000000-0000-4000-8000-000000000699'; rev integer;
+declare u uuid:='00000000-0000-4000-8000-000000000601'; h uuid;k uuid;a uuid;b uuid;alias_id uuid; token uuid:='00000000-0000-4000-8000-000000000699'; rev integer;
 begin
  h:=public.bank_finish_consent(u,'Synthetic Handelsbanken','add',null,0,'synthetic-h1',now()+interval '60 days',
  '[{"uid":"h-uid1","account_hash":"h-stable","identity_hashes":["h-stable"],"name":"Synthetic cash","currency":"SEK","include_balance":true},{"uid":"h-savings1","account_hash":"h-savings","name":"Synthetic savings","currency":"SEK","include_balance":false}]'::jsonb);
@@ -28,13 +28,14 @@ begin
  if not exists(select 1 from public.bank_connections where id=h and session_id='synthetic-h2' and consent_revision=2) or not exists(select 1 from public.bank_accounts where id=a and external_uid='h-uid2') then raise exception 'Failed renewal changed working connection';end if;
  -- Historical duplicate created by pre-2.2 primary-hash changes; no real records.
  insert into public.bank_accounts(user_id,connection_id,external_uid,account_hash,name,currency,active,include_balance)
- values(u,h,'legacy-uid','legacy-stable','Synthetic legacy','SEK',false,true) returning id into alias;
- insert into public.transactions(user_id,bank_account_id,external_id,description,amount_ore,direction,transaction_date) values(u,alias,'stable-entry','Synthetic duplicate',1000,'expense','2026-02-01');
+ values(u,h,'legacy-uid','legacy-stable','Synthetic legacy','SEK',false,true) returning id into alias_id;
+ insert into public.transactions(user_id,bank_account_id,external_id,description,amount_ore,direction,transaction_date) values(u,alias_id,'stable-entry','Synthetic duplicate',1000,'expense','2026-02-01');
  update public.bank_connections set sync_token=token,sync_until=now()+interval '10 minutes' where id=h and user_id=u;
  if public.bank_enrich_account_identity(u,h,token,'h-uid2',array['h-new','h-stable','legacy-stable'])<>1 then raise exception 'Alias not repaired';end if;
  if public.bank_enrich_account_identity(u,h,token,'h-uid2',array['h-new','h-stable','legacy-stable'])<>0 then raise exception 'Alias repair not idempotent';end if;
- if public.bank_reconcile_aliases(u)<>1 or public.bank_reconcile_aliases(u)<>0 then raise exception 'Historical duplicate repair not idempotent';end if;
- if (select count(*) from public.transactions where user_id=u)<>2 or (select count(*) from public.transactions where user_id=u and accounting_role='ignored_duplicate')<>1 or not exists(select 1 from public.bank_accounts where id=alias and merged_into_account_id=a and not active and not include_balance) then raise exception 'Duplicate evidence lost or alias counted as cash';end if;
+ if public.bank_reconcile_aliases(u)<>1 then raise exception 'Historical duplicate not repaired';end if;
+ if public.bank_reconcile_aliases(u)<>0 then raise exception 'Historical duplicate repair not idempotent';end if;
+ if (select count(*) from public.transactions where user_id=u)<>2 or (select count(*) from public.transactions where user_id=u and accounting_role='ignored_duplicate')<>1 or not exists(select 1 from public.bank_accounts where id=alias_id and merged_into_account_id=a and not active and not include_balance) then raise exception 'Duplicate evidence lost or alias_id counted as cash';end if;
  update public.bank_connections set sync_token=null,sync_until=null where id=h and user_id=u;
  if public.bank_stop_connection(u,h,token)<>'synthetic-h2' then raise exception 'Wrong session stopped';end if;
  if not exists(select 1 from public.bank_connections where id=h and disconnected_at is not null and consent_revision=3) or exists(select 1 from public.bank_accounts where user_id=u and connection_id=h and active) or not exists(select 1 from public.bank_connections where id=k and disconnected_at is null and session_id='synthetic-k1') or (select count(*) from public.transactions where user_id=u)<>2 then raise exception 'Disconnect damaged other bank or history';end if;
