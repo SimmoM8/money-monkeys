@@ -9,7 +9,7 @@ export function requireBankConsentUrl(value: unknown): string {
   let url: URL;
   try { url = new URL(value); }
   catch { throw new Error("Invalid bank authorization URL."); }
-  if (!BANK_CONSENT_ORIGINS.has(url.origin) || url.username || url.password) {
+  if (url.protocol !== "https:" || !BANK_CONSENT_ORIGINS.has(url.origin) || url.username || url.password) {
     throw new Error("Invalid bank authorization URL.");
   }
   return url.href;
