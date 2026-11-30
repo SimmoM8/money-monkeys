@@ -7,6 +7,7 @@ const CatalogScreen = lazy(() => import("./CatalogScreen"));
 const ForecastScreen = lazy(() => import("./ForecastScreen"));
 const BankScreen = lazy(() => import("./BankScreen"));
 const PlanningScreen = lazy(() => import("./PlanningScreen"));
+const ReviewScreen = lazy(() => import("./ReviewScreen"));
 
 type Props = {
   client: MoneyMonkeysClient;
@@ -19,7 +20,7 @@ type Props = {
 
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
-  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning">("overview");
+  const [screen, setScreen] = useState<"overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review">("overview");
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [stale, setStale] = useState(false);
@@ -117,6 +118,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         <button aria-pressed={screen === "income"} disabled={busy || signingOut} onClick={() => setScreen("income")}>Income sources</button>
         <button aria-pressed={screen === "bank"} disabled={busy || signingOut} onClick={() => setScreen("bank")}>Bank</button>
         <button aria-pressed={screen === "planning"} disabled={busy || signingOut} onClick={() => setScreen("planning")}>Planning</button>
+        <button aria-pressed={screen === "review"} disabled={busy || signingOut} onClick={() => setScreen("review")}>Review</button>
         <button className="secondary refresh" disabled={busy || signingOut} onClick={() => void refresh()}>Refresh</button>
       </nav>
       {signOutError && <p className="error" role="alert">{signOutError}</p>}
@@ -135,6 +137,8 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         ? <BankScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
         : screen === "planning"
         ? <PlanningScreen client={client} userId={userId} busy={disabled} />
+        : screen === "review"
+        ? <ReviewScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
         : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}</Suspense>
     </main>
   );
