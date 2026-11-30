@@ -25,6 +25,7 @@ alter table public.transactions
  add constraint transactions_reconciliation_link_fk foreign key(reconciliation_link_id,user_id) references public.transaction_links(id,user_id),
  add constraint transactions_liability_owner_fk foreign key(liability_account_id,user_id) references public.bank_accounts(id,user_id),
  add constraint transactions_liability_shape check((liability_delta_ore=0 and liability_account_id is null) or (liability_account_id is not null and ((accounting_role='spend' and liability_delta_ore=amount_ore) or (accounting_role in ('refund','debt_repayment') and liability_delta_ore=-amount_ore)))),
+ add constraint transactions_duplicate_requires_link check(accounting_role is distinct from 'ignored_duplicate' or reconciliation_link_id is not null),
  add constraint transactions_accounting_direction check(accounting_role is null or accounting_role in ('transfer','ignored_duplicate') or (direction='expense' and accounting_role in ('spend','debt_repayment')) or (direction='income' and accounting_role in ('income','refund')));
 create index transactions_reconciliation_link_idx on public.transactions(user_id,reconciliation_link_id);
 create index transactions_liability_idx on public.transactions(user_id,liability_account_id);
@@ -80,7 +81,7 @@ begin
  if new.kind='klarna_invoice_payment' then
    if source_dir<>'expense' or target_dir<>'expense' or target_total>source_total or source_account is null
       or exists(select 1 from public.transactions where user_id=new.user_id and id=any(new.source_ids) and bank_account_id is distinct from source_account)
-      or (cardinality(new.mirror_ids)>0 and (mirror_total<>target_total or exists(select 1 from public.transactions where user_id=new.user_id and id=any(new.mirror_ids) and (direction<>'income' or bank_account_id is distinct from source_account)))) then raise exception 'Invalid invoice allocation'; end if;
+      or (cardinality(new.mirror_ids)>0 and (mirror_total>target_total or exists(select 1 from public.transactions where user_id=new.user_id and id=any(new.mirror_ids) and (direction<>'income' or bank_account_id is distinct from source_account)))) then raise exception 'Invalid invoice allocation'; end if;
  else
    if source_total<>target_total or cardinality(new.mirror_ids)<>0 then raise exception 'Link amounts do not balance'; end if;
    if new.kind='internal_transfer' then
@@ -88,10 +89,12 @@ begin
        or source_account is null or exists(select 1 from public.transactions where user_id=new.user_id and id=any(new.target_ids) and (bank_account_id is null or bank_account_id=source_account)) then raise exception 'Invalid transfer'; end if;
    elsif source_dir<>target_dir then raise exception 'Link directions do not agree'; end if;
  end if;
+ if new.kind='duplicate' and exists(select 1 from public.transactions where user_id=new.user_id and id=any(ids) and liability_account_id is not null and reconciliation_link_id is distinct from new.id) then raise exception 'Liability entries require invoice reconciliation'; end if;
  if new.kind in ('klarna_direct_charge','klarna_invoice_payment') then
    if exists(select 1 from public.transactions t left join public.bank_accounts a on a.id=t.bank_account_id and a.user_id=t.user_id left join public.bank_connections c on c.id=a.connection_id and c.user_id=t.user_id where t.user_id=new.user_id and ((t.id=any(new.source_ids) and (c.aspsp_name is null or c.aspsp_name not ilike '%klarna%' or a.currency<>'SEK')) or (t.id=any(new.target_ids) and (c.aspsp_name is null or c.aspsp_name not ilike '%handelsbanken%' or a.currency<>'SEK')))) then raise exception 'Klarna link accounts do not agree'; end if;
  end if;
  if new.status='confirmed' then
+   if new.created_by='auto' and exists(select 1 from public.transactions where user_id=new.user_id and id=any(ids) and accounting_role_source in ('user','grok') and reconciliation_link_id is distinct from new.id) then raise exception 'Reviewed role changed; refresh plan'; end if;
    if exists(select 1 from public.transactions where user_id=new.user_id and id=any(ids) and reconciliation_link_id is not null and reconciliation_link_id<>new.id) then raise exception 'Transaction already has a confirmed link'; end if;
    -- Never suppress a linked bill settlement or quietly reclassify one as transfer/repayment.
    if exists(select 1 from public.transactions where user_id=new.user_id and bill_id is not null and (id=any(new.target_ids||new.mirror_ids) or (new.kind='internal_transfer' and id=any(new.source_ids)))) then raise exception 'Existing bill settlement must be reconciled separately'; end if;
@@ -111,7 +114,7 @@ begin
    select bank_account_id into account from public.transactions where user_id=new.user_id and id=new.source_ids[1];
  end if;
  update public.transactions set
-  accounting_role=case when new.kind='internal_transfer' then 'transfer' when new.kind in ('klarna_direct_charge','klarna_invoice_payment') and direction='income' then 'refund' when direction='income' then 'income' else 'spend' end,
+  accounting_role=case when new.kind='internal_transfer' then 'transfer' when new.kind in ('klarna_direct_charge','klarna_invoice_payment') and direction='income' then 'refund' when new.kind='duplicate' and accounting_role='refund' then 'refund' when direction='income' then 'income' else 'spend' end,
   accounting_role_source=new.created_by,reconciliation_link_id=new.id,reconciliation_pending=false,
   liability_account_id=account,liability_delta_ore=case when account is null then 0 else amount_ore end
  where user_id=new.user_id and id=any(new.source_ids);
@@ -131,8 +134,12 @@ create trigger apply_reconciliation_link after insert or update on public.transa
 -- Prevent edits that invalidate confirmed links, or destruction of bank evidence. Ordinary category/metadata edits remain possible.
 create function private.protect_reconciliation_transaction() returns trigger language plpgsql set search_path='' as $$
 begin
+ if tg_op='INSERT' then
+   if new.reconciliation_link_id is not null or new.accounting_role='ignored_duplicate' then raise exception 'Create duplicate accounting through a confirmed link'; end if;
+   return new;
+ end if;
  if tg_op='DELETE' then
-   if old.bank_account_id is not null or exists(select 1 from public.transaction_links where user_id=old.user_id and old.id=any(source_ids||target_ids||mirror_ids)) then raise exception 'Bank or linked transaction evidence cannot be deleted'; end if;
+   if pg_trigger_depth()=1 and (old.bank_account_id is not null or exists(select 1 from public.transaction_links where user_id=old.user_id and old.id=any(source_ids||target_ids||mirror_ids)) or exists(select 1 from public.review_items where user_id=old.user_id and old.id=any(transaction_ids))) then raise exception 'Bank or linked transaction evidence cannot be deleted'; end if;
    return old;
  end if;
  if (old.bank_account_id is not null or old.reconciliation_link_id is not null) and
@@ -141,7 +148,7 @@ begin
    (new.accounting_role is distinct from old.accounting_role or new.accounting_role_source is distinct from old.accounting_role_source or new.reconciliation_link_id is distinct from old.reconciliation_link_id or new.liability_delta_ore is distinct from old.liability_delta_ore or new.liability_account_id is distinct from old.liability_account_id or new.reconciliation_pending is distinct from old.reconciliation_pending or new.bill_id is distinct from old.bill_id or new.occurrence_date is distinct from old.occurrence_date) then raise exception 'Change confirmed accounting through its link'; end if;
  return new;
 end $$;
-create trigger protect_reconciliation_transaction before update or delete on public.transactions for each row execute function private.protect_reconciliation_transaction();
+create trigger protect_reconciliation_transaction before insert or update or delete on public.transactions for each row execute function private.protect_reconciliation_transaction();
 create function private.validate_review_entities() returns trigger language plpgsql set search_path='' as $$
 begin
  if array_position(new.transaction_ids,null) is not null or (select count(distinct x) from unnest(new.transaction_ids) x)<>cardinality(new.transaction_ids) or
@@ -168,6 +175,7 @@ begin
    end if;
  end loop;
  for role_row in select * from jsonb_to_recordset(p_plan->'roles') as x(id uuid,role text,liability_account_id uuid,liability_delta_ore bigint) loop
+   if role_row.role not in ('spend','refund') then raise exception 'Invalid automatic role'; end if;
    update public.transactions set accounting_role=role_row.role,accounting_role_source='auto',liability_account_id=role_row.liability_account_id,liability_delta_ore=role_row.liability_delta_ore,reconciliation_pending=false
    where user_id=p_user_id and id=role_row.id and reconciliation_link_id is null and accounting_role is null;
  end loop;
@@ -175,12 +183,16 @@ begin
  update public.transactions set reconciliation_pending=true where user_id=p_user_id and id=any(pending) and reconciliation_link_id is null and not reconciliation_pending and coalesce(accounting_role_source,'auto')='auto';
  for q in select * from jsonb_to_recordset(p_plan->'reviews') as x(item_key text,type text,transaction_ids uuid[],question text,suggestion jsonb,blocking boolean,link_key text) loop
    link_uuid:=null;
-   if q.link_key is not null then select id into link_uuid from public.transaction_links where user_id=p_user_id and match_key=q.link_key and status='suggested'; if link_uuid is null then continue; end if; end if;
+   if q.link_key is not null then select id into link_uuid from public.transaction_links where user_id=p_user_id and match_key=q.link_key and (status='suggested' or (status='confirmed' and q.type='invoice_extension')); if link_uuid is null then continue; end if; end if;
    insert into public.review_items(user_id,item_key,type,transaction_ids,link_id,question,suggestion,blocking)
    values(p_user_id,q.item_key,q.type,q.transaction_ids,link_uuid,q.question,q.suggestion,q.blocking)
    on conflict(user_id,item_key) do nothing;
    get diagnostics changed=row_count; queued:=queued+changed;
  end loop;
+ -- Competing suggestions become obsolete when a member is confirmed elsewhere; retain history.
+ update public.review_items q set status='dismissed',resolved_by='auto',resolution_notes='A member was confirmed in a different link; review the remaining unresolved entries.'
+ where q.user_id=p_user_id and q.status='open' and q.type='uncertain_match' and exists(
+   select 1 from public.transactions t where t.user_id=p_user_id and t.id=any(q.transaction_ids) and t.reconciliation_link_id is not null and t.reconciliation_link_id is distinct from q.link_id);
  return jsonb_build_object('linksInserted',inserted,'reviewsInserted',queued);
 end $$;
 -- Link decisions are atomic with row roles and the review item. Rejected links are retained for audit and suppression.
@@ -195,11 +207,12 @@ begin
    select * into q from public.review_items where user_id=p_user_id and id=p_review_id and status='open' for update;
    if not found then raise exception 'Review item not open'; end if;
    link_uuid:=coalesce(link_uuid,q.link_id);
+   if p_action='confirm' and q.type='invoice_extension' then p_action:='relink';p_draft:=q.suggestion->'draft'; end if;
  end if;
  if p_action in ('create','relink') then
    if p_draft is null then raise exception 'Link details required'; end if;
    select array(select x::uuid from jsonb_array_elements_text(p_draft->'source_ids') x),array(select x::uuid from jsonb_array_elements_text(p_draft->'target_ids') x),array(select x::uuid from jsonb_array_elements_text(coalesce(p_draft->'mirror_ids','[]')) x) into source,target,mirrors;
-   if p_review_id is not null and cardinality(q.transaction_ids)>0 and not q.transaction_ids && (source||target||mirrors) then raise exception 'Relink must include a reviewed entry'; end if;
+   if p_review_id is not null and cardinality(q.transaction_ids)>0 and not (q.transaction_ids && (source||target||mirrors)) then raise exception 'Relink must include a reviewed entry'; end if;
    if link_uuid is null then
      insert into public.transaction_links(user_id,kind,source_ids,target_ids,mirror_ids,match_key,confidence,status,created_by,reason)
      values(p_user_id,p_draft->>'kind',source,target,mirrors,'',100,'confirmed',p_author,p_note) returning id into link_uuid;
@@ -209,9 +222,14 @@ begin
      if not found then raise exception 'Link not found'; end if;
    end if;
  elsif link_uuid is not null then
+   -- Reject an extension proposal, not the already confirmed invoice group.
+   if p_review_id is not null and q.type='invoice_extension' and p_action='reject' then
+     link_uuid:=null;
+   else
    update public.transaction_links set status=case when p_action='confirm' then 'confirmed' else 'rejected' end,created_by=p_author,reason=p_note
    where user_id=p_user_id and id=link_uuid;
    if not found then raise exception 'Link not found'; end if;
+   end if;
  elsif p_review_id is not null and p_action='confirm' and p_draft ? 'role' then
    if cardinality(q.transaction_ids)<>1 then raise exception 'Classify one transaction at a time'; end if;
    role_value:=p_draft->>'role'; liability:=nullif(p_draft->>'liability_account_id','')::uuid;
@@ -227,6 +245,8 @@ begin
  elsif p_review_id is null then raise exception 'Review or link required';
  end if;
  if p_review_id is not null then
+   -- Do not let an unrelated selected link resolve a queue entry.
+   if link_uuid is not null and cardinality(q.transaction_ids)>0 and not exists(select 1 from public.transaction_links where user_id=p_user_id and id=link_uuid and q.transaction_ids && (source_ids||target_ids||mirror_ids)) then raise exception 'Link does not include reviewed entries'; end if;
    update public.review_items set status=case when p_action='reject' then 'dismissed' else 'resolved' end,resolution_notes=p_note,resolved_by=p_author where user_id=p_user_id and id=p_review_id;
  end if;
  return jsonb_build_object('linkId',link_uuid,'reviewId',p_review_id,'action',p_action);
