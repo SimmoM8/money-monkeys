@@ -4,6 +4,7 @@ export type BankCategory = { id: string; key: string };
 export type BankTransaction = {
   entry_reference?: string; transaction_id?: string; transaction_amount: { currency: string; amount: string };
   credit_debit_indicator: string; status: string; booking_date?: string; value_date?: string; transaction_date?: string;
+  merchant_category_code?: string; category?: string; bank_transaction_code?: unknown;
   creditor?: { name?: string }; debtor?: { name?: string }; remittance_information?: string[];
 };
 export type ImportedTransaction = {
@@ -11,6 +12,7 @@ export type ImportedTransaction = {
   amount_ore: number; direction: "income" | "expense"; transaction_date: string;
   description: string; raw_description: string; counterparty: string | null;
   category: string; category_source: "rule" | null; needs_review: boolean;
+  metadata?: { [key:string]: string }; reconciliation_pending?:boolean;
 };
 export function bankAmountOre(value: string): number {
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value);
@@ -28,7 +30,7 @@ export function matchBankRule(text: string, rules: readonly BankRule[]): BankRul
     .find((rule) => normalizedParty(rule.match_pattern) !== "" && normalized.includes(normalizedParty(rule.match_pattern)));
 }
 /** Stable entry_reference is optional. Refuse ambiguous IDs rather than collapse legitimate identical payments. */
-export function mapBankTransaction(tx: BankTransaction, owner: string, account: string, rules: readonly BankRule[], categories: readonly BankCategory[]): ImportedTransaction | null {
+export function mapBankTransaction(tx: BankTransaction, owner: string, account: string, rules: readonly BankRule[], categories: readonly BankCategory[], aspspName = ""): ImportedTransaction | null {
   if (tx.status !== "BOOK" || tx.transaction_amount.currency !== "SEK" || !tx.entry_reference?.trim()) return null;
   if (tx.credit_debit_indicator !== "CRDT" && tx.credit_debit_indicator !== "DBIT") throw new Error("Unsupported bank direction.");
   const amount = Math.abs(bankAmountOre(tx.transaction_amount.amount));
@@ -40,9 +42,12 @@ export function mapBankTransaction(tx: BankTransaction, owner: string, account: 
   const raw = (tx.remittance_information ?? []).join(" ").slice(0,4000);
   const rule = matchBankRule((counterparty ?? "") + " " + raw, rules);
   const category = categories.find((row) => row.id === rule?.category_id)?.key;
+  const metadata:Record<string,string> = {};
+  if(typeof tx.merchant_category_code==="string") metadata.bank_merchant_category_code=tx.merchant_category_code.slice(0,100);
+  if(typeof tx.category==="string"&&tx.category.trim()) metadata[ /klarna/i.test(aspspName)?"klarna_category":"bank_original_category"]=tx.category.slice(0,500);
   return { user_id: owner, bank_account_id: account, external_id: tx.entry_reference, booking_status: "BOOK",
     amount_ore: amount, direction, transaction_date: date, description: (counterparty || raw || "Bank transaction").slice(0,500),
-    raw_description: raw, counterparty, category: category ?? "other", category_source: category ? "rule" : null, needs_review: !category };
+    raw_description: raw, counterparty, category: category ?? "other", category_source: category ? "rule" : null, needs_review: !category, ...(Object.keys(metadata).length?{metadata}:{}), ...(/klarna/i.test(aspspName)||/klarna/i.test((counterparty??"")+" "+raw)?{reconciliation_pending:true}:{}) };
 }
 export function deduplicateBankRows(rows: readonly ImportedTransaction[]): ImportedTransaction[] {
   return [...new Map(rows.map((row) => [JSON.stringify([row.user_id,row.bank_account_id,row.external_id]),row])).values()];
