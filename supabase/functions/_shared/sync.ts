@@ -32,8 +32,16 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
     const claimed=check(await db.from("bank_connections").update({sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()})
       .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).is("disconnected_at",null).neq("status","setup_failed").or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id"));
     if(!claimed?.length){results.push({id,status:"busy",imported:0,skipped:0});continue;}
-    let imported=0,skipped=0;
+    let imported=0,skipped=0,identityWarning=false;
     try {
+      // Learn provider alternative hashes before importing, so previously renewed accounts can be repaired without fresh consent.
+      try {
+        const session=await bank<{accounts_data?:{uid:string;identification_hash:string;identification_hashes?:string[]}[]}>("/sessions/"+encodeURIComponent(connection.session_id));
+        for(const account of session.accounts_data??[]){
+          if(!account.uid||!account.identification_hash)continue;
+          check(await db.rpc("bank_enrich_account_identity",{p_user_id:userId,p_connection_id:id,p_token:token,p_uid:account.uid,p_hashes:[...new Set([account.identification_hash,...(account.identification_hashes??[])])]}));
+        }
+      }catch{identityWarning=true;}
       const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,currency,include_balance,last_transaction_sync_at").eq("user_id",userId).eq("connection_id",id).eq("active",true).is("merged_into_account_id",null).order("id").range(offset,offset+199));
       for(const account of accounts) {
         const from=new Date(account.last_transaction_sync_at ? Date.parse(account.last_transaction_sync_at)-7*86400000 : now.getTime()-90*86400000).toISOString().slice(0,10);
@@ -114,8 +122,8 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
         }
         check(await db.from("bank_accounts").update({last_transaction_sync_at:now.toISOString()}).eq("user_id",userId).eq("id",account.id));
       }
-      check(await db.from("bank_connections").update({status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries lacked a stable reference or supported amount/currency. Review bank statement.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
-      results.push({id,status:"active",imported,skipped});
+      check(await db.from("bank_connections").update({status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries need statement verification. See Review.":identityWarning?"Account identity verification could not complete. Retry sync before relying on duplicate checks.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+      results.push({id,status:"active",imported,skipped,...(identityWarning?{error:"Account identity verification incomplete."}:{})});
     } catch(e) {
       const status="error";
       const error=e instanceof ProviderError?e.message:"Sync incomplete; retry from previous checkpoint.";
