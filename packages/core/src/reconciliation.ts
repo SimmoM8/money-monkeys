@@ -37,7 +37,7 @@ const invoicePattern = /\b(invoice|faktura|månadsfaktura|delbetalning|instalmen
 const refundPattern = /\b(refund|return|återbetalning|retur)\b/u;
 const transferPattern = /\b(own accounts?|internal transfer|egen överföring|egna konton|mellan egna konton)\b/u;
 const directPattern = /\b(pay now|betala direkt|direktbetalning)\b/u;
-const laterPattern = /\b(pay later|buy now pay later|betala senare|delbetalning|månadsfaktura|bnpl)\b/u;
+const laterPattern = /\b(pay later|buy now pay later|betala senare|delbetalning|månadsfaktura|monthly invoice|bnpl)\b/u;
 function mode(row:ReconciliationTransaction):"direct"|"invoice"|null {
   const explicit=row.metadata?.klarna_payment_mode;
   if(explicit==="direct"||explicit==="invoice")return explicit;
@@ -89,13 +89,14 @@ export function buildReconciliationPlan(
   const linked=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
   const rows=[...transactions].sort((a,b)=>a.transaction_date.localeCompare(b.transaction_date)||a.id.localeCompare(b.id));
-  const free=rows.filter(row=>!linked.has(row.id)&&!row.reconciliation_link_id&&row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok");
+  const free=rows.filter(row=>!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
   const purchases=free.filter(row=>isKlarna(row)&&row.direction==="expense");
   const hb=free.filter(row=>isHB(row)&&bankPattern.test(text(row)));
   const candidates=new Map<string,LinkDraft>();
   function candidate(kind:LinkKind,sources:ReconciliationTransaction[],targets:ReconciliationTransaction[],mirrors:ReconciliationTransaction[],confidence:number,reason:string){
     const link:LinkDraft={kind,source_ids:sources.map(r=>r.id).sort(),target_ids:targets.map(r=>r.id).sort(),mirror_ids:mirrors.map(r=>r.id).sort(),confidence,status:"suggested",reason};
     if(new Set(memberIds(link)).size!==memberIds(link).length||new Set([...sources,...targets,...mirrors].map(r=>r.user_id)).size!==1)return;
+    if([...sources,...targets,...mirrors].some(row=>row.accounting_role_source==="user"||row.accounting_role_source==="grok"))link.confidence=Math.min(link.confidence,80);
     const key=reconciliationKey(link);
     if(!rejected.has(key))candidates.set(key,link);
   }
@@ -138,6 +139,12 @@ export function buildReconciliationPlan(
       }
     }
   }
+  // Partial payments cannot prove an invoice allocation. Offer a review only when an explicit deferred purchase is a plausible source.
+  for(const payment of hb.filter(r=>r.direction==="expense"&&!r.bill_id&&invoicePattern.test(text(r)))){
+    if([...candidates.values()].some(l=>l.kind==="klarna_invoice_payment"&&l.target_ids.includes(payment.id)))continue;
+    const eligible=purchases.filter(p=>mode(p)==="invoice"&&!p.bill_id&&p.user_id===payment.user_id&&p.amount_ore>payment.amount_ore&&days(payment.transaction_date,p.transaction_date)>=0&&days(payment.transaction_date,p.transaction_date)<=62);
+    for(const purchase of eligible.slice(0,12))candidate("klarna_invoice_payment",[purchase],[payment],[],55,"Possible partial invoice payment. Confirm against the statement before allocating liability.");
+  }
   // Only explicit own-account transfer labels can auto-confirm; other same-amount pairs need review.
   const cash=free.filter(r=>r.bank_account_id&&!isKlarna(r)&&accountMap.has(r.bank_account_id)&&!r.bill_id&&!bankPattern.test(text(r)));
   for(const debit of cash.filter(r=>r.direction==="expense"))for(const credit of cash.filter(r=>r.direction==="income")){
@@ -155,7 +162,7 @@ export function buildReconciliationPlan(
     if(!sameRef&&!manual)continue;
     const canonical=a.bill_id?a:b.bill_id?b:a.bank_account_id?a:b;
     const duplicate=canonical===a?b:a;
-    if(duplicate.bill_id)continue;
+    if(duplicate.bill_id||a.liability_account_id||b.liability_account_id||[a,b].some(row=>row.accounting_role&& !["spend","income","refund"].includes(row.accounting_role)))continue;
     candidate("duplicate",[canonical],[duplicate],[],sameRef?100:60,sameRef?"Same stable account and transaction reference.":"Manual and imported entries have the same amount, date and description; verify they represent the same payment.");
   }
   // A member participating in competing proposals cannot be automatically assigned.
@@ -185,11 +192,30 @@ export function buildReconciliationPlan(
         addReview("unmatched_klarna_purchase",[row.id],"Is this Klarna entry a purchase, repayment receipt, refund or ordinary cash transaction? Verify the payment mode.",{direction:row.direction},true);
       }
     }else if(isHB(row)&&bankPattern.test(text(row))&&!row.accounting_role){
+      const mismatches=purchases.filter(p=>p.user_id===row.user_id&&mode(p)==="direct"&&p.amount_ore!==row.amount_ore&&Math.abs(days(row.transaction_date,p.transaction_date))<=3);
+      if(mismatches.length)addReview("odd_amount",[row.id,...mismatches.map(p=>p.id)].slice(0,32),"Nearby explicit pay-now purchase has a different amount. Verify fees, split payments or unrelated purchases.",{},true);
       addReview("unmatched_klarna_payment",[row.id],"Find the Klarna purchase or invoice for this Handelsbanken entry; do not assume it is new spending.",{},true);
     }else if(transferPattern.test(text(row))&&!row.accounting_role){
       addReview("unmatched_transfer",[row.id],"Find the other side of this own-account transfer.",{},true);
     }else if(row.direction==="income"&&refundPattern.test(text(row))&&!row.accounting_role){
       roles.push({id:row.id,role:"refund",liability_account_id:null,liability_delta_ore:0});
+    }else if(row.reconciliation_pending&&!row.accounting_role){
+      addReview("unclassified",[row.id],"This entry remains unresolved after a previous match decision. Classify it using verified evidence.",{},true);
+    }
+  }
+  // A later instalment can extend a previously confirmed partial group without repeating purchase spending.
+  for(const link of existing.filter(l=>l.status==="confirmed"&&l.kind==="klarna_invoice_payment")){
+    const source=rows.filter(r=>link.source_ids.includes(r.id)),targets=rows.filter(r=>link.target_ids.includes(r.id));
+    if(!source.length||!targets.length)continue;
+    const remainder=sum(source.map(r=>r.amount_ore))-sum(targets.map(r=>r.amount_ore));
+    if(remainder<=0)continue;
+    for(const payment of hb.filter(r=>!confirmed.has(r.id)&&r.direction==="expense"&&!r.bill_id&&invoicePattern.test(text(r))&&r.user_id===source[0]!.user_id&&r.amount_ore<=remainder&&targets.every(t=>days(r.transaction_date,t.transaction_date)>=0)&&days(r.transaction_date,source[0]!.transaction_date)<=366)){
+      addReview("invoice_extension",[payment.id,...link.source_ids,...link.target_ids,...link.mirror_ids],"Possible later instalment on a confirmed partial Klarna invoice. Verify before extending the group.",{draft:{kind:link.kind,source_ids:link.source_ids,target_ids:[...link.target_ids,payment.id],mirror_ids:link.mirror_ids},linkId:link.id,remainingOre:remainder},true);
+      const extension=reviews.at(-1)!;
+      extension.item_key="invoice_extension:"+link.id+":"+payment.id;
+      extension.link_key=link.match_key;
+      // The confirmed members must not be made pending by an extension suggestion.
+      for(const id of memberIds(link))pending.delete(id);
     }
   }
   for(const row of rows){
@@ -203,7 +229,7 @@ export function buildReconciliationPlan(
     if(odd===true)addReview("odd_amount",[row.id],"Provider amount needs verification.",{},true);
   }
   // Do not undo a previous explicit classification merely because a new candidate exists.
-  return {links,reviews,roles,pending_ids:[...pending].filter(id=>!confirmed.has(id)).sort()};
+  return {links,reviews,roles,pending_ids:[...pending].filter(id=>!confirmed.has(id)&&!linked.has(id)).sort()};
 }
 export function reconciliationReport(rows:readonly ReconciliationTransaction[],accounts:readonly ReconciliationAccount[],connections:readonly ReconciliationConnection[],month:string) {
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Invalid month.");
