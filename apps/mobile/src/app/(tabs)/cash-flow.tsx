@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
+import { filterTransactions, TRANSACTION_FILTERS, type TransactionFilter, effectiveAccountingRole, transactionAccountingTotals, categoryTotals, categoryLabel, formatSek, monthlySummary, parseSek, requireDate, shiftMonth, transactionsForMonth, type TransactionDirection } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
 import CategoryPicker from "../../features/finance/CategoryPicker";
@@ -45,12 +45,14 @@ export default function CashFlow() {
  const {styles}=useUI();
   const { snapshot, today, busy, disabled, error, refresh } = useFinance();
   const [month, setMonth] = useState(today.slice(0, 7));
+  const [search,setSearch]=useState(""),[filter,setFilter]=useState<TransactionFilter>("all"),[showFilters,setShowFilters]=useState(false),[showCategories,setShowCategories]=useState(false);
   const [adding, setAdding] = useState(false);
   const summary = snapshot ? monthlySummary(snapshot.transactions, month) : null;
   const rows = snapshot ? transactionsForMonth(snapshot.transactions, month) : [];
   const accounting = transactionAccountingTotals(rows);
+  const visible=filterTransactions(rows,search,filter);
   return <Page refresh={() => void refresh()} refreshing={busy}>
-    <Text style={styles.title}>Cash flow</Text>
+    <Text style={styles.muted}>MONEY ACTIVITY · SEK</Text><Text accessibilityRole="header" style={styles.title}>Transactions & cash flow</Text>
     <ErrorText message={error} />
     {!snapshot && busy && <Loading />}
     <View style={styles.row}>
@@ -64,17 +66,21 @@ export default function CashFlow() {
         <Text style={styles.muted}>Economic net</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
       <Text style={styles.muted}>Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Refunds {formatSek(accounting.refundOre)}</Text>
       {accounting.unresolvedCount>0&&<ErrorText message={accounting.unresolvedCount+" unresolved rows; totals provisional. Debits "+formatSek(accounting.unresolvedExpenseOre)+" / credits "+formatSek(accounting.unresolvedIncomeOre)+". See Review."}/>}
-      <Text style={styles.heading}>By category</Text>
-      {categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
+      <Button title={showCategories?"Hide categories":"Spending by category"} secondary onPress={()=>setShowCategories(!showCategories)}/>
+      {showCategories&&categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
         <Text style={styles.heading}>{categoryLabel(snapshot?.categories ?? [], row.key)}</Text>
         <Text style={styles.text}>In {formatSek(row.incomeOre)} · Out {formatSek(row.expenseOre)}</Text>
       </Card>)}
       {!adding && <Button title="Add transaction" disabled={disabled} onPress={() => setAdding(true)} />}
       {adding && <AddTransaction month={month} onClose={(date) => { setAdding(false); if (date) setMonth(date.slice(0, 7)); }} />}
-      {rows.length === 0 && <Text style={styles.muted}>No transactions in this month.</Text>}
-      {rows.map((row) => <Card key={row.id}>
+      <Text style={styles.heading}>Transactions · {visible.length} / {rows.length}</Text>
+      <Field label="Search activity" value={search} onChangeText={setSearch} placeholder="Merchant, category or date" autoCapitalize="none"/>
+      <Button title={"Filter: "+TRANSACTION_FILTERS.find(item=>item.value===filter)?.label} secondary onPress={()=>setShowFilters(!showFilters)}/>
+      {showFilters&&<View style={styles.row}>{TRANSACTION_FILTERS.map(item=><Button key={item.value} title={item.label} secondary={filter!==item.value} onPress={()=>{setFilter(item.value);setShowFilters(false);}}/>)}</View>}
+      {visible.length===0&&<Text style={styles.muted}>{rows.length?"No matching transactions.":"No transactions in this month."}</Text>}
+      {visible.map((row) => <Card key={row.id}>
         <Text style={styles.heading}>{row.description}</Text>
-        <Text style={styles.text}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</Text>
+        <Text style={styles.smallAmount}>{row.direction === "income" ? "+" : "−"}{formatSek(row.amount_ore)}</Text>
         <Text style={styles.muted}>{row.transaction_date} · {categoryLabel(snapshot?.categories ?? [], row.category)} · {effectiveAccountingRole(row).replaceAll("_"," ")}{row.reconciliation_link_id?" · Linked":""}</Text>
         {row.bill_id && <Text style={styles.muted}>Bill payment · Due {row.occurrence_date}</Text>}
       </Card>)}
