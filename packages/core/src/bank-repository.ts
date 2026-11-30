@@ -4,13 +4,15 @@ import { createDataAccess, requireId } from "./data-access";
 import { normalizedParty, recurringSuggestions } from "./bank";
 import { occurrenceInMonth, shiftMonth, swedenToday } from "./dates";
 import { createFinanceRepository } from "./finance-repository";
+import { requireBankConsentUrl } from "./bank-consent";
+import { bankFunctionErrorMessage } from "./bank-errors";
 
 export type BankChoice={name:string;country:string;maximum_consent_validity:number};
 export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
  const data=createDataAccess(client,userId);
  async function invoke<T>(name:string,body:Record<string,unknown>={}) {
    const result=await client.functions.invoke<T>(name,{body});
-   if(result.error||result.data===null)throw new Error("Bank function failed. Check configuration and connection status.");
+   if(result.error || result.data === null) throw new Error(await bankFunctionErrorMessage(result.error) ?? "Bank function failed. Check configuration and connection status.");
    return result.data;
  }
  async function status() {
@@ -18,7 +20,7 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
    return {connections:connections as unknown as BankConnection[],accounts:accounts as unknown as BankAccount[]};
  }
  async function listBanks(){return (await invoke<{aspsps:BankChoice[]}>("bank-aspsps")).aspsps;}
- async function connect(name:string){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name});if(new URL(result.url).origin!=="https://auth.enablebanking.com")throw new Error("Invalid bank authorization URL.");return result;}
+ async function connect(name:string){const result=await invoke<{url:string;validUntil:string}>("bank-connect",{name});return {...result,url:requireBankConsentUrl(result.url)};}
  async function sync(){return invoke<{connections:{id:string;status:string;imported:number;skipped:number;error?:string}[];balanceUpdated:boolean}>("bank-sync");}
  async function includeAccount(id:string,include:boolean) {
    const {data:updated,error}=await client.from("bank_accounts").update({include_balance:include}).eq("user_id",userId).eq("id",requireId(id)).select("id");
