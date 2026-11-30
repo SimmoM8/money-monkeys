@@ -22,7 +22,7 @@ returns uuid language plpgsql security invoker set search_path='' as $$
 declare c public.bank_connections%rowtype; a record; matches uuid[]; canonical uuid; aliases uuid[]; used uuid[]:='{}'; hashes text[]; existing_iban text; existing_currency text;
 begin
  if auth.role() is distinct from 'service_role' then raise exception 'Server only' using errcode='42501'; end if;
- if p_intent not in ('add','renew') or p_valid_until<=now() or coalesce(length(p_session),0)=0 or jsonb_typeof(p_accounts)<>'array' or jsonb_array_length(p_accounts)=0 then raise exception 'Invalid consent'; end if;
+ if p_intent is null or p_intent not in ('add','renew') or p_valid_until<=now() or coalesce(length(p_session),0)=0 or jsonb_typeof(p_accounts)<>'array' or jsonb_array_length(p_accounts)=0 then raise exception 'Invalid consent'; end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_user_id::text||':SE:'||p_name,2201));
  select * into c from public.bank_connections where user_id=p_user_id and provider='enable-banking' and aspsp_name=p_name and aspsp_country='SE' for update;
  if p_intent='add' then
@@ -30,7 +30,7 @@ begin
    insert into public.bank_connections(user_id,provider,aspsp_name,aspsp_country,session_id,status,valid_until,consent_revision)
    values(p_user_id,'enable-banking',p_name,'SE',p_session,'active',p_valid_until,1) returning * into c;
  else
-   if not found or c.id is distinct from p_connection_id or c.consent_revision is distinct from p_revision or c.sync_until>now() then raise exception 'Consent target changed or is syncing'; end if;
+   if not found or c.id is distinct from p_connection_id or c.consent_revision is distinct from p_revision or (c.sync_until>now()) then raise exception 'Consent target changed or is syncing'; end if;
  end if;
  for a in select * from jsonb_to_recordset(p_accounts) as x(uid text,account_hash text,identity_hashes text[],iban_hash text,iban_masked text,name text,currency text,cash_account_type text,include_balance boolean) loop
    if coalesce(length(a.uid),0)=0 or coalesce(length(a.account_hash),0)=0 or coalesce(length(a.currency),0)=0 then raise exception 'Missing account identity'; end if;
@@ -38,7 +38,7 @@ begin
    -- Stable provider hashes (including secondary BBAN/IBAN hashes) or validated owner-scoped full IBAN hash; never masked digits.
    select coalesce(array_agg(distinct coalesce(b.merged_into_account_id,b.id)),'{}') into matches
    from public.bank_accounts b where b.user_id=p_user_id and b.connection_id=c.id
-   and (array[b.account_hash]||b.identity_hashes && hashes or (a.iban_hash is not null and b.iban_hash=a.iban_hash))
+   and ((array[b.account_hash]||b.identity_hashes) && hashes or (a.iban_hash is not null and b.iban_hash=a.iban_hash))
    and b.currency=a.currency;
    if cardinality(matches)=0 then
      if exists(select 1 from public.bank_accounts b where b.user_id=p_user_id and b.connection_id=c.id and b.account_hash=a.account_hash) then raise exception 'Account identity currency conflict'; end if;
@@ -63,6 +63,15 @@ begin
    used:=array_append(used,canonical);
  end loop;
  update public.bank_accounts set active=false where user_id=p_user_id and connection_id=c.id and not(id=any(used)) and active;
+ -- A historical row with only the same masked suffix is not proof of identity.
+ -- Keep both accounts and queue the suspected alias for statement verification.
+ insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
+ select p_user_id,'possible_account_alias:'||least(a.id,b.id)::text||':'||greatest(a.id,b.id)::text,'import_gap','{}',
+   'Two historical/current accounts have the same masked suffix, but stable identity does not prove they are the same. Verify account identity and historical imports.',
+   jsonb_build_object('accountIds',array[a.id,b.id],'maskedSuffix',a.iban_masked),true
+ from public.bank_accounts a join public.bank_accounts b on b.user_id=a.user_id and b.connection_id=a.connection_id and b.id<>a.id and b.currency=a.currency and b.iban_masked=a.iban_masked
+ where a.user_id=p_user_id and a.connection_id=c.id and a.active and not b.active and a.merged_into_account_id is null and b.merged_into_account_id is null and a.iban_masked is not null
+ on conflict(user_id,item_key) do nothing;
  -- New session and all account changes commit together. Existing checkpoint and ID stay intact.
  if p_intent='renew' then
    update public.bank_connections set session_id=p_session,status='active',valid_until=p_valid_until,disconnected_at=null,last_error=null,consent_revision=consent_revision+1,sync_token=null,sync_until=null
@@ -101,7 +110,7 @@ begin
  loop
    select * into first_row from public.transactions where user_id=p_user_id and id=g.ids[1];
    select * into second_row from public.transactions where user_id=p_user_id and id=g.ids[2];
-   if cardinality(g.ids)=2 and first_row.reconciliation_link_id is not null and first_row.reconciliation_link_id=second_row.reconciliation_link_id and second_row.accounting_role='ignored_duplicate' then continue; end if;
+   if cardinality(g.ids)=2 and first_row.reconciliation_link_id is not null and first_row.reconciliation_link_id=second_row.reconciliation_link_id and (second_row.accounting_role='ignored_duplicate' or first_row.accounting_role='ignored_duplicate') then continue; end if;
    if cardinality(g.ids)=2 and first_row.amount_ore=second_row.amount_ore and first_row.direction=second_row.direction and first_row.transaction_date=second_row.transaction_date
      and first_row.reconciliation_link_id is null and second_row.reconciliation_link_id is null and first_row.liability_account_id is null and second_row.liability_account_id is null
      and first_row.accounting_role is null and second_row.accounting_role is null and first_row.bill_id is null and second_row.bill_id is null
