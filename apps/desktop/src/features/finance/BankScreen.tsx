@@ -20,6 +20,7 @@ export default function BankScreen({client,userId,today,busy,run}:Props){
  const [banks,setBanks]=useState<BankChoice[]|null>(null),[search,setSearch]=useState(""),[defaultAuth,setDefaultAuth]=useState(false);
  const [review,setReview]=useState<Transaction[]>([]),[categories,setCategories]=useState<Category[]>([]),[suggestions,setSuggestions]=useState<RecurringSuggestion[]>([]);
  const [loading,setLoading]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState(""),[pending,setPending]=useState<string|null>(null);
+ const [consentUrl,setConsentUrl]=useState<string|null>(null);
  const [confirmDisconnect,setConfirmDisconnect]=useState<BankConnection|null>(null);
  const addButton=useRef<HTMLButtonElement>(null),searchField=useRef<HTMLInputElement>(null),cancelButton=useRef<HTMLButtonElement>(null);
  const refresh=useCallback(async()=>{
@@ -39,8 +40,8 @@ export default function BankScreen({client,userId,today,busy,run}:Props){
    setPending(connection?.id??"add");setError("");setMessage("");
    try{const result=connection?await repo.renew(connection,defaultAuth):await repo.connect(name,defaultAuth);
      if(isTauri())await invoke("open_bank_consent",{url:result.url});
-     else if(!window.open(result.url,"_blank"))throw new Error("Your browser blocked the consent window. Allow pop-ups or use the installed app.");
-     setBanks(null);setMessage("Consent opened in your default browser. Complete BankID there, then refresh here.");
+     else setConsentUrl(result.url);
+     setBanks(null);setMessage(isTauri()?"Consent opened in your default browser. Complete BankID there, then refresh here.":"Open the secure consent link below, then return and refresh.");
    }catch(reason){setError(bankConsentErrorMessage(reason));}finally{setPending(null);}
  }
  async function sync(id?:string){await perform(id??"all",async()=>{const result=await repo.sync(id);setMessage(result.reconciliation?.error||result.connections.some(c=>c.status!=="active"||c.skipped>0)?"Sync completed with warnings. Check the connection cards and Review.":result.balanceUpdated?"Sync complete. Available balance refreshed.":"Sync complete. Some selected balances are not yet current.");});}
@@ -50,6 +51,7 @@ export default function BankScreen({client,userId,today,busy,run}:Props){
  const connected=connections.filter(c=>!c.disconnected_at);
  return <section className="bank-page" aria-labelledby="bank-title">
  <div className="section-heading page-intro"><div><p className="eyebrow">MONEY SOURCES</p><h2 id="bank-title">Banks & accounts</h2><p className="muted">Read-only connections. Your money stays in your bank.</p></div><div className="actions"><button ref={addButton} disabled={disabled||!status} onClick={()=>void list()}>+ Add bank</button><button className="secondary" disabled={disabled||!connected.length} onClick={()=>void sync()}>Sync all</button><button className="quiet" disabled={disabled} onClick={()=>void refresh()}>Refresh</button></div></div>
+ {consentUrl&&<div className="notice"><a href={consentUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={()=>setConsentUrl(null)}>Open bank consent in a new tab</a><button className="quiet" onClick={()=>setConsentUrl(null)}>Cancel</button></div>}
  {error&&<div role="alert" className="notice error">{error}</div>}{message&&<div role="status" className="notice">{message}</div>}
  <div className="bank-browser-note"><strong>Secure consent in your browser</strong><p className="muted">BankID opens in your default browser. If Handelsbanken shows a blank page in Safari, temporarily set Chrome as your default browser and try again. Adding a bank does not renew another bank.</p><label className="check-label"><input type="checkbox" checked={defaultAuth} onChange={e=>setDefaultAuth(e.target.checked)} disabled={disabled}/>Use bank’s default sign-in method instead</label></div>
  {banks!==null&&<section className="bank-picker" aria-label="Add a bank in Sweden" onKeyDown={e=>{if(e.key==="Escape"){setBanks(null);addButton.current?.focus();}}}><div className="section-heading"><div><h3>Add a bank</h3><p className="muted">Sweden · Already linked banks are managed below</p></div><button className="quiet" disabled={disabled} onClick={()=>{setBanks(null);addButton.current?.focus();}}>Close</button></div>
