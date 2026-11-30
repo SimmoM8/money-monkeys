@@ -108,6 +108,15 @@ begin
  if tg_op='UPDATE' and old.status='confirmed' then
    update public.transactions set accounting_role=null,accounting_role_source=null,reconciliation_link_id=null,liability_account_id=null,liability_delta_ore=0,reconciliation_pending=true
    where user_id=old.user_id and reconciliation_link_id=old.id;
+   -- Removed members need a fresh actionable queue item; a previously resolved match must not hide them.
+   insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
+   select old.user_id,'reversed_link:'||old.id::text||':'||t.id::text,'reversed_link',array[t.id],
+     'A confirmed link was reversed or changed. Verify this entry before counting it again.',
+     jsonb_build_object('previousLinkId',old.id,'previousKind',old.kind),true
+   from public.transactions t
+   where t.user_id=old.user_id and t.id=any(old.source_ids||old.target_ids||old.mirror_ids)
+     and (new.status<>'confirmed' or not (t.id=any(new.source_ids||new.target_ids||new.mirror_ids)))
+   on conflict(user_id,item_key) do update set status='open',resolution_notes=null,resolved_by=null;
  end if;
  if new.status<>'confirmed' then return new; end if;
  if new.kind='klarna_invoice_payment' then
@@ -126,7 +135,7 @@ begin
  update public.transactions set accounting_role='ignored_duplicate',accounting_role_source=new.created_by,reconciliation_link_id=new.id,reconciliation_pending=false,liability_account_id=null,liability_delta_ore=0
  where user_id=new.user_id and id=any(new.mirror_ids);
  update public.review_items set status='resolved',resolved_by=new.created_by,resolution_notes='Confirmed link covers these entries.'
- where user_id=new.user_id and status='open' and type in ('uncertain_match','unmatched_klarna_payment','unmatched_klarna_purchase','unmatched_transfer','unpaid_klarna_purchase')
+ where user_id=new.user_id and status='open' and type in ('uncertain_match','unmatched_klarna_payment','unmatched_klarna_purchase','unmatched_transfer','unpaid_klarna_purchase','reversed_link','unclassified')
  and cardinality(transaction_ids)>0 and transaction_ids <@ (new.source_ids||new.target_ids||new.mirror_ids);
  return new;
 end $$;
@@ -207,6 +216,7 @@ begin
    select * into q from public.review_items where user_id=p_user_id and id=p_review_id and status='open' for update;
    if not found then raise exception 'Review item not open'; end if;
    link_uuid:=coalesce(link_uuid,q.link_id);
+   if link_uuid is not null and p_draft ? 'role' then raise exception 'Choose link confirmation or role classification, not both'; end if;
    if p_action='confirm' and q.type='invoice_extension' then p_action:='relink';p_draft:=q.suggestion->'draft'; end if;
  end if;
  if p_action in ('create','relink') then
