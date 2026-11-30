@@ -98,7 +98,7 @@ end $$;
 -- Learn stable alternatives from the current provider session, including for accounts renewed before 2.2.
 -- Current active account remains the canonical sync target; older inactive IDs retain their history.
 create function public.bank_enrich_account_identity(p_user_id uuid,p_connection_id uuid,p_token uuid,p_uid text,p_hashes text[])
-returns integer language plpgsql security invoker set search_path='' as $
+returns integer language plpgsql security invoker set search_path='' as $$
 declare a public.bank_accounts%rowtype; aliases uuid[]; combined text[]; changed integer;
 begin
  if auth.role() is distinct from 'service_role' then raise exception 'Server only' using errcode='42501'; end if;
@@ -124,7 +124,7 @@ begin
  select array(select distinct h from public.bank_accounts b cross join lateral unnest(array[b.account_hash]||b.identity_hashes) h where b.user_id=p_user_id and b.connection_id=p_connection_id and (b.id=a.id or b.merged_into_account_id=a.id) union select unnest(combined) order by 1) into combined;
  update public.bank_accounts set identity_hashes=combined where user_id=p_user_id and id=a.id and identity_hashes is distinct from combined;
  return changed;
-end $;
+end $$;
 revoke all on function public.bank_enrich_account_identity(uuid,uuid,uuid,text,text[]) from public,anon,authenticated;
 grant execute on function public.bank_enrich_account_identity(uuid,uuid,uuid,text,text[]) to service_role;
 -- Existing aliases can contain duplicate historical references. Exact single pairs only; everything else stays in Review.
@@ -177,7 +177,7 @@ begin
    end if;
  end loop;
  return changed;
-end $;
+end $$;
 revoke all on function public.bank_finish_consent(uuid,text,text,uuid,integer,text,timestamptz,jsonb),public.bank_stop_connection(uuid,uuid,uuid),public.bank_reconcile_aliases(uuid) from public,anon,authenticated;
 grant execute on function public.bank_finish_consent(uuid,text,text,uuid,integer,text,timestamptz,jsonb),public.bank_stop_connection(uuid,uuid,uuid),public.bank_reconcile_aliases(uuid) to service_role;
 commit;
