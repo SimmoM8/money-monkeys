@@ -1,3 +1,4 @@
+import type { Obligation, ObligationSource, ObligationLine, ObligationSettlement } from "./obligations";
 import type { AmountOre, TransactionDirection } from "./index";
 import type { AccountingRole, LinkKind, LinkStatus } from "./reconciliation";
 import type { SourceDocument } from "./source-documents";
@@ -108,6 +109,10 @@ type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at
 export type Database = {
   public: {
     Tables: {
+      obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
+      obligation_sources: {Row:ObligationSource;Insert:never;Update:never;Relationships:[]};
+      obligation_lines: {Row:ObligationLine;Insert:never;Update:never;Relationships:[]};
+      obligation_settlements: {Row:ObligationSettlement;Insert:never;Update:never;Relationships:[]};
       source_documents: {Row:SourceDocument; Insert:Omit<SourceDocument,"id"|"user_id"|"created_at"|"updated_at"|"ingested_at"> & {user_id?:string}; Update:never; Relationships:[]};
       transaction_links: ExtraTable<TransactionLink>;
       review_items: ExtraTable<ReviewItem>;
@@ -148,6 +153,9 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      upsert_obligation:{Args:{p_obligation:Json};Returns:Json};
+      obligation_accounting_snapshot:{Args:Record<never,never>;Returns:Json};
+      refresh_obligation_reviews:{Args:{p_reviews:Json};Returns:Json};
       import_source_documents:{Args:{p_documents:Json};Returns:Json};
       reconcile_apply_plan: { Args: { p_user_id:string; p_plan:Json }; Returns:Json };
       reconcile_decide: { Args: { p_user_id:string;p_action:string;p_author:string;p_note:string;p_review_id?:string|null;p_link_id?:string|null;p_draft?:Json }; Returns:Json };
