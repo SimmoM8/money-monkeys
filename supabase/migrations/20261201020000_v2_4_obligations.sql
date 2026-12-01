@@ -39,6 +39,7 @@ create table public.obligation_lines (
 );
 create unique index obligation_lines_order_ref_idx on public.obligation_lines(user_id,order_ref) where order_ref is not null;
 create index obligation_lines_parent_idx on public.obligation_lines(user_id,obligation_id);
+alter table public.transactions add constraint transactions_id_user_unique unique(id, user_id);
 create table public.obligation_settlements (
  id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
  obligation_id uuid not null, transaction_id uuid not null,
