@@ -74,7 +74,7 @@ export type Debt = CatalogOwned & {
   creditor: string; original_amount_ore: AmountOre; remaining_balance_ore: AmountOre;
   instalment_amount_ore: AmountOre; due_day: number; notes: string | null;
 };
-export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean };
+export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean; frequency?: "monthly" | "once"; expected_date?: string | null; uncertain?: boolean };
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
 export type IncomeSourceInsert = CatalogInsert<IncomeSource>;

@@ -30,7 +30,7 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
     if (target && target.user_id !== userId) throw new Error("Catalog record not found.");
     const { section, input } = write;
     const result = await (section === "income"
-      ? target ? client.from("income_sources").update({ name: input.name, amount_ore: input.amount_ore, pay_day: input.pay_day, category: input.category, active: input.active })
+      ? target ? client.from("income_sources").update({ name: input.name, amount_ore: input.amount_ore, pay_day: input.pay_day, category: input.category, active: input.active, frequency: input.frequency??"monthly", expected_date: input.expected_date??null, uncertain: input.uncertain??false })
         .eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
         : client.from("income_sources").insert({ ...input, user_id: userId }).select("id")
       : section === "categories"

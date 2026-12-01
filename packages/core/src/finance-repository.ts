@@ -1,3 +1,4 @@
+import type { PlanningEvidence } from "./planning";
 import { loadObligationAccounting } from "./obligation-repository";
 import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
@@ -92,7 +93,8 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
 
   async function load() {
     const [bills, accounting, managed, balance] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance()]);
-    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance };
+    const planning:PlanningEvidence|undefined=accounting.planning_evidence?{...accounting.planning_evidence,obligations:accounting.obligations,settlements:accounting.obligation_settlements}:undefined;
+    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance, ...({planning} as {planning?:PlanningEvidence}) };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {

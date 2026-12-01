@@ -1,10 +1,12 @@
 import type { MoneyMonkeysClient } from "./supabase";
+import type { PlanningEvidence } from "./planning";
 import type { Transaction } from "./database";
 import { requireId } from "./data-access";
 import { OBLIGATION_ERRORS, validateObligationUpsert, type Obligation, type ObligationKind, type ObligationStatus, type ObligationLine, type ObligationSource, type ObligationSettlement, type ObligationSpend, type ObligationRevision } from "./obligations";
 const failure="Obligation operation failed. Check permissions and migration.";
 export type ObligationAccountingSnapshot={
  transactions:Transaction[];lines:ObligationSpend[];
+ planning_evidence?:Pick<PlanningEvidence,"documents"|"accounts"|"connections">;
  obligations:Obligation[];obligation_sources:ObligationSource[];obligation_lines:ObligationLine[];obligation_line_history:ObligationLine[];obligation_revisions:ObligationRevision[];obligation_settlements:ObligationSettlement[];
 };
 export async function loadObligationAccounting(client:MoneyMonkeysClient):Promise<ObligationAccountingSnapshot>{
