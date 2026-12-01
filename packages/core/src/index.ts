@@ -56,3 +56,5 @@ export * from "./obligations";
 export { createObligationRepository, loadObligationAccounting, type ObligationAccountingSnapshot } from "./obligation-repository";
 
 export * from "./planning";
+
+export * from "./assumptions";

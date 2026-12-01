@@ -1,3 +1,5 @@
+import { createDataAccess } from "./data-access";
+import type { ForecastAssumption } from "./assumptions";
 import type { PlanningEvidence } from "./planning";
 import { loadObligationAccounting } from "./obligation-repository";
 import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
@@ -92,10 +94,10 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
   }
 
   async function load() {
-    const [bills, accounting, managed, balance] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance()]);
+    const [bills, accounting, managed, balance, assumptions] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance(), createDataAccess(client,userId).read("forecast_assumptions")]);
     if(!accounting.planning_evidence)throw new Error("Runway evidence unavailable. Apply the v2.6.0 migration.");
     const planning:PlanningEvidence|undefined=accounting.planning_evidence?{...accounting.planning_evidence,obligations:accounting.obligations,settlements:accounting.obligation_settlements}:undefined;
-    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance, ...({planning} as {planning?:PlanningEvidence}) };
+    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance, ...({planning,assumptions:assumptions as unknown as ForecastAssumption[]} as {planning?:PlanningEvidence;assumptions?:ForecastAssumption[]}) };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {

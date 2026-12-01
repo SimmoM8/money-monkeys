@@ -1,3 +1,4 @@
+import type { ForecastAssumption } from "./assumptions";
 import type { BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction } from "./database";
 import type { Obligation, ObligationSettlement } from "./obligations";
 import { buildDocumentCompleteness, type CompletenessDocument } from "./source-documents";
@@ -11,8 +12,8 @@ export type PlanningEvidence={
   accounts:readonly Pick<BankAccount,"id"|"connection_id"|"active"|"include_balance"|"currency"|"last_balance_ore"|"balance_at"|"merged_into_account_id">[];
   connections:readonly Pick<BankConnection,"id"|"aspsp_name"|"aspsp_country"|"status"|"disconnected_at"|"valid_until">[];
 };
-export type PlanningInput={planning?:PlanningEvidence;transactions?:readonly Transaction[]};
-export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true};
+export type PlanningInput={planning?:PlanningEvidence;transactions?:readonly Transaction[];assumptions?:readonly ForecastAssumption[]};
+export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true;remainingOre?:number};
 export type PlannedObligationDue={source:"obligation";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean;dueDateEstimated?:true};
 
 export function incomeDateForMonth(source:IncomeSource,month:string):string|null {
@@ -70,18 +71,15 @@ export function plannedObligations(input:PlanningInput,today:string,through:stri
     const add=(date:string,amountOre:number,estimated=false)=>items.push({source:"obligation",id:o.id,name,dueDate:date,amountOre,overdue:date<today,...(estimated?{dueDateEstimated:true as const}:{})});
     const anchor=o.charge_date;
     if(!anchor){
-      warnings.push({code:"unknown_due_date",obligationId:o.id,message:name+": no verified due date; reserving the full remaining amount immediately."});
-      if(today<=through)add(today,remaining,true);
+      warnings.push({code:"unknown_due_date",obligationId:o.id,remainingOre:remaining,unknownAmountDue:true,message:name+": remaining balance known, but due date unknown. Accountant must supply evidence or a dated assumption."});
       continue;
     }
     requireDate(anchor);
-    if(o.kind!=="klarna_payment_plan"||o.instalment_amount_ore==null){
-      if(anchor<=through){
-        add(anchor,remaining);
-        if(o.kind==="klarna_payment_plan")warnings.push({code:"unknown_instalment_schedule",obligationId:o.id,message:name+": instalment amount unknown; reserving the full remaining balance on the recorded date."});
-      }
+    if(o.kind==="klarna_payment_plan"&&o.instalment_amount_ore==null){
+      if(anchor<=through)warnings.push({code:"unknown_instalment_schedule",obligationId:o.id,remainingOre:remaining,unknownAmountDue:true,message:name+": remaining balance known, but scheduled instalment amount unknown. Accountant must supply evidence or an assumption."});
       continue;
     }
+    if(o.kind!=="klarna_payment_plan"){if(anchor<=through)add(anchor,remaining);continue;}
     const instalment=o.instalment_amount_ore;
     if(!Number.isSafeInteger(instalment)||instalment<=0)throw new Error("Invalid monetary amount.");
     if(anchor>through)continue;

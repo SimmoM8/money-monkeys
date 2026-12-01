@@ -20,6 +20,8 @@ const FIELDS = {
   categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
   transaction_links: [...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
   review_items: [...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
+  forecast_assumptions: [...OWNED,"assumption_id","revision","name","direction","expected_date","min_amount_ore","max_amount_ore","confidence","rationale","evidence_ref","source_document_id","invoice_period_end","review_date","expires_on","status","created_by"],
+  accountant_changes: [...OWNED,"entity_type","entity_id","before_data","after_data","rationale","evidence_ref","created_by"],
   obligations: [...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason","revision","rounding_delta_ore","instalment_amount_ore"],
   obligation_revisions: [...OWNED,"obligation_id","revision","mode","total_ore","rounding_delta_ore","note","evidence_document_id","source_document_ids","created_by","charge_date","instalment_amount_ore"],
   obligation_sources: [...OWNED,"obligation_id","source_document_id","role"],
