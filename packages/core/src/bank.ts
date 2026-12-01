@@ -47,7 +47,7 @@ export function mapBankTransaction(tx: BankTransaction, owner: string, account: 
   if(typeof tx.category==="string"&&tx.category.trim()) metadata[ /klarna/i.test(aspspName)?"klarna_category":"bank_original_category"]=tx.category.slice(0,500);
   return { user_id: owner, bank_account_id: account, external_id: tx.entry_reference, booking_status: "BOOK",
     amount_ore: amount, direction, transaction_date: date, description: (counterparty || raw || "Bank transaction").slice(0,500),
-    raw_description: raw, counterparty, category: category ?? "other", category_source: category ? "rule" : null, needs_review: !category, metadata, reconciliation_pending: !klarnaCashAccount && (/klarna/i.test(aspspName)||/klarna/i.test((counterparty??"")+" "+raw)) };
+    raw_description: raw, counterparty, category: category ?? "other", category_source: category ? "rule" : null, needs_review: !category, metadata, reconciliation_pending: (!klarnaCashAccount && /klarna/i.test(aspspName)) || /klarna/i.test((counterparty??"")+" "+raw) };
 }
 export function deduplicateBankRows(rows: readonly ImportedTransaction[]): ImportedTransaction[] {
   return [...new Map(rows.map((row) => [JSON.stringify([row.user_id,row.bank_account_id,row.external_id]),row])).values()];
