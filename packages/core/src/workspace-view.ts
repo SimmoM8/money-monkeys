@@ -1,7 +1,7 @@
 import { effectiveAccountingRole, type AccountingRole, type ReconciliationTransaction } from "./reconciliation";
 export type TransactionFilter="all"|AccountingRole|"unresolved";
 export const TRANSACTION_FILTERS:readonly {value:TransactionFilter;label:string}[]=[
- {value:"all",label:"All activity"},{value:"spend",label:"Spending"},{value:"income",label:"Income"},{value:"transfer",label:"Transfers"},{value:"debt_repayment",label:"Repayments"},{value:"refund",label:"Refunds"},{value:"ignored_duplicate",label:"Duplicate evidence"},{value:"unresolved",label:"Needs review"},
+ {value:"all",label:"All activity"},{value:"spend",label:"Spending"},{value:"income",label:"Income"},{value:"transfer",label:"Transfers"},{value:"debt_repayment",label:"Repayments"},{value:"settlement",label:"Obligation settlements"},{value:"refund",label:"Refunds"},{value:"ignored_duplicate",label:"Duplicate evidence"},{value:"unresolved",label:"Needs review"},
 ];
 export function filterTransactions<T extends ReconciliationTransaction>(rows:readonly T[],search:string,filter:TransactionFilter):T[]{
  const query=search.normalize("NFKC").trim().toLowerCase();
