@@ -17,7 +17,7 @@ const tx: Transaction = { ...base, id: transactionId, description: "Synthetic in
 
 function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [tx]) {
   return {
-    load: vi.fn<FinanceRepository["load"]>().mockResolvedValue({ bills, transactions, categories: [], subscriptions: [], debts: [], income: [], balance: null }),
+    load: vi.fn<FinanceRepository["load"]>().mockResolvedValue({ bills, transactions, obligationLines:[], categories: [], subscriptions: [], debts: [], income: [], balance: null }),
     loadBalance: vi.fn<FinanceRepository["loadBalance"]>().mockResolvedValue(null),
     setBalance: vi.fn<FinanceRepository["setBalance"]>().mockImplementation(async (amount_ore) => ({ user_id: "synthetic-owner", amount_ore, as_of: "2026-02-25T10:00:00Z" })),
     loadCatalog: vi.fn<FinanceRepository["loadCatalog"]>().mockResolvedValue({ categories: [], subscriptions: [], debts: [], income: [] }),
@@ -186,7 +186,7 @@ describe("v1.2 CLI forecast and income", () => {
   });
   it("returns forecast amounts and dates in JSON and readable tables", async () => {
     const repo = mockRepository([], []);
-    repo.load.mockResolvedValue({ bills: [], transactions: [], categories: [], subscriptions: [], debts: [], balance: null, income: [{
+    repo.load.mockResolvedValue({ obligationLines:[], bills: [], transactions: [], categories: [], subscriptions: [], debts: [], balance: null, income: [{
       ...base, id: billId, name: "Synthetic income", amount_ore: 1200, pay_day: 31, active: true,
     }] });
     const result = await executeFinance({ kind: "forecast", months: 2 }, repo, "2026-02-28");
@@ -244,7 +244,7 @@ describe("v1.3 payday commands", () => {
     expect(JSON.parse(renderResult(missing, true))).toMatchObject({ command: "safe-to-spend", data: {
       payday: null, daysUntilPayday: null, balance: null, dueOre: null, safeToSpendOre: null, perDayOre: null, items: [],
     } });
-    repo.load.mockResolvedValue({ bills: [bill], transactions: [], categories: [], subscriptions: [], debts: [],
+    repo.load.mockResolvedValue({ obligationLines:[], bills: [bill], transactions: [], categories: [], subscriptions: [], debts: [],
       balance: { user_id: "synthetic-owner", amount_ore: 15000, as_of: "2026-02-25T10:00:00Z" },
       income: [{ ...base, id: billId, name: "Synthetic income", amount_ore: 10000, pay_day: 1, active: true }],
     });
