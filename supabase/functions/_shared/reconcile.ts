@@ -48,10 +48,16 @@ export async function reconcileOwner(db:Admin,userId:string,today:string) {
  let obsoleteReviewsResolved=0;
  for(const review of repair.obsolete){
    if(review.transaction_ids.some(id=>retry.has(id)))continue;
-   const saved=check(await db.from("review_items").update({status:"resolved",resolved_by:"auto",resolution_notes:"Not a purchase: ordinary Klarna payment/current-account movement."})
-     .eq("user_id",userId).eq("id",review.id).eq("type","unmatched_klarna_purchase")
-     .or("status.eq.open,and(status.eq.resolved,resolved_by.eq.auto,resolution_notes.eq.Confirmed link covers these entries.)").select("id"));
+   const resolution={status:"resolved",resolved_by:"auto",resolution_notes:"Not a purchase: ordinary Klarna payment/current-account movement."};
+   const saved=check(await db.from("review_items").update(resolution)
+     .eq("user_id",userId).eq("id",review.id).eq("type","unmatched_klarna_purchase").eq("status","open").select("id"));
    obsoleteReviewsResolved+=saved?.length??0;
+   // The existing link trigger may have already resolved this item. Refine only its automatic note.
+   if(!saved?.length){
+     const linked=check(await db.from("review_items").update(resolution)
+       .eq("user_id",userId).eq("id",review.id).eq("type","unmatched_klarna_purchase").eq("status","resolved").eq("resolved_by","auto").eq("resolution_notes","Confirmed link covers these entries.").select("id"));
+     obsoleteReviewsResolved+=linked?.length??0;
+   }
  }
  return {...(result??{}),obsoleteReviewsResolved};
 }
