@@ -22,6 +22,19 @@ describe("bank normalization",()=>{
    expect(()=>mapBankTransaction({...tx,booking_date:"2026-02-29"},"owner","account",[],cats)).toThrow();
    expect(()=>mapBankTransaction({...tx,credit_debit_indicator:"UNKNOWN"},"owner","account",[],cats)).toThrow();
  });
+ it("maps a mixed batch to identical keys and explicit boolean flags",()=>{
+   const batch=[
+     mapBankTransaction({...tx,entry_reference:"klarna",creditor:{name:"KLARNA AB"},category:"Synthetic category"},"owner","account",[],cats,"Handelsbanken")!,
+     mapBankTransaction({...tx,entry_reference:"ordinary"},"owner","account",rules,cats,"Handelsbanken")!,
+     mapBankTransaction({...tx,entry_reference:"credit",credit_debit_indicator:"CRDT",debtor:{name:"Synthetic employer"}},"owner","account",[],cats,"Handelsbanken")!,
+     mapBankTransaction({...tx,entry_reference:"cash",remittance_information:[]},"owner","klarna-cash",[],cats,"Klarna Bank",true)!,
+   ];
+   expect(batch.map(row=>row.reconciliation_pending)).toEqual([true,false,false,false]);
+   expect(batch.map(row=>Object.keys(row).sort())).toEqual(batch.map(()=>Object.keys(batch[0]!).sort()));
+   expect(batch.every(row=>Object.values(row).every(value=>value!==undefined))).toBe(true);
+   expect(batch[1]!.metadata).toEqual({});
+   expect(batch[0]!.metadata).toEqual({bank_original_category:"Synthetic category"});
+ });
  it("deduplicates within account and owner but not across accounts",()=>{
    const a=mapBankTransaction(tx,"owner","account",[],cats)!;
    expect(deduplicateBankRows([a,a,{...a,bank_account_id:"other"},{...a,user_id:"different"}])).toHaveLength(3);
