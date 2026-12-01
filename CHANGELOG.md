@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.2 — Bank import and Klarna cash-account fix
+
+- Use identical mapped transaction keys in every import batch, including explicit boolean reconciliation_pending and an object for metadata.
+- Recognise Klarna payment/current and savings accounts separately from purchase/credit accounts. Keep transfer matching available and resolve obsolete open purchase reviews on the next server reconciliation, without deleting evidence or clearing unrelated blockers.
+- No migration or client rebuild required for the server patch.
+
+
 ## 2.2.1 — Full-history bank backfill
 
 - Request up to 24 calendar months of booked transactions with Enable Banking's longest strategy on first sync and once for existing connections.
