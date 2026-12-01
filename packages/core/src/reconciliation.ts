@@ -1,4 +1,4 @@
-import type { ObligationSpend } from "./obligations";
+type ObligationSpend = {amount_ore:number;spend_date:string};
 /** Portable reconciliation engine. A candidate is evidence, not proof; ambiguous groups never auto-confirm. */
 export type AccountingRole = "spend" | "income" | "transfer" | "debt_repayment" | "refund" | "ignored_duplicate" | "settlement";
 export type ReviewableAccountingRole=Exclude<AccountingRole,"ignored_duplicate"|"settlement">;
