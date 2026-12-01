@@ -47,8 +47,8 @@ export function createObligationRepository(client:MoneyMonkeysClient,userId:stri
      if(result.error)throw new Error(failure);
      return {...row,document:result.data};
    }));
-   const settlements=snapshot.obligation_settlements.filter(row=>row.obligation_id===id);
-   return {obligation,sources:metadata,lines:snapshot.obligation_lines.filter(row=>row.obligation_id===id),settlements,transactions:snapshot.transactions.filter(row=>settlements.some(s=>s.transaction_id===row.id))};
+   const settlements=snapshot.obligation_settlements.filter(row=>row.obligation_id===obligation.id);
+   return {obligation,sources:metadata,lines:snapshot.obligation_lines.filter(row=>row.obligation_id===obligation.id),settlements,transactions:snapshot.transactions.filter(row=>settlements.some(s=>s.transaction_id===row.id))};
  }
  return {upsert,list,show,accounting:()=>loadObligationAccounting(client)};
 }
