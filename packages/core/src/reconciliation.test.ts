@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { buildReconciliationPlan, effectiveAccountingRole, economicAmounts, transactionAccountingTotals, reconciliationReport, type ReconciliationTransaction, type ReconciliationAccount, type ReconciliationConnection, type ExistingLink, type LinkDraft } from "./reconciliation";
+import { isKlarnaCashAccount, planKlarnaCashReviewRepair, buildReconciliationPlan, effectiveAccountingRole, economicAmounts, transactionAccountingTotals, reconciliationReport, type ReconciliationTransaction, type ReconciliationAccount, type ReconciliationConnection, type ExistingLink, type LinkDraft } from "./reconciliation";
 import { mapBankTransaction, type BankTransaction } from "./bank";
 
 const accounts:ReconciliationAccount[]=[
@@ -140,5 +140,44 @@ describe("refunds, transfers, duplicates and review",()=>{
  it("preserves source category and MCC when available, without fabricating a category",()=>{
    const tx:BankTransaction={entry_reference:"synthetic",status:"BOOK",transaction_amount:{amount:"12.34",currency:"SEK"},credit_debit_indicator:"DBIT",booking_date:"2026-02-01",category:"Food",merchant_category_code:"1234"};
    expect(mapBankTransaction(tx,"owner","account",[],[],"Klarna")).toMatchObject({metadata:{klarna_category:"Food",bank_merchant_category_code:"1234"},reconciliation_pending:true});
+ });
+});
+
+describe("Klarna payment/current-account activity",()=>{
+ const cashAccount:ReconciliationAccount={id:"kl-cash",connection_id:"k",name:"Synthetic payment account",currency:"SEK",cash_account_type:"CACC"};
+ const withCash=[...accounts,cashAccount];
+ const plain=(id:string,direction:"income"|"expense"="expense",extra:Partial<ReconciliationTransaction>={})=>row(id,"kl-cash",1234,"2026-02-01","Bank transaction",direction,extra);
+ const cashPlan=(rows:ReconciliationTransaction[])=>buildReconciliationPlan(rows,withCash,connections);
+ it("recognises cash products without treating credit or unknown products as cash",()=>{
+   expect(isKlarnaCashAccount("Klarna Bank",cashAccount)).toBe(true);
+   expect(isKlarnaCashAccount("Klarna",{name:"Betalkonto"})).toBe(true);
+   expect(isKlarnaCashAccount("Klarna",{name:"Synthetic",cash_account_type:"SVGS"})).toBe(true);
+   expect(isKlarnaCashAccount("Klarna",{name:"Payment account",cash_account_type:"CARD"})).toBe(false);
+   expect(isKlarnaCashAccount("Klarna",{name:"Unknown product"})).toBe(false);
+   expect(isKlarnaCashAccount("Handelsbanken",cashAccount)).toBe(false);
+ });
+ it("does not create purchase reviews or purchase candidates for ordinary Klarna cash movements",()=>{
+   const result=cashPlan([plain("out"),plain("in","income"),debit()]);
+   expect(result.reviews.filter(q=>q.type==="unmatched_klarna_purchase")).toEqual([]);
+   expect(result.links.filter(l=>l.kind==="klarna_direct_charge"||l.kind==="klarna_invoice_payment")).toEqual([]);
+   expect(result.pending_ids).toEqual(["h1"]);
+   expect(transactionAccountingTotals([plain("out"),plain("in","income")])).toMatchObject({incomeOre:1234,spendOre:1234,unresolvedCount:0});
+ });
+ it("permits matching transfers with evidence but never assumes equal amounts are transfers",()=>{
+   const outgoing=debit("h1",1234,"2026-02-01","KLARNA AB own account transfer");
+   const result=cashPlan([outgoing,plain("in","income")]);
+   expect(result.links).toHaveLength(1);
+   expect(result.links[0]).toMatchObject({kind:"internal_transfer",status:"suggested",source_ids:["h1"],target_ids:["in"]});
+   expect(cashPlan([debit(),plain("in","income")]).links).toEqual([]);
+ });
+ it("repairs only open obsolete cash purchase reviews and preserves other pending evidence",()=>{
+   const rows=[plain("clear","income",{reconciliation_pending:true}),plain("blocked","expense",{reconciliation_pending:true}),plain("reviewed","expense",{reconciliation_pending:true,accounting_role_source:"user"}),plain("linked","expense",{reconciliation_pending:true}),direct("credit")];
+   const q=(id:string,tx:string,type="unmatched_klarna_purchase",status="open")=>({id,type,status,transaction_ids:[tx],blocking:true,link_id:null});
+   const reviews=[q("a","clear"),q("b","blocked"),q("c","reviewed"),q("d","linked"),q("e","credit"),q("other","blocked","import_gap"),q("closed","clear","unmatched_klarna_purchase","resolved")];
+   const links:ExistingLink[]=[{id:"old-link",match_key:"synthetic",kind:"duplicate",source_ids:["linked"],target_ids:["other"],mirror_ids:[],status:"suggested",confidence:60,reason:"Synthetic evidence"}];
+   const repair=planKlarnaCashReviewRepair(rows,withCash,connections,links,reviews);
+   expect(repair.obsolete.map(item=>item.id)).toEqual(["a","b","c","d"]);
+   expect(repair.clearPendingIds).toEqual(["clear"]);
+   expect(rows[0]!.reconciliation_pending).toBe(true);
  });
 });
