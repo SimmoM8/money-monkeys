@@ -69,7 +69,7 @@ alter table public.transactions add constraint transactions_accounting_role_chec
  add constraint transactions_accounting_direction check(accounting_role is null or accounting_role in ('transfer','ignored_duplicate') or (direction='expense' and accounting_role in ('spend','debt_repayment','settlement')) or (direction='income' and accounting_role in ('income','refund')));
 -- Prevent any other write path (including old clients, stale reconciliation plans and link triggers)
 -- from creating or changing settlement roles independently of their confirmed evidence.
-create function private.protect_obligation_settlement() returns trigger language plpgsql set search_path='' as $$
+create function private.protect_obligation_settlement() returns trigger language plpgsql security definer set search_path='' as $$
 declare s public.obligation_settlements%rowtype;
 begin
  if tg_op='INSERT' then
@@ -91,8 +91,9 @@ begin
  return new;
 end $$;
 create trigger protect_obligation_settlement before insert or update or delete on public.transactions for each row execute function private.protect_obligation_settlement();
-create function private.protect_obligation_links() returns trigger language plpgsql set search_path='' as $$
+create function private.protect_obligation_links() returns trigger language plpgsql security definer set search_path='' as $$
 begin
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(new.user_id::text,2101));
  if new.status='confirmed' and exists(select 1 from public.obligation_settlements s where s.user_id=new.user_id and s.transaction_id=any(new.source_ids||new.target_ids||new.mirror_ids))
  then raise exception 'Settlement already belongs to an obligation.';end if;
  return new;
@@ -215,6 +216,10 @@ grant execute on function public.upsert_obligation(jsonb) to authenticated;
 -- A statement-consistent owner snapshot for totals, avoiding races between payment role and line reads.
 create function public.obligation_accounting_snapshot() returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object(
+ 'obligations',coalesce((select jsonb_agg(to_jsonb(o) order by o.id) from public.obligations o where o.user_id=(select auth.uid())),'[]'::jsonb),
+ 'obligation_sources',coalesce((select jsonb_agg(to_jsonb(s) order by s.id) from public.obligation_sources s where s.user_id=(select auth.uid())),'[]'::jsonb),
+ 'obligation_lines',coalesce((select jsonb_agg(to_jsonb(l) order by l.id) from public.obligation_lines l where l.user_id=(select auth.uid())),'[]'::jsonb),
+ 'obligation_settlements',coalesce((select jsonb_agg(to_jsonb(s) order by s.id) from public.obligation_settlements s where s.user_id=(select auth.uid())),'[]'::jsonb),
  'transactions',coalesce((select jsonb_agg(to_jsonb(t) order by t.id) from public.transactions t where t.user_id=(select auth.uid())),'[]'::jsonb),
  'lines',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'obligation_id',l.obligation_id,'merchant',l.merchant,'amount_ore',l.amount_ore,
  'spend_date',coalesce(l.order_date,o.charge_date,o.period_end,(select (d.received_at at time zone 'Europe/Stockholm')::date from public.obligation_sources s join public.source_documents d on d.id=s.source_document_id and d.user_id=s.user_id where s.obligation_id=o.id and s.user_id=o.user_id order by (s.role='primary') desc,d.received_at,d.id limit 1))) order by l.id)
