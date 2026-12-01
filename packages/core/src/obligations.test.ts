@@ -89,3 +89,16 @@ describe("revision replacement and rounding",()=>{
    expect(()=>validateObligationUpsert({...base,status:"settled",total_ore:123454,settlements:[{...settlement,amount_ore:123400}]})).toThrow("Settlement totals");
  });
 });
+
+describe("evidenced payment plan schedule",()=>{
+ it("accepts integer monthly instalments only on plans with a next unpaid due date",()=>{
+   const planned={...base,kind:"klarna_payment_plan",instalment_amount_ore:10000,charge_date:"2026-11-15"};
+   expect(validateObligationUpsert(planned)).toMatchObject({instalment_amount_ore:10000,charge_date:"2026-11-15"});
+   expect(()=>validateObligationUpsert({...planned,instalment_amount_ore:0})).toThrow("Instalment schedule requires");
+   expect(()=>validateObligationUpsert({...planned,instalment_amount_ore:10.1})).toThrow("Amounts must be integer");
+   expect(()=>validateObligationUpsert({...planned,charge_date:null})).toThrow("Instalment schedule requires");
+   expect(()=>validateObligationUpsert({...base,instalment_amount_ore:10000})).toThrow("Instalment schedule requires");
+   expect(validateObligationUpsert(base)).not.toHaveProperty("instalment_amount_ore");
+   expect(validateObligationUpsert({...planned,instalment_amount_ore:null})).toMatchObject({instalment_amount_ore:null});
+ });
+});

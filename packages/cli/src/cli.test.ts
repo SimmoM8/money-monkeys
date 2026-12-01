@@ -256,3 +256,27 @@ describe("v1.3 payday commands", () => {
     expect(renderResult(result, false)).toContain("Safe to spend");
   });
 });
+
+describe("v2.6.0 obligation runway CLI",()=>{
+ it("parses next-income mode and dated/uncertain income",()=>{
+   expect(parseArgs(["forecast","--until","next-income","--json"]).command).toEqual({kind:"forecast-runway"});
+   expect(()=>parseArgs(["forecast","--until","next-income","--months","2"])).toThrow();
+   expect(()=>parseArgs(["forecast","--until","tomorrow"])).toThrow();
+   expect(parseArgs(["income","add","--name","Synthetic backpay","--amount","100","--frequency","once","--uncertain","true"]).command).toMatchObject({kind:"catalog-add",draft:{frequency:"once",uncertain:"true"}});
+   expect(()=>parseArgs(["income","add","--name","Synthetic one-off","--amount","100","--frequency","once"])).toThrow();
+ });
+ it("returns known commitments, unknown evidence and excluded income in JSON and human output",async()=>{
+   const repo=mockRepository([],[]);
+   repo.load.mockResolvedValue({bills:[],transactions:[],obligationLines:[],categories:[],subscriptions:[],debts:[],balance:{user_id:"synthetic-owner",amount_ore:10000,as_of:"2026-08-20T09:00:00Z"},income:[
+     {...base,id:billId,name:"Synthetic expected",amount_ore:20000,pay_day:25,active:true},
+     {...base,id:transactionId,name:"Synthetic pending",amount_ore:30000,pay_day:21,active:true,frequency:"once",expected_date:"2026-08-21",uncertain:true}
+   ],planning:{documents:[],accounts:[],connections:[],obligations:[{id:billId,kind:"klarna_payment_plan",status:"partial",period_start:null,period_end:null,charge_date:"2026-08-22",total_ore:5000,instalment_amount_ore:2000}],settlements:[{obligation_id:billId,transaction_id:transactionId,amount_ore:1000}]}});
+   const result=await executeFinance({kind:"forecast-runway"},repo,"2026-08-20");
+   expect(JSON.parse(renderResult(result,true))).toMatchObject({command:"forecast",data:{until:"next-income",payday:"2026-08-25",dueOre:2000,knownCashAfterCommitmentsOre:8000,safeToSpendOre:null,status:"uncertain",uncertainIncome:[{id:transactionId,amountOre:30000}],items:[{source:"obligation",amountOre:2000}]}});
+   expect(renderResult(result,false)).toContain("Unknown amount due");
+   expect(renderResult(result,false)).toContain("Excluded uncertain income");
+   const due=await executeFinance({kind:"due",days:30},repo,"2026-08-20");
+   expect(JSON.parse(renderResult(due,true))).toMatchObject({data:{totalOre:2000,items:[{source:"obligation",amountOre:2000}],warnings:[{code:"missing_invoice",unknownAmountDue:true}]}});
+   expect(repo.saveCatalog).not.toHaveBeenCalled();expect(repo.addTransaction).not.toHaveBeenCalled();
+ });
+});
