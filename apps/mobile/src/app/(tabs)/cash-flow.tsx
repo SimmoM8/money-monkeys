@@ -47,9 +47,9 @@ export default function CashFlow() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [search,setSearch]=useState(""),[filter,setFilter]=useState<TransactionFilter>("all"),[showFilters,setShowFilters]=useState(false),[showCategories,setShowCategories]=useState(false);
   const [adding, setAdding] = useState(false);
-  const summary = snapshot ? monthlySummary(snapshot.transactions, month) : null;
+  const summary = snapshot ? monthlySummary(snapshot.transactions, month,snapshot.obligationLines) : null;
   const rows = snapshot ? transactionsForMonth(snapshot.transactions, month) : [];
-  const accounting = transactionAccountingTotals(rows);
+  const accounting = transactionAccountingTotals(rows,snapshot?.obligationLines.filter(l=>l.spend_date.slice(0,7)===month));
   const visible=filterTransactions(rows,search,filter);
   return <Page refresh={() => void refresh()} refreshing={busy}>
     <Text style={styles.muted}>MONEY ACTIVITY · SEK</Text><Text accessibilityRole="header" style={styles.title}>Transactions & cash flow</Text>
@@ -64,10 +64,10 @@ export default function CashFlow() {
       <Card><Text style={styles.muted}>Income</Text><Text style={styles.amount}>{formatSek(summary.incomeOre)}</Text>
         <Text style={styles.muted}>Net spending</Text><Text style={styles.amount}>{formatSek(summary.expenseOre)}</Text>
         <Text style={styles.muted}>Economic net</Text><Text style={styles.amount}>{formatSek(summary.netOre)}</Text></Card>
-      <Text style={styles.muted}>Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Refunds {formatSek(accounting.refundOre)}</Text>
+      <Text style={styles.muted}>Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Obligation settlements {formatSek(accounting.settlementsOre)} · Obligation spend {formatSek(accounting.obligationSpendOre)} · Refunds {formatSek(accounting.refundOre)}</Text>
       {accounting.unresolvedCount>0&&<ErrorText message={accounting.unresolvedCount+" unresolved rows; totals provisional. Debits "+formatSek(accounting.unresolvedExpenseOre)+" / credits "+formatSek(accounting.unresolvedIncomeOre)+". See Review."}/>}
       <Button title={showCategories?"Hide categories":"Spending by category"} secondary onPress={()=>setShowCategories(!showCategories)}/>
-      {showCategories&&categoryTotals(snapshot?.transactions ?? [], month).map((row) => <Card key={row.key}>
+      {showCategories&&categoryTotals(snapshot?.transactions ?? [], month,snapshot?.obligationLines).map((row) => <Card key={row.key}>
         <Text style={styles.heading}>{categoryLabel(snapshot?.categories ?? [], row.key)}</Text>
         <Text style={styles.text}>In {formatSek(row.incomeOre)} · Out {formatSek(row.expenseOre)}</Text>
       </Card>)}
