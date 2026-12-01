@@ -3,10 +3,11 @@ import { bankAmountOre, mapBankTransaction, deduplicateBankRows, type BankTransa
 
 import { selectSyncConnections } from "../../../packages/core/src/bank-lifecycle.ts";
 import { reconcileOwner } from "./reconcile.ts";
+import { isKlarnaCashAccount } from "../../../packages/core/src/reconciliation.ts";
 import { transactionHistoryRequest, transactionPages, completedHistoryMetadata, type ConnectionMetadata, type TransactionPage } from "./transaction-history.ts";
 
 type Connection = { disconnected_at:string|null; aspsp_name:string; id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
-type Account = { last_transaction_sync_at:string|null; id:string; external_uid:string; currency:string; include_balance:boolean };
+type Account = { name:string; cash_account_type:string|null; last_transaction_sync_at:string|null; id:string; external_uid:string; currency:string; include_balance:boolean };
 type Balance = { balance_type:string; balance_amount:{currency:string;amount:string} };
 async function pages<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;error:unknown}>):Promise<T[]> {
   const rows:T[]=[];
@@ -45,7 +46,7 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
           check(await db.rpc("bank_enrich_account_identity",{p_user_id:userId,p_connection_id:id,p_token:token,p_uid:account.uid,p_hashes:[...new Set([account.identification_hash,...(account.identification_hashes??[])])]}));
         }
       }catch{identityWarning=true;}
-      const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,currency,include_balance,last_transaction_sync_at").eq("user_id",userId).eq("connection_id",id).eq("active",true).is("merged_into_account_id",null).order("id").range(offset,offset+199));
+      const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,name,cash_account_type,currency,include_balance,last_transaction_sync_at").eq("user_id",userId).eq("connection_id",id).eq("active",true).is("merged_into_account_id",null).order("id").range(offset,offset+199));
       let completedAccounts=0,fetchedFullHistory=false;
       for(const account of accounts) {
         const request=transactionHistoryRequest(now,metadata,account.last_transaction_sync_at);
@@ -56,6 +57,7 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
           continue;
         }
         const path="/accounts/"+encodeURIComponent(account.external_uid);
+        const klarnaCashAccount=isKlarnaCashAccount(connection.aspsp_name,account);
         const balances=await bank<{balances:Balance[]}>(path+"/balances");
         const selected=["ITAV","CLAV"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
         const booked=["ITBD","CLBD"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
@@ -65,7 +67,7 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
           const mapped=[];
           for(const tx of data.transactions){
             let row;
-            try{row=mapBankTransaction(tx,userId,account.id,rules,categories,connection.aspsp_name);}
+            try{row=mapBankTransaction(tx,userId,account.id,rules,categories,connection.aspsp_name,klarnaCashAccount);}
             catch{row=null;}
             if(row){mapped.push(row);continue;}
             if(tx.status!=="BOOK")continue;
