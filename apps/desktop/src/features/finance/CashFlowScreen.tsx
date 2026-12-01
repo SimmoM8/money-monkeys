@@ -17,9 +17,9 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
   const [search,setSearch]=useState("");
   const [filter,setFilter]=useState<TransactionFilter>("all");
   const [editor, setEditor] = useState<Transaction | "new" | null>(null);
-  const summary = monthlySummary(snapshot.transactions, month);
+  const summary = monthlySummary(snapshot.transactions, month,snapshot.obligationLines);
   const rows = transactionsForMonth(snapshot.transactions, month);
-  const accounting = transactionAccountingTotals(rows);
+  const accounting = transactionAccountingTotals(rows,snapshot.obligationLines.filter(l=>l.spend_date.slice(0,7)===month));
   const visible=filterTransactions(rows,search,filter);
   const billTitles = new Map(snapshot.bills.map((bill) => [bill.id, bill.title]));
 
@@ -33,7 +33,7 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
         <div><p>Net spending</p><strong>{formatSek(summary.expenseOre)}</strong></div>
         <div><p>Economic net</p><strong className={summary.netOre < 0 ? "negative" : "positive"}>{formatSek(summary.netOre)}</strong></div>
       </div>
-      <p className="muted">Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Refunds {formatSek(accounting.refundOre)}</p>
+      <p className="muted">Transfers out {formatSek(accounting.transfersOre)} · Debt repayments {formatSek(accounting.debtRepaymentsOre)} · Obligation settlements {formatSek(accounting.settlementsOre)} · Obligation spend {formatSek(accounting.obligationSpendOre)} · Refunds {formatSek(accounting.refundOre)}</p>
       {accounting.unresolvedCount>0&&<p className="negative">{accounting.unresolvedCount} unresolved rows: {formatSek(accounting.unresolvedExpenseOre)} debits / {formatSek(accounting.unresolvedIncomeOre)} credits. Totals provisional; see Review.</p>}
       {editor && <TransactionForm key={editor === "new" ? "new" : editor.id}
         row={editor === "new" ? null : editor} snapshot={snapshot} today={month === today.slice(0, 7) ? today : month + "-01"} busy={busy}
@@ -48,7 +48,7 @@ export default function CashFlowScreen({ snapshot, repository, today, busy, run 
           return success;
         }} />}
       <details className="overview-panel"><summary>Spending by category</summary>
-      <div className="record-list">{categoryTotals(snapshot.transactions, month).map((row) => <article className="record" key={row.key}>
+      <div className="record-list">{categoryTotals(snapshot.transactions, month,snapshot.obligationLines).map((row) => <article className="record" key={row.key}>
         <strong>{categoryLabel(snapshot.categories, row.key)}</strong><div><p>In {formatSek(row.incomeOre)}</p><p>Out {formatSek(row.expenseOre)}</p></div>
       </article>)}</div></details>
       <div className="section-heading"><h3>Transactions <span className="count">{visible.length} / {rows.length}</span></h3></div>

@@ -1,3 +1,4 @@
+import type { ObligationSpend } from "./obligations";
 import type { MoneyMonkeysClient } from "./supabase";
 import type { Database, Metadata } from "./database";
 import { requireDate } from "./dates";
@@ -19,6 +20,10 @@ const FIELDS = {
   categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
   transaction_links: [...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
   review_items: [...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
+  obligations: [...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason"],
+  obligation_sources: [...OWNED,"obligation_id","source_document_id","role"],
+  obligation_lines: [...OWNED,"obligation_id","kind","merchant","amount_ore","order_date","order_ref","note"],
+  obligation_settlements: [...OWNED,"obligation_id","transaction_id","amount_ore","kind","created_by","note"],
   tags: [...OWNED,"name"], entity_tags: [...OWNED,"tag_id","entity_type","entity_id"],
   notes: [...OWNED,"entity_type","entity_id","body","author"],
   budgets: [...OWNED,"category_id","tag_id","period","amount_ore","start_date","end_date"],
@@ -155,7 +160,7 @@ export function dateFilters(from?:string,to?:string):Filter[] {
  return [...(from?[{field:"transaction_date",op:"gte" as const,value:from}]:[]),...(to?[{field:"transaction_date",op:"lte" as const,value:to}]:[])];
 }
 export type SummaryBy="category"|"tag"|"counterparty"|"month";
-export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly DataRow[]=[],links:readonly DataRow[]=[]) {
+export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly DataRow[]=[],links:readonly DataRow[]=[],obligationLines:readonly ObligationSpend[]=[]) {
  const totals=new Map<string,{key:string;incomeOre:number;expenseOre:number;netOre:number;count:number}>();
  const names=new Map(tags.map(row=>[row.id,String(row.name)]));
  const byEntity=new Map<unknown,Set<string>>();
@@ -172,6 +177,11 @@ export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly Dat
      if(role==="income")total.incomeOre=checkedAdd(total.incomeOre,amount);else total.expenseOre=checkedAdd(total.expenseOre,role==="refund"?-amount:amount);
      total.netOre=checkedAdd(total.incomeOre,-total.expenseOre);total.count++;totals.set(key,total);
    }
+ }
+ for(const line of obligationLines){
+   const key=by==="month"?line.spend_date.slice(0,7):by==="counterparty"?line.merchant:by==="tag"?"Untagged":"other";
+   const total=totals.get(key)??{key,incomeOre:0,expenseOre:0,netOre:0,count:0};
+   total.expenseOre=checkedAdd(total.expenseOre,line.amount_ore);total.netOre=checkedAdd(total.incomeOre,-total.expenseOre);total.count++;totals.set(key,total);
  }
  return [...totals.values()].sort((a,b)=>a.key.localeCompare(b.key));
 }

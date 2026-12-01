@@ -1,6 +1,6 @@
 # Money Monkeys — Grok CLI
 
-The CLI is a local Node tool for an authorised owner or assistant. It uses the existing Supabase Auth account, publishable key, shared finance repository and RLS. There is no Edge Function, admin key, service-role key, raw SQL endpoint or remote command server.
+The CLI is a local Node tool for an authorised owner or assistant. It uses the existing Supabase Auth account, publishable key, shared finance repository and RLS. Owner-JWT Edge Functions handle bank and document workflows; the CLI has no admin key, service-role key, raw SQL endpoint or remote command server.
 
 ## Install
 
@@ -279,10 +279,54 @@ List returns metadata only, filtered by inclusive Swedish calendar dates. Show t
 
 ### Completeness and hand-off
 
-The report includes phase:"raw_ingest", from/to bill months, full ingested_message_ids plus ingested_documents metadata (even outside the requested window), expected_invoice_periods, unexplained_bank_payments, possible_klarna_settlements and counts. No body fields. Amounts in payment lists are integer öre. The invoice cycle is 15th through the following 14th; only closed periods are expected in PR A. All expected periods are missing until structured obligations are implemented in PR B. --uninterpreted currently returns every matching source document. There are no interpreted/ignored or outstanding-obligation counts yet.
+The report includes phase:"raw_ingest", from/to bill months, full ingested_message_ids plus ingested_documents metadata (even outside the requested window), expected_invoice_periods, unexplained_bank_payments, possible_klarna_settlements and counts. No body fields. Amounts in payment lists are integer öre. The invoice cycle is 15th through the following 14th; only closed periods are expected in PR A. In v2.3.0 all expected periods were missing. Starting in v2.4.0, obligations supply interpretation and settlement evidence; see below.
 
 Default window begins in the earliest month of the first ingested document, first matching Handelsbanken payment or August 2026, through the current Stockholm month. --from/--to override bill months. Primary payments match the normalized word Klarna; separate K* candidates are advisory, not automatically settled. Closed invoice gaps open blocking reviews; wider payment candidates open non-blocking reviews unless already covered by an open primary review. Re-running completeness does not duplicate reviews; confirmed missing periods reopen if still missing, while manually dismissed advisory candidates remain dismissed.
 
-Daily and after bank sync: run completeness, send only ingested_message_ids to Maza as the exclusion list, ask for new raw messages from the agreed sender/subject search (include Klarna's Swedish and international sender domains and support messages, not just klarna.com), then import the missing IDs. Start the backfill from August 2026. Preserve uncertain or non-invoice mail as raw evidence rather than filtering it out. Weekly, request a bounded sweep to catch missing sender variants. If a hash changes, ask Maza for the specific ID and compare privately; do not overwrite. Until PR B is available, stop at import and gap reporting: do not create fake obligations, settlements or accounting classifications.
+Daily and after bank sync: run completeness, send only ingested_message_ids to Maza as the exclusion list, ask for new raw messages from the agreed sender/subject search (include Klarna's Swedish and international sender domains and support messages, not just klarna.com), then import the missing IDs. Start the backfill from August 2026. Preserve uncertain or non-invoice mail as raw evidence rather than filtering it out. Weekly, request a bounded sweep to catch missing sender variants. If a hash changes, ask Maza for the specific ID and compare privately; do not overwrite. Interpret verified source evidence using obligations upsert (v2.4.0). Do not create fake obligations or settlements.
 
-Deployment: apply the source-document migration, then deploy documents-import and documents-completeness with the existing --use-api --no-verify-jwt pattern. Both independently require a valid owner Bearer token and use the public anon key with that JWT; no cron or privileged database client. No existing bank functions or client UI need changing.
+Deployment: apply the source-document migration, then deploy documents-import and documents-completeness with the existing --use-api --no-verify-jwt pattern. Both independently require a valid owner Bearer token and use the public anon key with that JWT; no cron or privileged database client. For v2.4.0 follow the additional deployment instructions below.
+
+
+## v2.4.0 — Structured obligations (Phase 2, PR B)
+
+Use raw ingested evidence to create or amend a monthly invoice, pay-now purchase, payment plan or explicit ignore record. These are structured interpretations supplied by the owner/Grok, not automated extraction.
+
+```sh
+mm documents list --uninterpreted --json
+mm obligations list --status partial --json
+mm obligations list --kind klarna_monthly_invoice --json
+mm obligations show OBLIGATION_UUID --json
+mm obligations upsert --file /private/path/obligation.json --note "Verified against source" --json
+mm documents completeness --json
+```
+
+Upsert accepts exactly one of --file or --data, and requires --note. Use private files with restricted permissions, never commit source evidence. A synthetic open invoice example:
+
+```json
+{
+  "kind": "klarna_monthly_invoice",
+  "status": "open",
+  "period_start": "2026-09-15",
+  "period_end": "2026-10-14",
+  "charge_date": "2026-10-28",
+  "total_ore": 123400,
+  "sources": [{"message_id": "<synthetic@example.invalid>", "role": "primary"}],
+  "lines": [{"kind": "purchase", "merchant": "Example merchant", "amount_ore": 123400, "order_date": "2026-10-01", "order_ref": "example-order"}],
+  "settlements": []
+}
+```
+
+Kinds: klarna_monthly_invoice, klarna_pay_now, klarna_payment_plan, ignore. Status: open, partial, settled, ignored. Currency is SEK; amounts are safe integer öre (decimal integer strings are accepted). Sources refer to already ingested provider message IDs, with roles primary, amendment, settlement_notice or supporting. Exactly one primary source for each non-ignored obligation; each source can belong to only one obligation. Line kinds: purchase, fee, discount, shipping, interest, other. Discounts are nonpositive; purchase/fee/shipping/interest amounts are nonnegative. Merchant is required, order date/reference optional; nonempty order references must be unique for the owner. Lines must sum exactly to total_ore. An ignore record requires ignored status, total_ore zero, ignore_reason and source evidence, with no lines or settlements.
+
+Each settlement specifies transaction_id (existing owned bank transaction UUID), amount_ore (exact full expense amount), and kind (klarna_direct_charge, klarna_invoice_payment or klarna_instalment). No split allocations of a single bank row. Open means no payment, partial means positive payments below total, settled means payments equal total. An already reconciled bank link, bill payment or liability-linked transaction must be reviewed and released through the appropriate existing workflow before obligation settlement. Never create a manual transaction just to satisfy validation. Income-direction refunds are deferred and flagged for review rather than silently treated as settlements.
+
+For an amendment include the existing obligation ID (obligation_id) and the complete cumulative sources, lines and settlements, including previously accepted entries; append new evidence such as a fee line and a later payment. Existing evidence cannot be removed or silently rewritten. Repeating an accepted amendment with its id does not create duplicates. Retain the returned id and use show before amending. A hard validation failure rejects the entire write with a safe error. Review items are resolved only when their evidence is covered. No bank-to-bank link is invented for settlement. The API determines the owner from the JWT, never caller-supplied user_id.
+
+### Accounting and completeness
+
+Settlement rows stay in raw transactions, but contribute zero economic income/expense. Economic spend comes from the obligation lines, including pay-now purchases. Line dates use order_date, then charge_date, then period_end, then primary source received date in Stockholm. Grouping by counterparty uses merchant; category/tag breakdowns use other/Untagged for lines without a bank classification. Export includes the four structured obligation tables and the dated obligation_spend projection. Date filters apply to transactions and projected spending; associated obligation evidence is retained for context. Do not sum raw bank debits, obligation totals and obligation lines together. Generic query/export may read the four obligation tables but cannot mutate them; source_documents remains excluded. Explicit document show --body is the only CLI raw-body path.
+
+Completeness reports actual present/missing invoice periods, interpreted/ignored/uninterpreted documents, open obligations and remaining amounts, and unmatched primary/advisory bank payments. Do not mark missing evidence as ignored merely to clear the queue. Run after imports and bank sync. Reopen definite gaps only while the evidence remains missing, and preserve dismissed advisory reviews. Resolve verified obligations with upsert, not direct transaction role edits. Cash forecasting/payday reserve logic is unchanged in this slice; dedicated obligation UI and optional parser are deferred.
+
+Apply the v2.4.0 migration before deploying obligations-upsert and the updated documents-completeness. Redeploy bank-sync and bank-callback to use the current reconciliation helpers. Update CLI and clients to v2.4.0 before trusting economic totals; older binaries do not include obligation lines. Use the same owner session and no privileged key.

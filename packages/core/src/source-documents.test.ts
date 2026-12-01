@@ -58,3 +58,24 @@ describe("PR A completeness",()=>{
    expect(buildDocumentCompleteness([],[],[],[],"2026-12-01").report.from).toBe("2026-08");
  });
 });
+
+describe("PR B completeness",()=>{
+ it("tracks present October, missing November, ignored mail, open obligations and unmatched bank payments",async()=>{
+   const [prepared]=await prepareSourceDocuments(input);
+   const doc:SourceDocument={...prepared!,id:"invoice-doc",user_id:"owner",provider:"outlook_email",created_at:"2026-10-15T06:22:00Z",updated_at:"2026-10-15T06:22:00Z",ingested_at:"2026-10-15T06:22:00Z"};
+   const docs=[doc,{...doc,id:"ignored-doc",provider_message_id:"synthetic-ignored"},{...doc,id:"new-doc",provider_message_id:"synthetic-new"}];
+   const tx=(id:string,description:string):CompletenessPayment=>({id,description,bank_account_id:"hb",transaction_date:"2026-11-20",direction:"expense",amount_ore:50000});
+   const plan=buildDocumentCompleteness(docs,[tx("matched","K*Klarna"),tx("primary","Klarna*SyntheticShop"),tx("possible","K*SyntheticShop")],[{id:"hb",connection_id:"h"}],[{id:"h",aspsp_name:"Handelsbanken",aspsp_country:"SE"}],"2026-12-01",{from:"2026-10"},{
+     obligations:[{id:"invoice",kind:"klarna_monthly_invoice",status:"partial",period_start:"2026-09-15",period_end:"2026-10-14",total_ore:123400},{id:"ignored",kind:"ignore",status:"ignored",period_start:null,period_end:null,total_ore:0}],
+     sources:[{obligation_id:"invoice",source_document_id:"invoice-doc"},{obligation_id:"ignored",source_document_id:"ignored-doc"}],
+     settlements:[{obligation_id:"invoice",transaction_id:"matched",amount_ore:50000}],
+   });
+   expect(plan.report.expected_invoice_periods).toEqual([{period_start:"2026-09-15",period_end:"2026-10-14",status:"present",obligation_id:"invoice"},{period_start:"2026-10-15",period_end:"2026-11-14",status:"missing"}]);
+   expect(plan.report.counts).toMatchObject({ingested:3,interpreted:1,ignored:1,uninterpreted:1,missing_periods:1});
+   expect(plan.report.open_obligations[0]).toMatchObject({remaining_ore:73400});
+   expect(plan.report.uninterpreted_documents.map(d=>d.id)).toEqual(["new-doc"]);
+   expect(plan.report.unexplained_bank_payments.map(p=>p.id)).toEqual(["primary"]);
+   expect(plan.report.possible_klarna_settlements.map(p=>p.id)).toEqual(["possible"]);
+   expect(plan.reviews.filter(r=>r.type==="missing_klarna_invoice")).toHaveLength(1);
+ });
+});

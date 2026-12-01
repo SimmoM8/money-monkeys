@@ -52,7 +52,7 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
     }
     case "overview": {
       const data = await repository.load();
-      return { kind: command.kind, data: buildOverview(data.bills, data.transactions, today) };
+      return { kind: command.kind, data: buildOverview(data.bills, data.transactions, today,data.obligationLines) };
     }
     case "bills-list": {
       const data = await repository.load();

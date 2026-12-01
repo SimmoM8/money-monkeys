@@ -1,3 +1,4 @@
+import type { ObligationSpend } from "./obligations";
 import type { Transaction } from "./database";
 import { monthBounds } from "./dates";
 import { checkedAdd } from "./money";
@@ -9,7 +10,7 @@ export function transactionsForMonth(transactions: readonly Transaction[], month
     .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date) || a.id.localeCompare(b.id));
 }
 
-export function monthlySummary(transactions: readonly Transaction[], month: string) {
+export function monthlySummary(transactions: readonly Transaction[], month: string, lines:readonly ObligationSpend[]=[]) {
   let incomeOre = 0;
   let expenseOre = 0;
   const rows = transactionsForMonth(transactions, month);
@@ -18,6 +19,8 @@ export function monthlySummary(transactions: readonly Transaction[], month: stri
     incomeOre = checkedAdd(incomeOre, amounts.incomeOre);
     expenseOre = checkedAdd(expenseOre, amounts.expenseOre);
   }
-  const accounting = transactionAccountingTotals(rows);
+  const lineSpend=lines.filter(line=>line.spend_date.slice(0,7)===month);
+  const accounting = transactionAccountingTotals(rows,lineSpend);
+  expenseOre=checkedAdd(expenseOre,accounting.obligationSpendOre);
   return { incomeOre, expenseOre, netOre: checkedAdd(incomeOre, -expenseOre), ...(accounting.unresolvedCount ? { unresolvedCount: accounting.unresolvedCount, unresolvedIncomeOre: accounting.unresolvedIncomeOre, unresolvedExpenseOre: accounting.unresolvedExpenseOre } : {}) };
 }

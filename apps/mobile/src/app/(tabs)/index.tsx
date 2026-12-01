@@ -21,7 +21,7 @@ export default function Overview() {
     } catch { setSignOutError("Could not sign out. Try again."); }
     finally { setSigningOut(false); }
   }
-  const overview = snapshot ? buildOverview(snapshot.bills, snapshot.transactions, today) : null;
+  const overview = snapshot ? buildOverview(snapshot.bills, snapshot.transactions, today,snapshot.obligationLines) : null;
   return <Page refresh={() => void refresh()} refreshing={busy}>
     <Text style={styles.muted}>YOUR MONEY · {today.slice(0, 7)} · SEK</Text><Text accessibilityRole="header" style={styles.title}>Overview</Text>
     <ErrorText message={error || signOutError} />

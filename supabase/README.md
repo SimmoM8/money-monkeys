@@ -61,3 +61,17 @@ supabase functions deploy documents-completeness --use-api --no-verify-jwt
 ```
 
 Both functions verify the user JWT, then use an RLS-scoped client with the platform-provided SUPABASE_URL and SUPABASE_ANON_KEY. No cron authentication or additional secrets. See docs/GROK.md for the command contracts and PR A limitations.
+
+
+## v2.4.0 obligations
+
+Apply `migrations/20261201020000_v2_4_obligations.sql` once after the v2.3.0 source-document migration. New obligation tables expose owner-filtered SELECT only; the fixed, owner-bound transactional RPC enforces write invariants. Test `tests/v2_4_obligations.sql` against a disposable migrated database, never live owner data.
+
+```sh
+supabase functions deploy obligations-upsert --use-api --no-verify-jwt
+supabase functions deploy documents-completeness --use-api --no-verify-jwt
+supabase functions deploy bank-sync --use-api --no-verify-jwt
+supabase functions deploy bank-callback --use-api --no-verify-jwt
+```
+
+The two document/obligation endpoints independently verify the caller's owner JWT and use that JWT for database calls. No additional keys or Microsoft integration. Update CLI and apps before relying on line-based economic totals.

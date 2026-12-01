@@ -1,3 +1,4 @@
+import type { ObligationSpend } from "./obligations";
 import { economicAmounts } from "./reconciliation";
 import type { Category, CategoryInsert, CategoryKind, Subscription, SubscriptionInsert, Debt, DebtInsert, Transaction, IncomeSource, IncomeSourceInsert } from "./database";
 import { requireDate, daysInMonth } from "./dates";
@@ -125,7 +126,7 @@ export function debtDueDate(debt: Debt, month: string): string {
   return month + "-" + String(Math.min(debt.due_day, daysInMonth(Number(month.slice(0,4)), Number(month.slice(5,7))))).padStart(2, "0");
 }
 
-export function categoryTotals(transactions: readonly Transaction[], month: string) {
+export function categoryTotals(transactions: readonly Transaction[], month: string,lines:readonly ObligationSpend[]=[]) {
   const totals = new Map<string, { key: string; incomeOre: number; expenseOre: number }>();
   for (const row of transactionsForMonth(transactions, month)) {
     const amounts = economicAmounts(row);
@@ -134,6 +135,10 @@ export function categoryTotals(transactions: readonly Transaction[], month: stri
     total.incomeOre = checkedAdd(total.incomeOre, amounts.incomeOre);
     total.expenseOre = checkedAdd(total.expenseOre, amounts.expenseOre);
     totals.set(row.category, total);
+  }
+  for(const line of lines.filter(l=>l.spend_date.slice(0,7)===month)){
+    const total=totals.get("other")??{key:"other",incomeOre:0,expenseOre:0};
+    total.expenseOre=checkedAdd(total.expenseOre,line.amount_ore);totals.set("other",total);
   }
   return [...totals.values()].sort((a,b) => a.key.localeCompare(b.key));
 }

@@ -1,4 +1,4 @@
-import { createFinanceRepository, swedenToday, DocumentConflictError, DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR } from "@money-monkeys/core";
+import { OBLIGATION_ERRORS, createFinanceRepository, swedenToday, DocumentConflictError, DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR } from "@money-monkeys/core";
 import { parseArgs, HELP } from "./args";
 import { parseV2, executeV2, V2_HELP, type V2Command } from "./v2";
 import { executeFinance, type Result } from "./commands";
@@ -7,7 +7,8 @@ import { authClient, login, logout, restore } from "./auth";
 import { configDirectory, readConfig, withSessionLock } from "./session-store";
 
 // Never emit raw SDK, filesystem or network errors: they can contain credentials.
-const SAFE_ERRORS = new Set([
+const SAFE_ERRORS = new Set<string>([
+  ...OBLIGATION_ERRORS,
   DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR, "Authentication required.", "Could not read document JSON file.",
   "CLI config directory must be owned by you and have mode 700.",
   "Could not open private CLI file.", "CLI files must be owned by you, regular files with mode 600.",

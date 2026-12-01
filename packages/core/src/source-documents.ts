@@ -106,31 +106,57 @@ export function klarnaSeInvoicePeriodsBetween(from:string,to:string,today:string
 export type CompletenessPayment = {id:string;bank_account_id?:string|null;direction:string;amount_ore:number;transaction_date:string;description:string;counterparty?:string|null;raw_description?:string|null;accounting_role?:string|null};
 export type CompletenessAccount = {id:string;connection_id:string};
 export type CompletenessConnection = {id:string;aspsp_name:string;aspsp_country:string};
-export type DocumentGapReview={item_key:string;type:"missing_klarna_invoice"|"klarna_possible_settlement";transaction_ids:string[];question:string;suggestion:Record<string,string>;blocking:boolean};
-export function buildDocumentCompleteness(documents:readonly DocumentMetadata[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={}){
+export type DocumentGapReview={item_key:string;type:"missing_klarna_invoice"|"klarna_possible_settlement"|"uninterpreted_source_document"|"klarna_refund_unmodelled"|"unmatched_klarna_payment";transaction_ids:string[];question:string;suggestion:Record<string,string>;blocking:boolean};
+export type CompletenessObligations={
+ obligations:readonly {id:string;kind:string;status:string;period_start:string|null;period_end:string|null;total_ore:number}[];
+ sources:readonly {obligation_id:string;source_document_id:string}[];
+ settlements:readonly {obligation_id:string;transaction_id:string;amount_ore:number}[];
+};
+export function buildDocumentCompleteness(documents:readonly DocumentMetadata[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={},structured?:CompletenessObligations){
   validateDocumentRange(range.from,range.to,true);
   if(!documentDate(today))throw new Error(DOCUMENT_RANGE_ERROR);
   const normalize=(text:string)=>text.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
   const hb=new Set(connections.filter(c=>c.aspsp_country==="SE"&&/\bhandelsbanken\b/u.test(normalize(c.aspsp_name))).map(c=>c.id));
   const hbAccounts=new Set(accounts.filter(a=>hb.has(a.connection_id)).map(a=>a.id));
-  const primary:CompletenessPayment[]=[],possible:CompletenessPayment[]=[];
+  const primary:CompletenessPayment[]=[],possible:CompletenessPayment[]=[],refunds:CompletenessPayment[]=[];
+  const settledIds=new Set(structured?.settlements.map(s=>s.transaction_id)??[]);
+  const evidenceDates:string[]=[];
   for(const row of transactions){
-    if(row.direction!=="expense"||!hbAccounts.has(row.bank_account_id??"")||row.accounting_role==="settlement")continue;
+    if(!hbAccounts.has(row.bank_account_id??""))continue;
     const text=normalize([row.counterparty,row.description,row.raw_description].filter(Boolean).join(" "));
+    const primaryMatch=/\bklarna\b/u.test(text),possibleMatch=/\bk\*/u.test(text);
+    if(row.direction==="expense"&&(primaryMatch||possibleMatch))evidenceDates.push(row.transaction_date);
+    if(settledIds.has(row.id)||row.accounting_role==="settlement")continue;
+    if(row.direction!=="expense"){if(structured&&row.direction==="income"&&primaryMatch)refunds.push(row);continue;}
     if(/\bklarna\b/u.test(text))primary.push(row);
     else if(/\bk\*/u.test(text))possible.push(row);
   }
-  const earliest=["2026-08-01",today,...documents.map(d=>stockholmDocumentDate(new Date(d.received_at))),...primary.map(p=>p.transaction_date),...possible.map(p=>p.transaction_date)].sort()[0]!;
+  const earliest=["2026-08-01",today,...documents.map(d=>stockholmDocumentDate(new Date(d.received_at))),...evidenceDates].sort()[0]!;
   const from=range.from??earliest.slice(0,7),to=range.to??today.slice(0,7);
   validateDocumentRange(from,to,true);
   const inRange=(row:CompletenessPayment)=>row.transaction_date.slice(0,7)>=from&&row.transaction_date.slice(0,7)<=to;
   // Explicit projection: no raw document bodies or unrelated database fields in the report.
   const ingested=documents.map(d=>({id:d.id,message_id:d.provider_message_id,provider_message_id:d.provider_message_id,content_hash:d.content_hash,sender:d.sender,subject:d.subject,received_at:d.received_at}));
   const payment=(row:CompletenessPayment)=>({id:row.id,transaction_date:row.transaction_date,amount_ore:row.amount_ore,description:row.description,counterparty:row.counterparty??null});
-  const periods=klarnaSeInvoicePeriodsBetween(from,to,today),unexplained=primary.filter(inRange).map(payment),possibles=possible.filter(inRange).map(payment);
+  const invoices=structured?.obligations.filter(o=>o.kind==="klarna_monthly_invoice")??[];
+  const latestPeriod=invoices.map(o=>o.period_end??"").sort().at(-1)??"";
+  const cutoff=latestPeriod>=today?new Date(Date.parse(latestPeriod+"T00:00:00Z")+86400000).toISOString().slice(0,10):today;
+  const periods=klarnaSeInvoicePeriodsBetween(from,to,cutoff).map(p=>{
+    const invoice=invoices.find(o=>o.period_start===p.period_start&&o.period_end===p.period_end);
+    return invoice?{...p,status:"present" as const,obligation_id:invoice.id}:p;
+  });
+  const unexplained=primary.filter(inRange).map(payment),possibles=possible.filter(inRange).map(payment);
+  const cited=new Map(structured?.sources.map(s=>[s.source_document_id,s.obligation_id])??[]);
+  const ignored=new Set(structured?.obligations.filter(o=>o.status==="ignored").map(o=>o.id)??[]);
+  const uninterpreted=ingested.filter(d=>!cited.has(d.id));
+  const missing=periods.filter(p=>p.status==="missing");
+  const open_obligations=(structured?.obligations??[]).filter(o=>o.status==="open"||o.status==="partial").map(o=>{const settled_ore=structured!.settlements.filter(s=>s.obligation_id===o.id).reduce((sum,s)=>sum+s.amount_ore,0);return {...o,settled_ore,remaining_ore:o.total_ore-settled_ore};});
   const reviews:DocumentGapReview[]=[
-    ...periods.map(p=>({item_key:"missing_klarna_invoice:"+p.period_start+":"+p.period_end,type:"missing_klarna_invoice" as const,transaction_ids:[],question:"Closed Klarna invoice period has no recorded obligation. Verify source evidence when interpretation is available.",suggestion:{period_start:p.period_start,period_end:p.period_end},blocking:true})),
+    ...missing.map(p=>({item_key:"missing_klarna_invoice:"+p.period_start+":"+p.period_end,type:"missing_klarna_invoice" as const,transaction_ids:[],question:"Closed Klarna invoice period has no recorded obligation. Verify the source evidence.",suggestion:{period_start:p.period_start,period_end:p.period_end},blocking:true})),
+    ...(structured?uninterpreted.map(d=>({item_key:"uninterpreted:"+d.provider_message_id,type:"uninterpreted_source_document" as const,transaction_ids:[],question:"Source document has no interpretation yet.",suggestion:{source_document_id:d.id},blocking:false})):[]),
+    ...(structured?unexplained.map(p=>({item_key:"unmatched_klarna_payment:"+p.id,type:"unmatched_klarna_payment" as const,transaction_ids:[p.id],question:"Klarna payment has no obligation settlement. Verify source evidence.",suggestion:{transaction_id:p.id},blocking:true})):[]),
+    ...refunds.filter(inRange).map(p=>({item_key:"klarna_refund_unmodelled:"+p.id,type:"klarna_refund_unmodelled" as const,transaction_ids:[p.id],question:"Possible Klarna bank refund. Income-direction settlements are not modelled yet.",suggestion:{transaction_id:p.id},blocking:true})),
     ...possibles.map(p=>({item_key:"klarna_possible_settlement:"+p.id,type:"klarna_possible_settlement" as const,transaction_ids:[p.id],question:"Possible Klarna instalment payment. Verify the source before assigning a settlement.",suggestion:{transaction_id:p.id},blocking:false})),
   ];
-  return {report:{phase:"raw_ingest" as const,from,to,ingested_message_ids:ingested.map(d=>d.provider_message_id),ingested_documents:ingested,expected_invoice_periods:periods,unexplained_bank_payments:unexplained,possible_klarna_settlements:possibles,counts:{ingested:ingested.length,missing_periods:periods.length,unexplained_primary_payments:unexplained.length,possible_klarna_payments:possibles.length}},reviews};
+  return {report:{phase:structured?"obligations" as const:"raw_ingest" as const,from,to,ingested_message_ids:ingested.map(d=>d.provider_message_id),ingested_documents:ingested,expected_invoice_periods:periods,unexplained_bank_payments:unexplained,possible_klarna_settlements:possibles,uninterpreted_documents:uninterpreted,open_obligations,counts:{ingested:ingested.length,interpreted:ingested.filter(d=>cited.has(d.id)&&!ignored.has(cited.get(d.id)!)).length,ignored:ingested.filter(d=>ignored.has(cited.get(d.id)??"")).length,uninterpreted:uninterpreted.length,missing_periods:missing.length,unexplained_primary_payments:unexplained.length,possible_klarna_payments:possibles.length}},reviews};
 }

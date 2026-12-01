@@ -1,8 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
- createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type ReconciliationTransaction, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
+import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
+ createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | {kind:"obligations-upsert";note:string;file?:string;payload?:unknown}
+ | {kind:"obligations-list";status?:ObligationStatus;obligationKind?:ObligationKind}
+ | {kind:"obligations-show";id:string}
  | {kind:"documents-import";file?:string;payload?:unknown}
  | {kind:"documents-list";from?:string;to?:string;uninterpreted:boolean}
  | {kind:"documents-show";messageId:string;body:boolean}
@@ -10,7 +13,7 @@ export type V2Command =
  | { kind:"reconcile-run"; dryRun:boolean }
  | { kind:"reconcile-report"; month?:string }
  | { kind:"review-show"; id:string }
- | { kind:"review-resolve"; id:string; action:"confirm"|"reject"|"relink"; note:string; linkId?:string; draft?:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[]} | {role:Exclude<AccountingRole,"ignored_duplicate">;liability_account_id?:string} }
+ | { kind:"review-resolve"; id:string; action:"confirm"|"reject"|"relink"; note:string; linkId?:string; draft?:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[]} | {role:Exclude<AccountingRole,"ignored_duplicate"|"settlement">;liability_account_id?:string} }
  | { kind:"links-list" }
  | { kind:"links-create"; note:string; draft:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids:string[]}; linkId?:string }
  | { kind:"links-delete"; id:string; note:string }
@@ -24,10 +27,13 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
+ "obligations upsert --file PATH | --data JSON --note TEXT",
+ "obligations list [--status open|partial|settled|ignored] [--kind KIND]",
+ "obligations show UUID",
  "documents import --file PATH | --data JSON (prefer a private file; never mix RFC 5322 Message-ID and Outlook item ID namespaces)",
  "documents list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--uninterpreted]",
  "documents show MESSAGE_ID [--body] (bodies only with explicit --body)",
- "documents completeness [--from YYYY-MM] [--to YYYY-MM] (send ingested_message_ids to Maza; import only missing mail; interpretation follows in PR B)",
+ "documents completeness [--from YYYY-MM] [--to YYYY-MM] (send ingested_message_ids to Maza; import only missing mail; interpret missing documents with obligations upsert)",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
  "summary --by category|tag|counterparty|month [--from DATE] [--to DATE]",
@@ -45,7 +51,7 @@ function objectJson(text:string) {
 export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -84,6 +90,25 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ if(top==="obligations"){
+   if(action==="upsert"){
+     const flags=options(["file","data","note"]),file=flags.get("file"),raw=flags.get("data"),note=flags.get("note");
+     if((file===undefined)===(raw===undefined))throw new Error("Provide exactly one of --file or --data.");
+     if(!note||!note.trim()||note.length>2000)throw new Error("Obligation note is required.");
+     if(file!==undefined)return {kind:"obligations-upsert",file,note};
+     let payload:unknown;try{payload=JSON.parse(raw!);}catch{throw new Error("Invalid obligation.");}
+     if(!payload||typeof payload!=="object"||Array.isArray(payload))throw new Error("Invalid obligation.");
+     validateObligationUpsert({...payload,note});
+     return {kind:"obligations-upsert",payload,note};
+   }
+   if(action==="show"){const id=requireId(take());options([]);return {kind:"obligations-show",id};}
+   if(action==="list"){
+     const flags=options(["kind","status"]),kind=flags.get("kind"),status=flags.get("status");
+     if(kind!==undefined&&!(OBLIGATION_KINDS as readonly string[]).includes(kind)||status!==undefined&&!(OBLIGATION_STATUSES as readonly string[]).includes(status))throw new Error("Invalid obligation.");
+     return {kind:"obligations-list",...(kind?{obligationKind:kind as ObligationKind}:{}),...(status?{status:status as ObligationStatus}:{})};
+   }
+   throw new Error("Unknown command.");
+ }
  if(top==="documents"){
    if(action==="import"){
      const flags=options(["file","data"]),file=flags.get("file"),raw=flags.get("data");
@@ -134,7 +159,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const role=flags.get("role"),liability=flags.get("liability-account"),link=flags.get("link");
    if(role!==undefined&&!["spend","income","transfer","debt_repayment","refund"].includes(role))throw new Error("Invalid accounting role.");
    if(role&&link||decision!=="confirm"&&(role||liability)||liability&&!role||decision!=="relink"&&["kind","source","target","mirror"].some(key=>flags.get(key)!==undefined))throw new Error("Invalid review options.");
-   const draft=decision==="relink"?readDraft(flags):role?{role:role as Exclude<AccountingRole,"ignored_duplicate">,...(liability?{liability_account_id:requireId(liability)}:{})}:undefined;
+   const draft=decision==="relink"?readDraft(flags):role?{role:role as Exclude<AccountingRole,"ignored_duplicate"|"settlement">,...(liability?{liability_account_id:requireId(liability)}:{})}:undefined;
    return {kind:"review-resolve",id,action:decision,note:note(flags),...(link?{linkId:requireId(link)}:{}),...(draft?{draft}:{})};
  }
  if(top==="bank"&&(action==="status"||action==="sync")){options([]);return {kind:action==="status"?"bank-status":"bank-sync"};}
@@ -147,8 +172,15 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  throw new Error("Unknown command.");
 }
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
- const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId);
+ const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId),obligations=createObligationRepository(client,userId);
  switch(command.kind){
+ case "obligations-upsert":{
+   let input=command.payload;
+   if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
+   return obligations.upsert(input,command.note);
+ }
+ case "obligations-list":return obligations.list({...(command.status?{status:command.status}:{}),...(command.obligationKind?{kind:command.obligationKind}:{})});
+ case "obligations-show":return obligations.show(command.id);
  case "documents-import":{
    let input=command.payload;
    if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
@@ -165,11 +197,20 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
  case "links-create":return reconcile.decide({action:command.linkId?"relink":"create",note:command.note,author:"grok",draft:command.draft,...(command.linkId?{linkId:command.linkId}:{})});
  case "links-delete":return reconcile.decide({action:"reject",linkId:command.id,note:command.note,author:"grok"});
  case "query":return {table:command.table,rows:await data.read(command.table,command.spec)};
- case "export":return Object.fromEntries(await Promise.all(DATA_TABLES.map(async table=>[table,await data.read(table,table==="transactions"?{where:dateFilters(command.from,command.to)}:{})])));
+ case "export":{
+   const snapshot=await obligations.accounting();
+   const inRange=(date:string)=>(!command.from||date>=command.from)&&(!command.to||date<=command.to);
+   const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
+   const included={transactions:tx,obligations:snapshot.obligations,obligation_sources:snapshot.obligation_sources,obligation_lines:snapshot.obligation_lines,obligation_settlements:snapshot.obligation_settlements};
+   const rest=Object.fromEntries(await Promise.all(DATA_TABLES.filter(table=>!Object.hasOwn(included,table)).map(async table=>[table,await data.read(table)])));
+   return {...rest,...included,obligation_spend:lines,accounting:transactionAccountingTotals(tx,lines)};
+ }
  case "summary":{
-   const tx=await data.read("transactions",{where:dateFilters(command.from,command.to)});
+   const snapshot=await obligations.accounting();
+   const inRange=(date:string)=>(!command.from||date>=command.from)&&(!command.to||date<=command.to);
+   const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
    const [tags,links]=command.by==="tag"?await Promise.all([data.read("tags"),data.read("entity_tags")]):[[],[]];
-   return {by:command.by,rows:summarize(tx,command.by,tags,links),accounting:transactionAccountingTotals(tx as unknown as ReconciliationTransaction[])};
+   return {by:command.by,rows:summarize(tx as unknown as DataRow[],command.by,tags,links,lines),accounting:transactionAccountingTotals(tx,lines)};
  }
  case "create":case "update":return {table:command.table,row:await data.write(command.table,command.payload,command.id)};
  case "remove":await data.remove(command.table,command.id);return {table:command.table,id:command.id};
