@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1 — Full-history bank backfill
+
+- Request up to 24 calendar months of booked transactions with Enable Banking's longest strategy on first sync and once for existing connections.
+- Follow continuation keys through empty pages; mark completed backfills in connection metadata without losing existing metadata. Retry incomplete fetches and preserve existing deduplication and reconciliation.
+- Keep seven-day overlapping incremental syncs after backfill. Server-only deployment; no additional migration or client rebuild required.
+
+
 ## 2.2.0 — Independent bank connections and workspace refresh
 
 - Separate Add bank, Renew/Reconnect, per-bank Sync, Sync all and confirmed Disconnect. Consent completion atomically preserves connection and account history.

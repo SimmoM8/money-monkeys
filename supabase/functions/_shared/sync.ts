@@ -3,6 +3,7 @@ import { bankAmountOre, mapBankTransaction, deduplicateBankRows, type BankTransa
 
 import { selectSyncConnections } from "../../../packages/core/src/bank-lifecycle.ts";
 import { reconcileOwner } from "./reconcile.ts";
+import { transactionHistoryRequest, transactionPages, completedHistoryMetadata, type ConnectionMetadata, type TransactionPage } from "./transaction-history.ts";
 
 type Connection = { disconnected_at:string|null; aspsp_name:string; id:string; user_id:string; session_id:string; status:string; valid_until:string; last_synced_at:string|null };
 type Account = { last_transaction_sync_at:string|null; id:string; external_uid:string; currency:string; include_balance:boolean };
@@ -30,8 +31,10 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
     }
     const token=crypto.randomUUID();
     const claimed=check(await db.from("bank_connections").update({sync_token:token,sync_until:new Date(Date.now()+600000).toISOString()})
-      .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).is("disconnected_at",null).neq("status","setup_failed").or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id"));
+      .eq("user_id",userId).eq("id",id).eq("session_id",connection.session_id).is("disconnected_at",null).neq("status","setup_failed").or("sync_until.is.null,sync_until.lt."+new Date().toISOString()).select("id,metadata"));
     if(!claimed?.length){results.push({id,status:"busy",imported:0,skipped:0});continue;}
+    // Read metadata from the claimed row, not the pre-lease connection snapshot.
+    const metadata:ConnectionMetadata=claimed[0]!.metadata??{};
     let imported=0,skipped=0,identityWarning=false;
     try {
       // Learn provider alternative hashes before importing, so previously renewed accounts can be repaired without fresh consent.
@@ -43,8 +46,9 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
         }
       }catch{identityWarning=true;}
       const accounts=await pages<Account>(offset=>db.from("bank_accounts").select("id,external_uid,currency,include_balance,last_transaction_sync_at").eq("user_id",userId).eq("connection_id",id).eq("active",true).is("merged_into_account_id",null).order("id").range(offset,offset+199));
+      let completedAccounts=0,fetchedFullHistory=false;
       for(const account of accounts) {
-        const from=new Date(account.last_transaction_sync_at ? Date.parse(account.last_transaction_sync_at)-7*86400000 : now.getTime()-90*86400000).toISOString().slice(0,10);
+        const request=transactionHistoryRequest(now,metadata,account.last_transaction_sync_at);
         const aliases=await pages<{id:string}>(offset=>db.from("bank_accounts").select("id").eq("user_id",userId).eq("connection_id",id).eq("merged_into_account_id",account.id).order("id").range(offset,offset+199));
         const accountIds=[account.id,...aliases.map(a=>a.id)];
         if(account.currency!=="SEK"){
@@ -57,13 +61,7 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
         const booked=["ITBD","CLBD"].map(type=>balances.balances.find(b=>b.balance_type===type && b.balance_amount.currency==="SEK")).find(Boolean);
         check(await db.from("bank_accounts").update({reported_booked_balance_ore:booked?bankAmountOre(booked.balance_amount.amount):null,booked_balance_at:booked?new Date().toISOString():null,last_balance_ore:selected?bankAmountOre(selected.balance_amount.amount):null,balance_at:selected?new Date().toISOString():null}).eq("user_id",userId).eq("id",account.id));
         const gaps=new Map<string,{count:number;observation:Record<string,unknown>}>();
-        let continuation:string|null=null;
-        const seen=new Set<string>();
-        for(let page=0;;page++) {
-          if(page>=100)throw new Error("Bank pagination limit reached.");
-          const params=new URLSearchParams({date_from:from,date_to:now.toISOString().slice(0,10),transaction_status:"BOOK"});
-          if(continuation)params.set("continuation_key",continuation);
-          const data=await bank<{transactions:BankTransaction[];continuation_key?:string|null}>(path+"/transactions?"+params.toString());
+        for await(const data of transactionPages<BankTransaction>(request.params,params=>bank<TransactionPage<BankTransaction>>(path+"/transactions?"+params.toString()))) {
           const mapped=[];
           for(const tx of data.transactions){
             let row;
@@ -115,14 +113,15 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
             const saved=check(await db.from("transactions").upsert(newRows.slice(offset,offset+200),{onConflict:"user_id,bank_account_id,external_id",ignoreDuplicates:true}).select("id"));
             imported+=saved?.length??0;
           }
-          continuation=data.continuation_key??null;
-          if(!continuation)break;
-          if(seen.has(continuation))throw new Error("Repeated bank continuation key.");
-          seen.add(continuation);
         }
         check(await db.from("bank_accounts").update({last_transaction_sync_at:now.toISOString()}).eq("user_id",userId).eq("id",account.id));
+        completedAccounts++;
+        fetchedFullHistory ||= request.fullHistory;
       }
-      check(await db.from("bank_connections").update({status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries need statement verification. See Review.":identityWarning?"Account identity verification could not complete. Retry sync before relying on duplicate checks.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+      // A failure above leaves the marker untouched, so the next sync retries the backfill.
+      const historyMetadata=completedHistoryMetadata(metadata,now,accounts.length,completedAccounts,fetchedFullHistory);
+      const finished=check(await db.from("bank_connections").update({...(historyMetadata?{metadata:historyMetadata}:{}),status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries need statement verification. See Review.":identityWarning?"Account identity verification could not complete. Retry sync before relying on duplicate checks.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token).select("id"));
+      if(finished?.length!==1)throw new Error("Bank sync lease changed.");
       results.push({id,status:"active",imported,skipped,...(identityWarning?{error:"Account identity verification incomplete."}:{})});
     } catch(e) {
       const status="error";
