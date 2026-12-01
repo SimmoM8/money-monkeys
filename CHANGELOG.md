@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0 — Obligations and settlement accounting (phase 2, PR B)
+
+- Owner-authenticated structured obligations, immutable source references, signed integer-öre lines and full-payment settlements. Atomic validation, append-only amendments and stable gap reviews.
+- Recognise settlement cash movements separately from obligation spending; reports, summaries, export and existing app totals include obligation lines once.
+- CLI obligations upsert/list/show and interpreted-document completeness. Source bodies remain outside generic exports. No mailbox connection or automated parser.
+
 ## 2.3.0 — Source documents (phase 2, PR A)
 
 - Owner-authenticated immutable Outlook email evidence import, canonical SHA-256 hashes, atomic batch idempotency and change/duplicate reviews.
