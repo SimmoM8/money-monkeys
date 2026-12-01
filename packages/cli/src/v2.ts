@@ -1,7 +1,12 @@
-import { DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
+import { readFile } from "node:fs/promises";
+import { createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type ReconciliationTransaction, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | {kind:"documents-import";file?:string;payload?:unknown}
+ | {kind:"documents-list";from?:string;to?:string;uninterpreted:boolean}
+ | {kind:"documents-show";messageId:string;body:boolean}
+ | {kind:"documents-completeness";from?:string;to?:string}
  | { kind:"reconcile-run"; dryRun:boolean }
  | { kind:"reconcile-report"; month?:string }
  | { kind:"review-show"; id:string }
@@ -19,6 +24,10 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
+ "documents import --file PATH | --data JSON (prefer a private file; never mix RFC 5322 Message-ID and Outlook item ID namespaces)",
+ "documents list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--uninterpreted]",
+ "documents show MESSAGE_ID [--body] (bodies only with explicit --body)",
+ "documents completeness [--from YYYY-MM] [--to YYYY-MM] (send ingested_message_ids to Maza; import only missing mail; interpretation follows in PR B)",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
  "summary --by category|tag|counterparty|month [--from DATE] [--to DATE]",
@@ -36,7 +45,7 @@ function objectJson(text:string) {
 export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -75,6 +84,23 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ if(top==="documents"){
+   if(action==="import"){
+     const flags=options(["file","data"]),file=flags.get("file"),raw=flags.get("data");
+     if((file===undefined)===(raw===undefined))throw new Error("Provide exactly one of --file or --data.");
+     if(file!==undefined)return {kind:"documents-import",file};
+     let payload:unknown;try{payload=JSON.parse(raw!);}catch{throw new Error(DOCUMENT_INVALID);}
+     return {kind:"documents-import",payload};
+   }
+   if(action==="show"){const messageId=requireMessageId(take()),flags=options(["body"],["body"]);return {kind:"documents-show",messageId,body:flags.get("body")==="true"};}
+   if(action==="list"||action==="completeness"){
+     const flags=options(action==="list"?["from","to","uninterpreted"]:["from","to"],["uninterpreted"]);
+     const from=flags.get("from"),to=flags.get("to");validateDocumentRange(from,to,action==="completeness");
+     const range={...(from!==undefined?{from}:{}),...(to!==undefined?{to}:{})};
+     return action==="list"?{kind:"documents-list",...range,uninterpreted:flags.get("uninterpreted")==="true"}:{kind:"documents-completeness",...range};
+   }
+   throw new Error("Unknown command.");
+ }
  const kinds=["klarna_direct_charge","klarna_invoice_payment","internal_transfer","duplicate"];
  const readDraft=(flags:ReturnType<typeof options>)=>{
    const kind=required(flags.get("kind"));
@@ -121,8 +147,16 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  throw new Error("Unknown command.");
 }
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
- const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId);
+ const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId);
  switch(command.kind){
+ case "documents-import":{
+   let input=command.payload;
+   if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
+   return documents.importDocuments(input);
+ }
+ case "documents-list":return documents.list(command);
+ case "documents-show":return documents.show(command.messageId,command.body);
+ case "documents-completeness":return documents.completeness({... (command.from?{from:command.from}:{}),...(command.to?{to:command.to}:{})});
  case "reconcile-run":return reconcile.run(today,command.dryRun);
  case "reconcile-report":return reconcile.report(command.month??today.slice(0,7));
  case "review-show":return reconcile.show(command.id);
