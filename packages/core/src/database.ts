@@ -1,5 +1,6 @@
 import type { AmountOre, TransactionDirection } from "./index";
 import type { AccountingRole, LinkKind, LinkStatus } from "./reconciliation";
+import type { SourceDocument } from "./source-documents";
 
 export type BillRecurrence = "none" | "monthly";
 export type BillStatus = "pending" | "paid" | "cancelled";
@@ -103,10 +104,11 @@ export type TransactionLink = Omit<CatalogOwned,"metadata"> & {kind:LinkKind;sou
 export type ReviewItem = Omit<CatalogOwned,"metadata"> & {item_key:string;type:string;transaction_ids:string[];link_id:string|null;question:string;suggestion:Metadata;blocking:boolean;status:"open"|"resolved"|"dismissed";resolution_notes:string|null;resolved_by:"auto"|"grok"|"user"|null};
 type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at:string}> = { Row:T; Insert:Omit<T,"id"|"user_id"|"created_at"|"updated_at"> & Partial<Pick<T,"id"|"user_id"|"created_at"|"updated_at">>; Update:Partial<Omit<T,"id"|"user_id"|"created_at"|"updated_at">>; Relationships:[] };
 
-/** Mirrors the v1 through v2.1 migrations. Regenerate/check against Supabase after applying it. */
+/** Mirrors the v1 through v2.3 source-document migrations. Regenerate/check against Supabase after applying it. */
 export type Database = {
   public: {
     Tables: {
+      source_documents: {Row:SourceDocument; Insert:Omit<SourceDocument,"id"|"user_id"|"created_at"|"updated_at"|"ingested_at"> & {user_id?:string}; Update:never; Relationships:[]};
       transaction_links: ExtraTable<TransactionLink>;
       review_items: ExtraTable<ReviewItem>;
       bank_connections: ExtraTable<BankConnection>;
@@ -146,6 +148,7 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      import_source_documents:{Args:{p_documents:Json};Returns:Json};
       reconcile_apply_plan: { Args: { p_user_id:string; p_plan:Json }; Returns:Json };
       reconcile_decide: { Args: { p_user_id:string;p_action:string;p_author:string;p_note:string;p_review_id?:string|null;p_link_id?:string|null;p_draft?:Json }; Returns:Json };
     };
