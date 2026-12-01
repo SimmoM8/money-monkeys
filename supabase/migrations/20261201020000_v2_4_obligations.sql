@@ -78,7 +78,7 @@ begin
  end if;
  select * into s from public.obligation_settlements where user_id=old.user_id and transaction_id=old.id;
  if tg_op='DELETE' then
-   if found then raise exception 'Settlement evidence cannot be deleted.';end if;
+   if pg_trigger_depth()=1 and (found or old.accounting_role='settlement') then raise exception 'Settlement evidence cannot be deleted.';end if;
    return old;
  end if;
  if found then
@@ -87,7 +87,7 @@ begin
       or new.id<>old.id or new.user_id<>old.user_id or new.amount_ore<>s.amount_ore or new.direction<>'expense'
       or new.bill_id is not null or new.bank_account_id is distinct from old.bank_account_id or new.transaction_date<>old.transaction_date
       or new.external_id is distinct from old.external_id then raise exception 'Settlement accounting is immutable.';end if;
- elsif new.accounting_role='settlement' then raise exception 'Settlement requires an obligation.';end if;
+ elsif old.accounting_role='settlement' or new.accounting_role='settlement' then raise exception 'Settlement requires an obligation.';end if;
  return new;
 end $$;
 create trigger protect_obligation_settlement before insert or update or delete on public.transactions for each row execute function private.protect_obligation_settlement();
@@ -124,8 +124,8 @@ begin
  o.kind:=p_obligation->>'kind';o.status:=p_obligation->>'status';o.currency:=coalesce(p_obligation->>'currency','SEK');
  o.total_ore:=private.obligation_amount(p_obligation->'total_ore');o.note:=p_obligation->>'note';o.ignore_reason:=p_obligation->>'ignore_reason';
  o.period_start:=(p_obligation->>'period_start')::date;o.period_end:=(p_obligation->>'period_end')::date;o.charge_date:=(p_obligation->>'charge_date')::date;
- if o.currency<>'SEK' then raise exception 'Currency must be SEK.' using errcode='22023';end if;
- if o.note is null or length(btrim(o.note)) not between 1 and 2000 then raise exception 'Obligation note is required.' using errcode='22023';end if;
+ if o.currency<>'SEK' or (p_obligation ? 'currency' and p_obligation->>'currency' is distinct from 'SEK') then raise exception 'Currency must be SEK.' using errcode='22023';end if;
+ if jsonb_typeof(p_obligation->'note') is distinct from 'string' or o.note is null or length(btrim(o.note)) not between 1 and 2000 then raise exception 'Obligation note is required.' using errcode='22023';end if;
  if o.kind is null or o.kind not in ('klarna_monthly_invoice','klarna_pay_now','klarna_payment_plan','ignore') or o.status is null or o.status not in ('open','partial','settled','ignored') then raise exception 'Invalid obligation.' using errcode='22023';end if;
  if (o.period_start>o.period_end) or (o.kind='klarna_monthly_invoice' and (o.period_start is null or o.period_end is null)) or not coalesce(isfinite(o.period_start),true) or not coalesce(isfinite(o.period_end),true) or not coalesce(isfinite(o.charge_date),true) then raise exception 'Invalid invoice period.' using errcode='22023';end if;
  if oid is not null then
@@ -146,7 +146,7 @@ begin
  if (o.kind<>'ignore' and primary_count<>1) or primary_count>1 then raise exception 'Exactly one primary source is required.' using errcode='22023';end if;
  for item in select value from jsonb_array_elements(p_obligation->'lines') loop
    n:=private.obligation_amount(item->'amount_ore');line_sum:=line_sum+n;
-   if item->>'kind' is null or item->>'kind' not in ('purchase','fee','discount','shipping','interest','other') or item->>'merchant' is null or length(btrim(item->>'merchant')) not between 1 and 200 or (item->>'kind'='discount' and n>0) or (item->>'kind' in ('purchase','fee','shipping','interest') and n<0) then raise exception 'Invalid obligation.' using errcode='22023';end if;
+   if item->>'kind' is null or item->>'kind' not in ('purchase','fee','discount','shipping','interest','other') or jsonb_typeof(item->'merchant') is distinct from 'string' or item->>'merchant' is null or length(btrim(item->>'merchant')) not between 1 and 200 or (item->>'kind'='discount' and n>0) or (item->>'kind' in ('purchase','fee','shipping','interest') and n<0) then raise exception 'Invalid obligation.' using errcode='22023';end if;
    if item->>'order_ref' is not null then
      if item->>'order_ref'=any(refs) or exists(select 1 from public.obligation_lines where user_id=u and order_ref=item->>'order_ref' and obligation_id is distinct from oid) then raise exception 'Order reference already used.' using errcode='22023';end if;
      refs:=array_append(refs,item->>'order_ref');
