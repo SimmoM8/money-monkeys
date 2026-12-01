@@ -1,3 +1,4 @@
+import { loadObligationAccounting } from "./obligation-repository";
 import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
@@ -14,17 +15,6 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
       const { data, error } = await client.from("bills").select("*").eq("user_id", userId)
         .order("id").range(offset, offset + PAGE_SIZE - 1);
       if (error) throw new Error("Could not load bills.");
-      rows.push(...data);
-      if (data.length < PAGE_SIZE) return rows;
-    }
-  }
-
-  async function listTransactions(): Promise<Transaction[]> {
-    const rows: Transaction[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      const { data, error } = await client.from("transactions").select("*").eq("user_id", userId)
-        .order("id").range(offset, offset + PAGE_SIZE - 1);
-      if (error) throw new Error("Could not load transactions.");
       rows.push(...data);
       if (data.length < PAGE_SIZE) return rows;
     }
@@ -101,8 +91,8 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
   }
 
   async function load() {
-    const [bills, transactions, managed, balance] = await Promise.all([listBills(), listTransactions(), catalog.loadCatalog(), loadBalance()]);
-    return { bills, transactions, ...managed, balance };
+    const [bills, accounting, managed, balance] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance()]);
+    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {
