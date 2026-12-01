@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { parseV2 } from "./v2";
+import { describe, expect, it, vi } from "vitest";
+import { parseV2, executeV2 } from "./v2";
+import type { MoneyMonkeysClient } from "@money-monkeys/core";
 import { renderResult } from "./output";
 const id="00000000-0000-4000-8000-000000000001";
 describe("v2 commands",()=>{
@@ -77,5 +78,23 @@ describe("structured obligation commands",()=>{
    }
    expect(()=>parseV2(["query","source_documents"])).toThrow();
    expect(()=>parseV2(["review","resolve",id,"--action","confirm","--role","settlement","--note","x"])).toThrow();
+ });
+});
+
+describe("structured spend summary and export",()=>{
+ it("returns line expenses once while preserving raw settlement evidence",async()=>{
+   const snapshot={transactions:[{id:"tx",user_id:"owner",description:"Synthetic payment",amount_ore:50000,direction:"expense",category:"other",transaction_date:"2026-11-20",accounting_role:"settlement",accounting_role_source:"grok"}],
+     lines:[{id:"line",obligation_id:"invoice",merchant:"Synthetic shop",amount_ore:50000,spend_date:"2026-10-12"}],
+     obligations:[{id:"invoice"}],obligation_sources:[{source_document_id:"doc",obligation_id:"invoice"}],obligation_lines:[{id:"line",amount_ore:50000}],obligation_settlements:[{transaction_id:"tx",amount_ore:50000}]};
+   const query={select:vi.fn(),eq:vi.fn(),order:vi.fn(),range:vi.fn().mockResolvedValue({data:[],error:null})};
+   query.select.mockReturnValue(query);query.eq.mockReturnValue(query);query.order.mockReturnValue(query);
+   const from=vi.fn().mockReturnValue(query),rpc=vi.fn().mockResolvedValue({data:snapshot,error:null});
+   const client={rpc,from} as unknown as MoneyMonkeysClient;
+   const summary=await executeV2({kind:"summary",by:"month"},client,"owner","2026-12-01");
+   expect(summary).toMatchObject({rows:[{key:"2026-10",expenseOre:50000}],accounting:{expenseOre:50000,settlementsOre:50000}});
+   const exported=await executeV2({kind:"export",from:"2026-11-01",to:"2026-11-30"},client,"owner","2026-12-01");
+   expect(exported).toMatchObject({transactions:snapshot.transactions,obligation_lines:snapshot.obligation_lines,obligation_spend:[],accounting:{expenseOre:0,settlementsOre:50000}});
+   expect(exported).not.toHaveProperty("source_documents");
+   expect(from.mock.calls.some(call=>call[0]==="source_documents")).toBe(false);
  });
 });
