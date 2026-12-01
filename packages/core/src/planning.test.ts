@@ -33,11 +33,11 @@ describe("obligation-aware runway",()=>{
    expect(buildDue(missing,today,30)).toMatchObject({totalOre:4000,warnings:[{code:"missing_invoice",periodStart:"2026-07-15",periodEnd:"2026-08-14",unknownAmountDue:true}]});
    expect(buildSafeToSpend(missing,today)).toMatchObject({status:"uncertain",dueOre:4000,knownCashAfterCommitmentsOre:16000,safeToSpendOre:null});
  });
- it("reserves the full unscheduled amount and identifies missing dates",()=>{
+ it("flags missing dates and instalments without inventing due items",()=>{
    const unknown={...input,planning:{...evidence,obligations:[invoice,{...plan,charge_date:null,instalment_amount_ore:null}]}};
-   expect(buildDue(unknown,today,0)).toMatchObject({totalOre:9500,warnings:[{code:"unknown_due_date",obligationId:"plan"}]});
+   expect(buildDue(unknown,today,0)).toMatchObject({totalOre:0,warnings:[{code:"unknown_due_date",obligationId:"plan",remainingOre:9500,unknownAmountDue:true}]});
    const unscheduled={...input,planning:{...evidence,obligations:[invoice,{...plan,instalment_amount_ore:null}]}};
-   expect(buildDue(unscheduled,today,30)).toMatchObject({totalOre:16000,warnings:[{code:"unknown_instalment_schedule",obligationId:"plan"}]});
+   expect(buildDue(unscheduled,today,30)).toMatchObject({totalOre:6500,warnings:[{code:"unknown_instalment_schedule",obligationId:"plan",remainingOre:9500,unknownAmountDue:true}]});
  });
  it("aggregates overdue instalments without replaying settled principal and clamps the anchor",()=>{
    const old={...input,planning:{...evidence,obligations:[{...plan,charge_date:"2026-01-31"}]}};

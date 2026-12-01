@@ -1,10 +1,7 @@
 import type { MoneyMonkeysClient } from "./supabase";
-import type { BankConnection, BankAccount, CategorisationRule, Category, Transaction, Metadata } from "./database";
+import type { BankConnection, BankAccount, CategorisationRule, Category, Transaction } from "./database";
 import { createDataAccess, requireId } from "./data-access";
 import { normalizedParty, recurringSuggestions } from "./bank";
-import { occurrenceInMonth, shiftMonth, swedenToday } from "./dates";
-import { effectiveAccountingRole } from "./reconciliation";
-import { createFinanceRepository } from "./finance-repository";
 import { requireBankConsentUrl } from "./bank-consent";
 import { bankFunctionErrorMessage } from "./bank-errors";
 
@@ -66,31 +63,9 @@ export function createBankRepository(client:MoneyMonkeysClient,userId:string) {
    if(error||updated?.length!==1)throw new Error("Review item changed. Refresh.");
    return {id:tx.id,category:cat.key};
  }
- async function suggestions(){
-   const snapshot=await createFinanceRepository(client,userId).load();
-   return recurringSuggestions(snapshot.transactions.filter(row=>["spend","income"].includes(effectiveAccountingRole(row))), swedenToday()).filter(s=>{
-     const list=s.kind==="income"?snapshot.income:snapshot.subscriptions;
-     return !list.some(row=>row.metadata?.bank_suggestion_id===s.id||normalizedParty(row.name)===normalizedParty(s.name));
-   });
- }
- async function accept(id:string,today:string){
-   const suggestion=(await suggestions()).find(s=>s.id===id);
-   if(!suggestion)throw new Error("Suggestion no longer available.");
-   const metadata:Metadata={bank_suggestion_id:suggestion.id,evidence:suggestion.evidence};
-   if(suggestion.kind==="income"){
-     const {data:row,error}=await client.from("income_sources").insert({user_id:userId,name:suggestion.name,amount_ore:suggestion.amountOre,pay_day:suggestion.day,category:suggestion.category,active:true,metadata}).select("id").single();
-     if(error||!row)throw new Error("Could not accept suggestion.");
-     return {id:row.id,kind:suggestion.kind};
-   }
-   let next=suggestion.nextDate;
-   while(next<today){
-     const month=shiftMonth(next.slice(0,7),suggestion.cycle==="monthly"?1:12);
-     if(month===next.slice(0,7))throw new Error("Invalid renewal date.");
-     next=occurrenceInMonth(suggestion.nextDate,month);
-   }
-   const {data:row,error}=await client.from("subscriptions").insert({user_id:userId,name:suggestion.name,amount_ore:suggestion.amountOre,billing_cycle:suggestion.cycle,next_renewal:next,category:suggestion.category,status:"active",metadata}).select("id").single();
-   if(error||!row)throw new Error("Could not accept suggestion.");
-   return {id:row.id,kind:suggestion.kind};
- }
+ // Recurring pattern judgement belongs to the accountant. Retain the old API shape
+ // for existing screens; no guessed subscription or income is proposed or persisted.
+ async function suggestions():Promise<ReturnType<typeof recurringSuggestions>>{return [];}
+ async function accept(_id:string,_today:string):Promise<{id:string;kind:"income"|"subscription"}>{throw new Error("Accountant assumptions or bulk changes are required.");}
  return {status,listBanks,connect,renew,disconnect,sync,includeAccount,reviewList,categories,rules,addRule,review,suggestions,accept};
 }

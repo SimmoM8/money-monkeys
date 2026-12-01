@@ -48,7 +48,7 @@ export const V2_HELP = [
  "links list | links create --kind KIND --source UUID,UUID --target UUID,UUID [--mirror UUID,UUID] [--replace UUID] --note TEXT | links delete UUID --note TEXT",
  "reconcile run [--dry-run] | reconcile report [--month YYYY-MM]",
  "rules list | rules add --pattern TEXT --category ID_OR_NAME [--priority N]",
- "suggestions list | suggestions accept ID",
+ "suggestions list (legacy; no automatic suggestions; use accountant assumptions and bulk changes)",
 ].join("\n");
 function objectJson(text:string) {
  try{return jsonObject(JSON.parse(text));}catch{throw new Error("Invalid JSON object.");}
