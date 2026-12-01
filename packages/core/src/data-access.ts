@@ -24,7 +24,7 @@ const FIELDS = {
   budgets: [...OWNED,"category_id","tag_id","period","amount_ore","start_date","end_date"],
   goals: [...OWNED,"name","target_ore","target_date","progress_source","progress_ore","tag_id","status"],
   plans: [...OWNED,"title","period","body","payload","author","version"],
-} as const satisfies Record<keyof Database["public"]["Tables"],readonly string[]>;
+} as const satisfies Record<Exclude<keyof Database["public"]["Tables"], "source_documents">, readonly string[]>;
 export type DataTable = keyof typeof FIELDS;
 export const DATA_TABLES = Object.keys(FIELDS) as DataTable[];
 export const PLANNING_TABLES = ["tags","entity_tags","notes","budgets","goals","plans"] as const;
