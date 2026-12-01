@@ -227,4 +227,45 @@ create function public.obligation_accounting_snapshot() returns jsonb language s
 $$;
 revoke all on function public.obligation_accounting_snapshot() from public,anon,authenticated;
 grant execute on function public.obligation_accounting_snapshot() to authenticated;
+-- Recheck computed gaps under the same lock as upsert; stale completeness output cannot reopen resolved evidence.
+create function public.refresh_obligation_reviews(p_reviews jsonb) returns jsonb language plpgsql security invoker set search_path='' as $
+declare u uuid:=auth.uid(); q record; key text; ids uuid[]; written integer:=0;
+begin
+ if u is null or auth.role() is distinct from 'authenticated' then raise exception 'Authentication required.' using errcode='42501';end if;
+ if jsonb_typeof(p_reviews) is distinct from 'array' or jsonb_array_length(p_reviews)>200 then raise exception 'Invalid obligation.' using errcode='22023';end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(u::text,2101));
+ for q in select * from jsonb_to_recordset(p_reviews) as x(item_key text,type text,transaction_ids uuid[],question text,suggestion jsonb,blocking boolean) loop
+   if q.type='missing_klarna_invoice' then
+     if exists(select 1 from public.obligations o where o.user_id=u and o.kind='klarna_monthly_invoice' and o.period_start=(q.suggestion->>'period_start')::date and o.period_end=(q.suggestion->>'period_end')::date) then continue;end if;
+   elsif q.type='uninterpreted_source_document' then
+     if not exists(select 1 from public.source_documents d where d.user_id=u and d.id=(q.suggestion->>'source_document_id')::uuid and not exists(select 1 from public.obligation_sources s where s.user_id=u and s.source_document_id=d.id)) then continue;end if;
+   elsif q.type in ('klarna_possible_settlement','unmatched_klarna_payment','klarna_refund_unmodelled') then
+     if cardinality(q.transaction_ids)<>1 or not exists(select 1 from public.transactions t where t.user_id=u and t.id=q.transaction_ids[1] and t.accounting_role is distinct from 'settlement' and not exists(select 1 from public.obligation_settlements s where s.user_id=u and s.transaction_id=t.id)) then continue;end if;
+     if q.type in ('klarna_possible_settlement','unmatched_klarna_payment') and exists(select 1 from public.review_items ri where ri.user_id=u and ri.type='unmatched_klarna_payment' and ri.status='open' and ri.transaction_ids @> q.transaction_ids) then continue;end if;
+   else continue;
+   end if;
+   insert into public.review_items(user_id,item_key,type,transaction_ids,question,suggestion,blocking)
+   values(u,q.item_key,q.type,q.transaction_ids,q.question,q.suggestion,q.blocking)
+   on conflict(user_id,item_key) do nothing;
+   -- Only reopen verified definite gaps. Preserve dismissed possible payments and refund decisions.
+   if q.type in ('missing_klarna_invoice','uninterpreted_source_document','unmatched_klarna_payment') then
+     update public.review_items set status='open',resolution_notes=null,resolved_by=null where user_id=u and item_key=q.item_key and type=q.type and status<>'open';
+   end if;
+   written:=written+1;
+ end loop;
+ return jsonb_build_object('checked',written);
+end $;
+revoke all on function public.refresh_obligation_reviews(jsonb) from public,anon,authenticated;
+grant execute on function public.refresh_obligation_reviews(jsonb) to authenticated;
+-- A previously calculated bank reconciliation plan can arrive after an obligation was saved.
+-- Covered gap reviews must stay resolved; no human resolution is overwritten.
+create function private.protect_covered_review() returns trigger language plpgsql security definer set search_path='' as $
+begin
+ if new.status='open' and new.type in ('unmatched_klarna_payment','klarna_possible_settlement') and cardinality(new.transaction_ids)>0 and
+ not exists(select 1 from unnest(new.transaction_ids) t(id) where not exists(select 1 from public.obligation_settlements s where s.user_id=new.user_id and s.transaction_id=t.id)) then
+   new.status:='resolved';new.resolved_by:='auto';new.resolution_notes:='Covered by confirmed obligation settlements.';
+ end if;
+ return new;
+end $;
+create trigger protect_covered_review before insert or update on public.review_items for each row execute function private.protect_covered_review();
 commit;
