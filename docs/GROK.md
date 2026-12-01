@@ -346,3 +346,38 @@ Replace 2 with the revision from show. A stale revision is rejected atomically; 
 The older exact-line-total rule is relaxed only for a difference of at most 100 öre (inclusive, either sign). `rounding_delta_ore = total_ore - sum(active lines)` is returned and stored on the obligation and revision; nonzero discrepancies open a nonblocking obligation_rounding review. Do not invent a balancing line: spend is the actual active line sum, while remaining payable uses the stated total minus exact settlements. Correcting to zero resolves the open rounding review. Larger mismatches are rejected. Export separates active obligation_lines from obligation_line_history and obligation_revisions; use only obligation_spend for dated expense. Generic obligation_lines queries default to active lines; an explicit superseded_revision filter is for audit. No source body is exported.
 
 Apply `20261201223000_v2_5_obligation_line_supersede.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.5.0. Run the disposable PostgreSQL regression and normal tests first. No additional keys or permissions are required.
+
+## v2.6.0 — Daily cash runway and obligation-aware forecast
+
+After a successful bank sync, run these **read-only** commands with the existing owner session:
+
+```sh
+mm forecast --until next-income --json
+mm due --days 30 --json
+mm safe-to-spend --json
+mm forecast --months 12 --json
+```
+
+Runway and safe-to-spend now share the same deterministic Stockholm-calendar calculation. Cash is the latest selected SEK account balances (excluding merged aliases, disconnected accounts and unselected accounts), reconciled against the last complete aggregate. Never treat a partial sum as cash. A stale/incomplete aggregate, old balance date, missing consent, or manually entered balance is labelled; stale cash cannot yield a reliable allowance. The command does not sync or write reviews itself. Sync first and investigate warnings; do not assume cash has arrived just because its expected date is today.
+
+Read `balance` (amountOre and asOf), `balanceSource`, `payday` (next **certain** expected date), `nextCertainIncomeOre`, `dueOre` (known outflows strictly before payday, including arrears), `knownCashAfterCommitmentsOre`, `sameDayDueOre`, `safeToSpendOre`, `perDayOre`, `status`, `uncertainIncome`, `items` and `warnings`. All monetary values are integer öre. Same-day commitments are separately disclosed and also reserved in the safe allowance because receipt/debit ordering is unknown. A negative margin is a shortfall; `null` means the amount cannot be safely established, not zero. If no certain payday exists, the horizon is unknown and the report includes known 30-day commitments (`fallbackThrough`, `fallbackDueOre`, `items`); the safe allowance stays null. "Covered" is conditional on the recorded obligations and forecast income, not a guarantee of payment.
+
+### Expected income
+
+Recurring income uses monthly `pay_day` (month-end clamped). An optional `expected_date` is the exact next scheduled occurrence; later months resume the stored pay day. A one-off uses `frequency=once` and does not repeat. Mark pending/contingent payments as uncertain; they are shown but never determine the next certain income or increase certain forecast totals. A one-off without a date must be uncertain. Existing income sources default to monthly/certain for compatibility; review these explicitly. Examples (synthetic amounts):
+
+```sh
+mm income add --name "Expected recurring payment" --amount 1000 --pay-day 25 --expected-date 2027-01-26 --uncertain false
+mm income add --name "Pending backpay" --amount 2000 --frequency once --uncertain true
+mm income update --id INCOME_UUID --expected-date 2027-02-05 --uncertain true
+```
+
+Only mark income certain when supported by evidence; advance the date or deactivate a one-off when received/cancelled. Dates in the past are not future income. These commands do not record actual cash receipts.
+
+### Obligation commitments and missing evidence
+
+For open/partial obligations reserve `total_ore - sum(confirmed settlements)` using the stated total (not historic/superseded lines or rounding-adjusted economic spend). Use the documented charge date for invoices and pay-now obligations. For an evidenced monthly instalment plan, supply positive `instalment_amount_ore` in the existing obligations upsert JSON and set `charge_date` to the **next unpaid instalment** date. Include all existing sources, active lines and settlements. Monthly dates clamp to the anchor day and the last instalment is capped at the remaining amount. Advance charge_date when payments are matched; overdue schedules are flagged. Omit instalment_amount_ore to retain an existing schedule; explicit null clears it. A plan without a verified instalment amount reserves the full remaining liability on the recorded date; an obligation without a due date reserves the full balance immediately and labels the date unknown. Do not invent dates or instalment terms. Settled/ignored obligations have no future commitments.
+
+Missing closed invoice periods use the same pure completeness calculation as documents completeness; runway does not call the review-writing endpoint. Unknown amounts are warnings, never zero or made-up estimates. Known totals exclude unknown amounts and the allowance is withheld. Full-month forecast includes recorded obligations (arrears in the first month), excludes uncertain income from savings, and warns that future invoices are not estimated. It is still a full-calendar projection for recurring bills/subscriptions/debts; use the due/runway view for one-off bills and other overdue commitments. Do not double-model the same obligation as a manual bill or debt. Settlements remain excluded from economic spend; cash commitments are a separate forecast, not new ledger expenses.
+
+Apply `20261202010000_v2_6_obligation_aware_forecast.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.6.0. No new secrets or scopes are needed. Run the existing SQL regression suite including `tests/v2_6_obligation_aware_forecast.sql` first.
