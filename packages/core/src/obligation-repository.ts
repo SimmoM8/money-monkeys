@@ -1,6 +1,6 @@
 import type { MoneyMonkeysClient } from "./supabase";
 import type { Transaction } from "./database";
-import { requireId, createDataAccess } from "./data-access";
+import { requireId } from "./data-access";
 import { OBLIGATION_ERRORS, validateObligationUpsert, type Obligation, type ObligationKind, type ObligationStatus, type ObligationLine, type ObligationSource, type ObligationSettlement, type ObligationSpend } from "./obligations";
 const failure="Obligation operation failed. Check permissions and migration.";
 export type ObligationAccountingSnapshot={
@@ -13,18 +13,17 @@ export async function loadObligationAccounting(client:MoneyMonkeysClient):Promis
  return data as unknown as ObligationAccountingSnapshot;
 }
 export function createObligationRepository(client:MoneyMonkeysClient,userId:string){
- const data=createDataAccess(client,userId);
  async function upsert(input:unknown,note:string){
    if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid obligation.");
    const payload=validateObligationUpsert({...input,note});
    const result=await client.functions.invoke<{id:string;status:ObligationStatus;total_ore:number;settled_ore:number;remaining_ore:number}>("obligations-upsert",{body:payload});
    if(result.error||!result.data){
-     let message=failure;
+     let message:string=failure;
      try{
        const context=(result.error as {context?:unknown})?.context;
        if(context instanceof Response){
          const body=await context.clone().json() as {error?:unknown};
-         if(typeof body.error==="string"&&([...OBLIGATION_ERRORS,"Authentication required."] as readonly string[]).includes(body.error))message=body.error as typeof failure;
+         if(typeof body.error==="string"&&([...OBLIGATION_ERRORS,"Authentication required."] as readonly string[]).includes(body.error))message=body.error;
        }
      }catch{/* never expose raw provider/SQL error */}
      throw new Error(message);
@@ -39,9 +38,9 @@ export function createObligationRepository(client:MoneyMonkeysClient,userId:stri
    })};
  }
  async function show(id:string){
-   const snapshot=await loadObligationAccounting(client),obligation=snapshot.obligations.find(row=>row.id===requireId(id));
+   const snapshot=await loadObligationAccounting(client),obligation=snapshot.obligations.find(row=>row.id===requireId(id).toLowerCase());
    if(!obligation)throw new Error("Obligation not found.");
-   const sources=snapshot.obligation_sources.filter(row=>row.obligation_id===id);
+   const sources=snapshot.obligation_sources.filter(row=>row.obligation_id===obligation.id);
    // Fetch only source metadata; never expose bodies via this command.
    const metadata=await Promise.all(sources.map(async row=>{
      const result=await client.from("source_documents").select("id,provider_message_id,content_hash,sender,subject,received_at").eq("user_id",userId).eq("id",row.source_document_id).single();
@@ -51,5 +50,5 @@ export function createObligationRepository(client:MoneyMonkeysClient,userId:stri
    const settlements=snapshot.obligation_settlements.filter(row=>row.obligation_id===id);
    return {obligation,sources:metadata,lines:snapshot.obligation_lines.filter(row=>row.obligation_id===id),settlements,transactions:snapshot.transactions.filter(row=>settlements.some(s=>s.transaction_id===row.id))};
  }
- return {upsert,list,show,accounting:()=>loadObligationAccounting(client),sources:()=>data.read("obligation_sources")};
+ return {upsert,list,show,accounting:()=>loadObligationAccounting(client)};
 }
