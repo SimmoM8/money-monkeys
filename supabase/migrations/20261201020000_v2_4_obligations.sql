@@ -102,7 +102,7 @@ create trigger protect_obligation_links before insert or update on public.transa
 create function private.obligation_amount(value jsonb) returns bigint language plpgsql immutable set search_path='' as $$
 declare n numeric;
 begin
- if jsonb_typeof(value) not in ('number','string') or value is null or (jsonb_typeof(value)='string' and (value#>>'{}') !~ '^-?[0-9]+$') then raise exception 'Amounts must be integer öre.' using errcode='22023';end if;
+ if jsonb_typeof(value) not in ('number','string') or value is null or (jsonb_typeof(value)='string' and (value#>>'{}') !~ '^-?[0-9]+$$') then raise exception 'Amounts must be integer öre.' using errcode='22023';end if;
  begin n:=(value#>>'{}')::numeric; exception when others then raise exception 'Amounts must be integer öre.' using errcode='22023';end;
  if n is null or n<>trunc(n) or n not between -9007199254740991 and 9007199254740991 then raise exception 'Amounts must be integer öre.' using errcode='22023';end if;
  return n::bigint;
@@ -228,7 +228,7 @@ $$;
 revoke all on function public.obligation_accounting_snapshot() from public,anon,authenticated;
 grant execute on function public.obligation_accounting_snapshot() to authenticated;
 -- Recheck computed gaps under the same lock as upsert; stale completeness output cannot reopen resolved evidence.
-create function public.refresh_obligation_reviews(p_reviews jsonb) returns jsonb language plpgsql security invoker set search_path='' as $
+create function public.refresh_obligation_reviews(p_reviews jsonb) returns jsonb language plpgsql security invoker set search_path='' as $$
 declare u uuid:=auth.uid(); q record; key text; ids uuid[]; written integer:=0;
 begin
  if u is null or auth.role() is distinct from 'authenticated' then raise exception 'Authentication required.' using errcode='42501';end if;
@@ -254,18 +254,18 @@ begin
    written:=written+1;
  end loop;
  return jsonb_build_object('checked',written);
-end $;
+end $$;
 revoke all on function public.refresh_obligation_reviews(jsonb) from public,anon,authenticated;
 grant execute on function public.refresh_obligation_reviews(jsonb) to authenticated;
 -- A previously calculated bank reconciliation plan can arrive after an obligation was saved.
 -- Covered gap reviews must stay resolved; no human resolution is overwritten.
-create function private.protect_covered_review() returns trigger language plpgsql security definer set search_path='' as $
+create function private.protect_covered_review() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if new.status='open' and new.type in ('unmatched_klarna_payment','klarna_possible_settlement') and cardinality(new.transaction_ids)>0 and
  not exists(select 1 from unnest(new.transaction_ids) t(id) where not exists(select 1 from public.obligation_settlements s where s.user_id=new.user_id and s.transaction_id=t.id)) then
    new.status:='resolved';new.resolved_by:='auto';new.resolution_notes:='Covered by confirmed obligation settlements.';
  end if;
  return new;
-end $;
+end $$;
 create trigger protect_covered_review before insert or update on public.review_items for each row execute function private.protect_covered_review();
 commit;
