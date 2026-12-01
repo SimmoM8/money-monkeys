@@ -59,8 +59,8 @@ After the release PR is merged and CI is green, either push the matching version
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v2.2.1 -m "Money Monkeys v2.2.1"
-git push origin v2.2.1
+git tag -a v2.2.2 -m "Money Monkeys v2.2.2"
+git push origin v2.2.2
 ```
 
 Or dispatch Release macOS manually on main (or the matching existing tag) in GitHub Actions. The workflow derives the tag from package.json, checks version consistency and rejects mismatched tags. It builds on macos-latest with stable Rust, both Apple targets and pnpm, generates icons, and uses tauri-action to upload the universal DMG to a **draft** release. It does not publish automatically. Do not run both paths concurrently or rerun against an already published release. If a tag exists, ensure it points to the exact intended commit. Download the draft asset, verify it launches, and inspect its contents before publishing manually. Prefer testing the native artifact before publishing; CI's desktop web build is not native verification.
@@ -94,4 +94,4 @@ Scan the Metro QR code on the same network or use a tunnel if needed. If Expo Go
 - Native DMG installs/opens on the supported Mac architecture; sign in, close/reopen, sign out, test installed-app magic link and refresh.
 - Mobile sign-in/restart/sign-out, synthetic bill creation/payment and transaction creation; compare Mac/CLI/mobile totals after refresh.
 - CLI login, identity, refresh, logout, malformed input, stale lock recovery and synthetic create/list/delete.
-- Verify draft release contains the expected v2.2.1 DMG and no secrets, real financial records or unexpected updater artifacts. Use a disposable project for mutation tests, never production fixtures.
+- Verify draft release contains the expected v2.2.2 DMG and no secrets, real financial records or unexpected updater artifacts. Use a disposable project for mutation tests, never production fixtures.
