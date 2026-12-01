@@ -5,9 +5,9 @@ import { useAuth } from "../../features/auth/auth";
 import { useFinance } from "../../features/finance/finance";
 import { Button, Card, ErrorText, Field, Page, useUI } from "../../components/ui";
 type Repo=ReturnType<typeof createReconciliationRepository>;
-function ReviewRow({item,transactions,disabled,decide}:{item:ReviewItem;transactions:Transaction[];disabled:boolean;decide:(action:"confirm"|"reject",note:string,role?:Exclude<AccountingRole,"ignored_duplicate">,account?:string)=>void}){
+function ReviewRow({item,transactions,disabled,decide}:{item:ReviewItem;transactions:Transaction[];disabled:boolean;decide:(action:"confirm"|"reject",note:string,role?:Exclude<AccountingRole,"ignored_duplicate"|"settlement">,account?:string)=>void}){
  const {styles}=useUI();
- const [note,setNote]=useState(""),[role,setRole]=useState<Exclude<AccountingRole,"ignored_duplicate">|"">(""),[account,setAccount]=useState("");
+ const [note,setNote]=useState(""),[role,setRole]=useState<Exclude<AccountingRole,"ignored_duplicate"|"settlement">|"">(""),[account,setAccount]=useState("");
  const [evidence,setEvidence]=useState(false);
  const classification=item.blocking&&!item.link_id&&item.transaction_ids.length===1;
  return <Card><Text style={styles.heading}>{item.type.replaceAll("_"," ")}</Text><Text style={styles.text}>{item.question}</Text>
@@ -36,7 +36,7 @@ export default function Review(){
  <Button title="Run reconciliation" disabled={blocked} onPress={()=>void perform(async()=>{await repo.run(today);})}/>
  <Button title={showReport?"Hide monthly report":"Monthly reconciliation report"} secondary onPress={()=>setShowReport(!showReport)}/>
  {showReport&&<><View style={styles.row}><Button title="Previous" secondary disabled={blocked} onPress={()=>setMonth(shiftMonth(month,-1))}/><Text style={styles.heading}>{month}</Text><Button title="Next" secondary disabled={blocked} onPress={()=>setMonth(shiftMonth(month,1))}/></View>
- {report&&<Card>{([["Income",report.incomeOre],["Spend",report.spendOre],["Refunds",report.refundOre],["Transfers (out)",report.transfersOre],["Debt repayments",report.debtRepaymentsOre],["Unresolved debits",report.unresolvedExpenseOre],["Unresolved credits",report.unresolvedIncomeOre]] as const).map(([label,amount])=><Text key={label} style={styles.text}>{label}: {formatSek(amount)}</Text>)}
+ {report&&<Card>{([["Income",report.incomeOre],["Spend",report.spendOre],["Refunds",report.refundOre],["Transfers (out)",report.transfersOre],["Debt repayments",report.debtRepaymentsOre],["Obligation settlements",report.settlementsOre],["Obligation spending",report.obligationSpendOre],["Unresolved debits",report.unresolvedExpenseOre],["Unresolved credits",report.unresolvedIncomeOre]] as const).map(([label,amount])=><Text key={label} style={styles.text}>{label}: {formatSek(amount)}</Text>)}
  {report.issues.map(issue=><ErrorText key={issue} message={issue}/>)}
  {report.liabilities.map(l=><View key={l.accountId}><Text style={styles.heading}>{l.name}</Text><Text style={styles.text}>Observed liability {formatSek(l.observedLiabilityOre)} · Reported {l.reportedLiabilityOre===null?"Unavailable":formatSek(l.reportedLiabilityOre)}</Text><Text style={styles.muted}>{l.accountId}</Text></View>)}</Card>}</>}
  <Text style={styles.heading}>Open reviews · {open.length}</Text>{snapshot&&!open.length&&<Card><Text style={styles.text}>All caught up. New items will appear after sync.</Text></Card>}
