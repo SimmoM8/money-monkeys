@@ -1,3 +1,4 @@
+import { loadObligationAccounting } from "./obligation-repository";
 import type { MoneyMonkeysClient } from "./supabase";
 import type { BankAccount, BankConnection, Json, ReviewItem, Transaction, TransactionLink } from "./database";
 import { createDataAccess, requireId } from "./data-access";
@@ -7,15 +8,15 @@ import { recurringSuggestions } from "./bank";
 export type ReconciliationDecision = {
   action:"confirm"|"reject"|"relink"|"create"; note:string; author:"grok"|"user";
   reviewId?:string; linkId?:string;
-  draft?:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids?:string[]} | {role:Exclude<AccountingRole,"ignored_duplicate">;liability_account_id?:string|null};
+  draft?:{kind:LinkKind;source_ids:string[];target_ids:string[];mirror_ids?:string[]} | {role:Exclude<AccountingRole,"ignored_duplicate"|"settlement">;liability_account_id?:string|null};
 };
 export function createReconciliationRepository(client:MoneyMonkeysClient,userId:string) {
   const data=createDataAccess(client,userId);
   async function load() {
-    const [transactions,accounts,connections,links,reviews]=await Promise.all([
-      data.read("transactions"),data.read("bank_accounts"),data.read("bank_connections"),data.read("transaction_links"),data.read("review_items"),
+    const [accounting,accounts,connections,links,reviews]=await Promise.all([
+      loadObligationAccounting(client),data.read("bank_accounts"),data.read("bank_connections"),data.read("transaction_links"),data.read("review_items"),
     ]);
-    return {transactions:transactions as unknown as Transaction[],accounts:accounts as unknown as BankAccount[],
+    return {transactions:accounting.transactions,obligationLines:accounting.lines,accounts:accounts as unknown as BankAccount[],
       connections:connections as unknown as BankConnection[],links:links as unknown as TransactionLink[],reviews:reviews as unknown as ReviewItem[]};
   }
   async function plan(today:string):Promise<ReconciliationPlan> {
@@ -58,7 +59,7 @@ export function createReconciliationRepository(client:MoneyMonkeysClient,userId:
   }
   async function report(month:string){
     const snapshot=await load();
-    const result=reconciliationReport(snapshot.transactions,snapshot.accounts,snapshot.connections,month);
+    const result=reconciliationReport(snapshot.transactions,snapshot.accounts,snapshot.connections,month,snapshot.obligationLines);
     const open=snapshot.reviews.filter(row=>row.status==="open");
     const importGaps=snapshot.reviews.filter(row=>row.type==="import_gap"&&row.status!=="resolved").length;
     const incompleteConnections=snapshot.connections.filter(c=>!c.disconnected_at&&(c.status!=="active"||!c.last_synced_at||!!c.last_error||Date.parse(c.valid_until)<=Date.now()));
