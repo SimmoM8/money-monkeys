@@ -53,3 +53,29 @@ describe("source document commands",()=>{
    expect(()=>parseV2(["update","source_documents",id,"--data","{}"])).toThrow();
  });
 });
+
+describe("structured obligation commands",()=>{
+ const input={kind:"ignore",status:"ignored",total_ore:0,ignore_reason:"Synthetic non-payable",sources:[{message_id:"synthetic",role:"primary"}],lines:[],settlements:[]};
+ it("requires a note and exactly one input source",()=>{
+   expect(parseV2(["obligations","upsert","--file","/tmp/synthetic.json","--note","Verified","--json"])).toEqual({kind:"obligations-upsert",file:"/tmp/synthetic.json",note:"Verified"});
+   expect(parseV2(["obligations","upsert","--data",JSON.stringify(input),"--note","Checked"])).toEqual({kind:"obligations-upsert",payload:input,note:"Checked"});
+   for(const args of [[],["--file","a"],["--note","x"],["--file","a","--data","{}","--note","x"],["--file","a","--note"," "],["--data","[]","--note","x"]])expect(()=>parseV2(["obligations","upsert",...args])).toThrow();
+ });
+ it("validates inline amounts and dates and list/show options",()=>{
+   expect(()=>parseV2(["obligations","upsert","--data",JSON.stringify({...input,total_ore:1.5}),"--note","x"])).toThrow("Amounts must be integer");
+   expect(()=>parseV2(["obligations","upsert","--data",JSON.stringify({...input,charge_date:"2026-02-30"}),"--note","x"])).toThrow("Invalid invoice period");
+   expect(parseV2(["obligations","list","--status","partial","--kind","klarna_payment_plan"])).toEqual({kind:"obligations-list",status:"partial",obligationKind:"klarna_payment_plan"});
+   expect(parseV2(["obligations","show",id])).toEqual({kind:"obligations-show",id});
+   expect(()=>parseV2(["obligations","list","--status","paid"])).toThrow();
+   expect(()=>parseV2(["obligations","show","bad"])).toThrow();
+ });
+ it("permits generic obligation reads but never generic mutation or raw documents",()=>{
+   for(const table of ["obligations","obligation_sources","obligation_lines","obligation_settlements"]){
+     expect(parseV2(["query",table])).toMatchObject({kind:"query",table});
+     expect(()=>parseV2(["create",table,"--data",'{"note":"synthetic"}'])).toThrow();
+     expect(()=>parseV2(["update",table,id,"--data",'{"metadata":{}}'])).toThrow();
+   }
+   expect(()=>parseV2(["query","source_documents"])).toThrow();
+   expect(()=>parseV2(["review","resolve",id,"--action","confirm","--role","settlement","--note","x"])).toThrow();
+ });
+});
