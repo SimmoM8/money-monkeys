@@ -1,3 +1,4 @@
+import { assumptionPlan, scenarioBalances, assumptionScenarios, type AssumptionItem } from "./assumptions";
 import type { CurrentBalance, IncomeSource, Transaction, Subscription, Debt, Bill } from "./database";
 import { buildOccurrences, type BillOccurrence } from "./bills";
 import { addDays, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
@@ -15,7 +16,7 @@ export type PaydayInput = PlanningInput & {
 type DueBase = { id: string; name: string; dueDate: string; amountOre: number; overdue: boolean };
 export type DueItem = (DueBase & { source: "bill"; occurrence: BillOccurrence }) |
   (DueBase & { source: "subscription" | "debt" | "obligation"; dueDateEstimated?:true });
-export type DueSummary = { today: string; through: string; days: number; totalOre: number; items: DueItem[]; warnings: PlanningWarning[] };
+export type DueSummary = { today: string; through: string; days: number; totalOre: number; items: DueItem[]; warnings: PlanningWarning[]; assumptions?:AssumptionItem[]; assumptionScenarios?:ReturnType<typeof assumptionScenarios> };
 export type SafeToSpend = {
   today: string; payday: string | null; daysUntilPayday: number | null;
   balance: CurrentBalance | null; balanceNeedsReview: boolean; dueOre: number | null; safeToSpendOre: number | null;
@@ -24,6 +25,7 @@ export type SafeToSpend = {
   sameDayDueOre: number | null; uncertainIncome: ReturnType<typeof uncertainIncomeSources>;
   nextCertainIncomeOre: number | null; status: "covered" | "shortfall" | "uncertain";
   fallbackThrough?: string; fallbackDueOre?: number;
+  assumptions:AssumptionItem[]; assumptionScenarios:ReturnType<typeof scenarioBalances>; nextCertainIncomeMaxOre:number|null; scenarioThrough:string;
 };
 
 export function parseCurrentBalance(input: string): number {
@@ -100,11 +102,15 @@ export function buildDue(input: PaydayInput, today: string, days = DEFAULT_DUE_D
   requireDueDays(days);
   const through = addDays(today, days);
   const items = dueThrough(input, today, through);
-  return { today, through, days, totalOre: totalDue(items), items, warnings:[...missingInvoiceWarnings(input,today),...plannedObligations(input,today,through).warnings] };
+  const plan=assumptionPlan(input,today);
+  const assumptions=plan.rows.filter(a=>a.direction==="outflow"&&a.expected_date<=through);
+  return { today, through, days, totalOre: totalDue(items), items, warnings:[...missingInvoiceWarnings(input,today),...plannedObligations(input,today,through).warnings,...plan.warnings],...(input.assumptions?{assumptions,assumptionScenarios:assumptionScenarios(assumptions)}:{}) };
 }
 
 export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend {
-  const payday=nextPayday(input.income,today);
+  const plan=assumptionPlan(input,today);
+  const certainAssumptions=plan.rows.filter(a=>a.direction==="inflow"&&a.confidence==="certain"&&a.min_amount_ore>0);
+  const payday=[nextPayday(input.income,today),...certainAssumptions.map(a=>a.expected_date)].filter((d):d is string=>d!==null).sort()[0]??null;
   const balance=planningBalance(input,today);
   const balanceDate=balance?.bank_balance_at??balance?.as_of;
   const balanceNeedsReview=balance!==null&&(
@@ -113,7 +119,7 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
       (Date.parse(row.updated_at)>Date.parse(balanceDate!)||Date.parse(row.created_at)>Date.parse(balanceDate!)))
   );
   const uncertainIncome=uncertainIncomeSources(input.income,today);
-  const warnings=missingInvoiceWarnings(input,today);
+  const warnings=[...missingInvoiceWarnings(input,today),...plan.warnings];
   if(input.planning?.obligations.some(o=>o.status==="open"||o.status==="partial")&&(input.debts.length||input.bills.length||input.subscriptions.length))warnings.push({code:"possible_overlap",message:"Manual bills, subscriptions or debts may overlap recorded obligations. Verify that each commitment is modelled only once."});
   if(!balance)warnings.push({code:"missing_balance",message:"No complete cash balance is available; sync selected bank accounts."});
   else if(balanceNeedsReview)warnings.push({code:"stale_balance",message:"Cash balance may be stale or incomplete; sync selected banks before relying on it."});
@@ -124,8 +130,10 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
     const fallbackThrough=addDays(today,30);
     const items=dueThrough(input,today,fallbackThrough);
     warnings.push(...plannedObligations(input,today,fallbackThrough).warnings);
+    const assumptions=plan.rows.filter(a=>a.expected_date<=fallbackThrough);
+    const baseline=balance===null?null:checkedAdd(balance.amount_ore,-totalDue(items));
     return {today,payday:null,daysUntilPayday:null,balance,balanceNeedsReview,dueOre:null,safeToSpendOre:null,perDayOre:null,items,
-      warnings,knownCashAfterCommitmentsOre:null,sameDayDueOre:null,uncertainIncome,nextCertainIncomeOre:null,status:"uncertain",fallbackThrough,fallbackDueOre:totalDue(items)};
+      warnings,knownCashAfterCommitmentsOre:null,sameDayDueOre:null,uncertainIncome,nextCertainIncomeOre:null,nextCertainIncomeMaxOre:null,status:"uncertain",fallbackThrough,fallbackDueOre:totalDue(items),assumptions,assumptionScenarios:scenarioBalances(assumptions,baseline),scenarioThrough:fallbackThrough};
   }
   const daysUntilPayday=(Date.parse(payday+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86_400_000;
   // Retain the strict before-payday horizon. Show same-day commitments separately because
@@ -138,16 +146,25 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   if(sameDayDueOre>0)warnings.push({code:"same_day_commitments",message:"Payments due on payday are shown separately and reserved for safe-to-spend; verify that income arrives before they are debited."});
   const dueOre=totalDue(items);
   const knownCashAfterCommitmentsOre=balance===null?null:checkedAdd(balance.amount_ore,-dueOre);
-  const nextCertainIncomeOre=input.income.filter(s=>!s.uncertain&&nextIncomeDate(s,today)===payday).reduce((sum,s)=>checkedAdd(sum,s.amount_ore),0);
+  const scheduledIncome=input.income.filter(s=>!s.uncertain&&nextIncomeDate(s,today)===payday).reduce((sum,s)=>checkedAdd(sum,s.amount_ore),0);
+  const nextCertainIncomeOre=certainAssumptions.filter(a=>a.expected_date===payday).reduce((sum,a)=>checkedAdd(sum,a.min_amount_ore),scheduledIncome);
+  const nextCertainIncomeMaxOre=certainAssumptions.filter(a=>a.expected_date===payday).reduce((sum,a)=>checkedAdd(sum,a.max_amount_ore),scheduledIncome);
+  const assumptions=plan.rows.filter(a=>a.expected_date<=payday);
+  // Payday inflows are not yet cash; include them in the payday disclosure but not the pre-receipt scenarios.
+  const beforeReceipt=assumptions.filter(a=>a.direction==="outflow"||a.expected_date<payday);
+  const baseline=knownCashAfterCommitmentsOre===null?null:checkedAdd(knownCashAfterCommitmentsOre,-sameDayDueOre);
+  const scenarios=scenarioBalances(beforeReceipt,baseline);
+  const certainReserve=assumptionScenarios(beforeReceipt)[0]!.maxOutflowOre;
+  if(assumptions.some(a=>a.confidence!=="certain"))warnings.push({code:"scenario_only",message:"Likely and uncertain assumptions are scenario inputs, not confirmed cash or commitments."});
   const unknown=warnings.some(w=>w.unknownAmountDue);
   const unreliable=unknown||!!input.planning&&balanceNeedsReview;
   // An unknown invoice amount or stale bank snapshot cannot justify a positive safe-to-spend figure.
-  const safeToSpendOre=unreliable||knownCashAfterCommitmentsOre===null?null:checkedAdd(knownCashAfterCommitmentsOre,-sameDayDueOre);
+  const safeToSpendOre=unreliable||baseline===null?null:checkedAdd(baseline,-certainReserve);
   const status=knownCashAfterCommitmentsOre===null||balanceNeedsReview?"uncertain":
-    knownCashAfterCommitmentsOre<0?"shortfall":unknown||knownCashAfterCommitmentsOre<sameDayDueOre?"uncertain":"covered";
+    knownCashAfterCommitmentsOre<0?"shortfall":unknown||knownCashAfterCommitmentsOre<checkedAdd(sameDayDueOre,certainReserve)?"uncertain":"covered";
   const perDayOre=safeToSpendOre===null||daysUntilPayday===0?null:Number(BigInt(Math.max(0,safeToSpendOre))/BigInt(daysUntilPayday));
   return {today,payday,daysUntilPayday,balance,balanceNeedsReview,dueOre,safeToSpendOre,perDayOre,items,warnings,
-    knownCashAfterCommitmentsOre,sameDayDueOre,uncertainIncome,nextCertainIncomeOre,status};
+    knownCashAfterCommitmentsOre,sameDayDueOre,uncertainIncome,nextCertainIncomeOre,nextCertainIncomeMaxOre,status,assumptions,assumptionScenarios:scenarios,scenarioThrough:payday};
 }
 
 /** Reminder DTO deliberately excludes nested payment records and user identifiers. */

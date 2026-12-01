@@ -1,3 +1,4 @@
+import { assumptionPlan, scenarioBalances, type AssumptionItem } from "./assumptions";
 import type { Bill, Subscription, Debt, IncomeSource } from "./database";
 import { occurrenceDates } from "./bills";
 import { requireDate, monthBounds, occurrenceInMonth, shiftMonth } from "./dates";
@@ -35,6 +36,9 @@ export type ForecastMonth = {
   obligationsOre: number;
   uncertainIncomeOre: number;
   warnings: PlanningWarning[];
+  assumptions:AssumptionItem[];
+  assumptionScenarios:ReturnType<typeof scenarioBalances>;
+  cumulativeAssumptionScenarios:ReturnType<typeof scenarioBalances>;
   items: ForecastItem[];
 };
 
@@ -54,7 +58,8 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
   const finalMonth=shiftMonth(start,months-1);
   if(months>1&&finalMonth===start)throw new Error("Forecast exceeds the supported calendar range.");
   const commitments=plannedObligations(input,today,monthBounds(finalMonth).end);
-  const missing=missingInvoiceWarnings(input,today);
+  const plan=assumptionPlan(input,today);
+  const missing=[...missingInvoiceWarnings(input,today),...plan.warnings];
   const undatedIncome=uncertainIncomeSources(input.income,today).filter(row=>!row.expectedDate);
   const balances = input.debts.map((debt) => debt.remaining_balance_ore);
   const result: ForecastMonth[] = [];
@@ -116,7 +121,10 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
     const savingsOre = checkedAdd(incomeOre, -expenseOre);
     cumulative = checkedAdd(cumulative, savingsOre);
     items.sort((a,b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
-    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, obligationsOre, uncertainIncomeOre, warnings, items });
+    const assumptions=plan.rows.filter(a=>a.expected_date.slice(0,7)===month);
+    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, obligationsOre, uncertainIncomeOre, warnings, items, assumptions,
+      assumptionScenarios:scenarioBalances(assumptions,savingsOre),
+      cumulativeAssumptionScenarios:scenarioBalances(plan.rows.filter(a=>a.expected_date.slice(0,7)<=month),cumulative) });
   }
   return result;
 }

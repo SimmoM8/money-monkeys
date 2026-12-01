@@ -1,8 +1,11 @@
+import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
 import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | {kind:"assumptions-list";history:boolean}
+ | {kind:"assumptions-upsert"|"accountant-bulk";entity?:"transactions"|"categories"|"bills"|"subscriptions";file?:string;payload?:unknown}
  | {kind:"obligations-upsert";note:string;file?:string;payload?:unknown;replace?:boolean;expectedRevision?:number}
  | {kind:"obligations-list";status?:ObligationStatus;obligationKind?:ObligationKind}
  | {kind:"obligations-show";id:string}
@@ -27,6 +30,8 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
+ "assumptions upsert --file PATH | --data JSON; assumptions list [--history]",
+ "categorise bulk | categories bulk | bills bulk | subscriptions bulk --file PATH | --data JSON (atomic, rationale per row)",
  "obligations upsert --file PATH | --data JSON --note TEXT [--replace --expected-revision N]",
  "obligations list [--status open|partial|settled|ignored] [--kind KIND]",
  "obligations show UUID",
@@ -51,7 +56,8 @@ function objectJson(text:string) {
 export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations"].includes(top))return null;
+ if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk")return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -90,6 +96,16 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ if(top==="assumptions"||["categorise","categories","bills","subscriptions"].includes(top)){
+   if(top==="assumptions"&&action==="list"){const flags=options(["history"],["history"]);return {kind:"assumptions-list",history:flags.get("history")==="true"};}
+   if(top==="assumptions"?action!=="upsert":action!=="bulk")throw new Error("Unknown command.");
+   const flags=options(["file","data"]),file=flags.get("file"),raw=flags.get("data");
+   if((file===undefined)===(raw===undefined))throw new Error("Provide exactly one of --file or --data.");
+   let payload:unknown;
+   if(raw!==undefined){try{payload=JSON.parse(raw);}catch{throw new Error("Invalid accountant batch.");}}
+   const entity=top==="categorise"?"transactions":top as "categories"|"bills"|"subscriptions";
+   return {kind:top==="assumptions"?"assumptions-upsert":"accountant-bulk",...(top==="assumptions"?{}:{entity}),...(file!==undefined?{file}:{payload})};
+ }
  if(top==="obligations"){
    if(action==="upsert"){
      const flags=options(["file","data","note","replace","expected-revision"],["replace"]),file=flags.get("file"),raw=flags.get("data"),note=flags.get("note");
@@ -179,6 +195,25 @@ export function parseV2(argv:readonly string[]):V2Command|null {
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
  const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId),obligations=createObligationRepository(client,userId);
  switch(command.kind){
+ case "assumptions-list":{
+   const rows=await data.read("forecast_assumptions");
+   if(command.history)return {rows};
+   const latest=new Map<string,DataRow>();
+   for(const row of rows){const key=String(row.assumption_id);if(Number(row.revision)>Number(latest.get(key)?.revision??0))latest.set(key,row);}
+   return {rows:[...latest.values()].sort((a,b)=>String(a.expected_date).localeCompare(String(b.expected_date))||String(a.assumption_id).localeCompare(String(b.assumption_id)))};
+ }
+ case "assumptions-upsert":case "accountant-bulk":{
+   let input=command.payload;
+   if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
+   const rows=Array.isArray(input)?input:[input];
+   if(!rows.length||rows.length>100||rows.some(row=>!row||typeof row!=="object"||Array.isArray(row))||JSON.stringify(rows).length>500000)throw new Error("Invalid accountant batch.");
+   const result=command.kind==="assumptions-upsert"?await client.rpc("upsert_forecast_assumptions",{p_rows:rows as Json}):await client.rpc("apply_accountant_changes",{p_entity:command.entity!,p_rows:rows as Json});
+   if(result.error||result.data===null){
+     const allowed=["Invalid accountant batch.","Accountant revision changed. Reload and retry.","Invoice assumption already exists. Revise or withdraw it.","Category not found or ambiguous.","Category keys are immutable.","Amounts must be integer öre."];
+     throw new Error(result.error&&allowed.includes(result.error.message)?result.error.message:"Accountant write failed. Check values, permissions and migration.");
+   }
+   return {rows:result.data};
+ }
  case "obligations-upsert":{
    let input=command.payload;
    if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}

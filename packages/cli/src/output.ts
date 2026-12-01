@@ -29,6 +29,7 @@ export function renderResult(result: Result, json: boolean): string {
     case "due": return [
       "Due through " + result.data.through + " (known total, including overdue) · " + formatSek(result.data.totalOre),
       ...result.data.warnings.map(w=>w.message),
+      ...(result.data.assumptions??[]).map(a=>"Assumption (not known due): "+a.expected_date+" · "+a.name+" · "+a.confidence+" · "+formatSek(a.min_amount_ore)+"–"+formatSek(a.max_amount_ore)),
       table(["Type", "ID", "Name", "Due", "Amount", "Status"], result.data.items.map((row) =>
         [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.dueDateEstimated ? "Date unknown; reserved now" : row.overdue ? "Overdue" : "Due"])),
     ].join("\n");
@@ -39,12 +40,14 @@ export function renderResult(result: Result, json: boolean): string {
         "Runway status: "+data.status,
         "Next certain income: " + (data.payday ?? "No certain income date") + (data.daysUntilPayday === null ? "" : " (" + data.daysUntilPayday + " days)"),
         "Balance: " + (data.balance ? money(data.balance.amountOre) + " ("+(data.balanceSource??"manual")+") as of " + data.balance.asOf : "Not set"),
-        "Expected certain income: "+money(data.nextCertainIncomeOre),
+        "Expected certain income: "+money(data.nextCertainIncomeOre)+(data.nextCertainIncomeMaxOre!==data.nextCertainIncomeOre?"–"+money(data.nextCertainIncomeMaxOre):""),
         "Known due before payday: " + money(data.dueOre),
         "Known cash after commitments: "+money(data.knownCashAfterCommitmentsOre),
         ...(data.fallbackThrough?["Known due through "+data.fallbackThrough+": "+money(data.fallbackDueOre??null)]:[]),
         "Due on payday (timing not guaranteed): "+money(data.sameDayDueOre),
         ...data.warnings.map(w=>w.message),
+        ...data.assumptions.map(a=>"Accountant assumption: "+a.expected_date+" · "+a.name+" · "+a.direction+" · "+a.confidence+" · "+formatSek(a.min_amount_ore)+"–"+formatSek(a.max_amount_ore)),
+        table(["Scenario (cumulative confidence)","Projected low","Projected high"],data.assumptionScenarios.map(a=>[a.confidence,money(a.minProjectedOre),money(a.maxProjectedOre)])),
         ...data.uncertainIncome.map(row=>"Excluded uncertain income: "+row.name+" · "+formatSek(row.amountOre)+" · "+(row.expectedDate??"Date unknown")),
         "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
         (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Balance snapshot — sync linked banks or update after money moves. Planned commitments may overlap.",
@@ -55,7 +58,7 @@ export function renderResult(result: Result, json: boolean): string {
     case "forecast": return ["Full calendar month projections (not actual transactions; unknown amounts excluded)", table(
       ["Month", "Certain income", "Uncertain (excluded)", "Known outflows", "Obligations", "Savings", "Cumulative"],
       result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.uncertainIncomeOre),formatSek(row.expenseOre),formatSek(row.obligationsOre),formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
-    ),...new Set(result.data.months.flatMap(row=>row.warnings.map(w=>w.message)))].join("\n");
+    ),table(["Month","Scenario","Projected savings low","Projected savings high"],result.data.months.flatMap(row=>row.assumptionScenarios.map(a=>[row.month,a.confidence,formatSek(a.minProjectedOre!),formatSek(a.maxProjectedOre!)]))),...result.data.months.flatMap(row=>row.assumptions.map(a=>row.month+" · "+a.name+" · "+a.direction+" · "+a.confidence+" · "+formatSek(a.min_amount_ore)+"–"+formatSek(a.max_amount_ore))),...new Set(result.data.months.flatMap(row=>row.warnings.map(w=>w.message)))].join("\n");
     case "catalog-list": {
       const { section, rows, totals } = result.data;
       if (section === "income") return table(["ID", "Name", "Expected amount", "Pay day", "Frequency", "Expected date", "Uncertain", "Category", "Active"], rows.flatMap((row) =>
