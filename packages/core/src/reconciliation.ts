@@ -268,3 +268,29 @@ export function reconciliationReport(rows:readonly ReconciliationTransaction[],a
   if(liabilities.length)issues.push("Liability is movement over imported history, not a verified opening balance or historical closing balance.");
   return {month,...totals,liabilities,issues};
 }
+
+/** Only obsolete single-entry purchase reviews on positively identified cash accounts are repaired.
+ * Never erase other blockers, reviewed roles, or confirmed/suggested link evidence.
+ */
+export type CashPurchaseReview = {id:string;type:string;status:string;transaction_ids:string[];blocking:boolean;link_id?:string|null};
+export function planKlarnaCashReviewRepair(
+  rows:readonly ReconciliationTransaction[], accounts:readonly ReconciliationAccount[],
+  connections:readonly ReconciliationConnection[], links:readonly ExistingLink[], reviews:readonly CashPurchaseReview[],
+) {
+  const accountMap=new Map(accounts.filter(a=>a.currency==="SEK").map(a=>[a.id,a]));
+  const rowMap=new Map(rows.map(row=>[row.id,row]));
+  const obsolete=reviews.filter(review=>{
+    if(review.status!=="open"||review.type!=="unmatched_klarna_purchase"||review.link_id||review.transaction_ids.length!==1)return false;
+    const row=rowMap.get(review.transaction_ids[0]!);
+    const account=accountMap.get(row?.bank_account_id??"");
+    return !!account&&isKlarnaCashAccount(provider(account,connections),account);
+  });
+  const obsoleteIds=new Set(obsolete.map(review=>review.id));
+  const otherBlocked=new Set(reviews.filter(review=>review.status==="open"&&review.blocking&&!obsoleteIds.has(review.id)).flatMap(review=>review.transaction_ids));
+  const linked=new Set(links.filter(link=>link.status!=="rejected").flatMap(memberIds));
+  const clearPendingIds=[...new Set(obsolete.flatMap(review=>review.transaction_ids))].filter(id=>{
+    const row=rowMap.get(id)!;
+    return row.reconciliation_pending===true&&!row.accounting_role&&!row.accounting_role_source&&!row.reconciliation_link_id&&!row.liability_account_id&&!otherBlocked.has(id)&&!linked.has(id);
+  });
+  return {obsolete,clearPendingIds};
+}
