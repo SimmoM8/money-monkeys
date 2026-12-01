@@ -21,37 +21,44 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 
 export function renderResult(result: Result, json: boolean): string {
   if (result.kind === "extended") return json ? JSON.stringify({ ok: true, command: result.data.command, data: result.data.result }) : JSON.stringify(result.data.result, null, 2);
-  if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind, data: result.data });
+  if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind==="forecast-runway"?"forecast":result.kind, data: result.kind==="forecast-runway"?{until:"next-income",...result.data}:result.data });
   switch (result.kind) {
     case "balance-show": case "balance-set": return result.data.balance
       ? "Available balance: " + formatSek(result.data.balance.amountOre) + " (as of " + result.data.balance.asOf + ")"
       : "No balance snapshot. Use balance set SEK.";
     case "due": return [
-      "Due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
+      "Known due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
+      ...result.data.warnings.map(w=>w.message),
       table(["Type", "ID", "Name", "Due", "Amount", "Status"], result.data.items.map((row) =>
         [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
     ].join("\n");
-    case "safe-to-spend": {
+    case "safe-to-spend": case "forecast-runway": {
       const data = result.data;
       const money = (value: number | null) => value === null ? "Unavailable" : formatSek(value);
       return [
-        "Next payday: " + (data.payday ?? "No active income sources") + (data.daysUntilPayday === null ? "" : " (" + data.daysUntilPayday + " days)"),
+        "Runway status: "+data.status,
+        "Next certain income: " + (data.payday ?? "No certain income date") + (data.daysUntilPayday === null ? "" : " (" + data.daysUntilPayday + " days)"),
         "Balance: " + (data.balance ? money(data.balance.amountOre) + " as of " + data.balance.asOf : "Not set"),
-        "Due before payday: " + money(data.dueOre),
+        "Expected certain income: "+money(data.nextCertainIncomeOre),
+        "Known due before payday: " + money(data.dueOre),
+        "Known cash after commitments: "+money(data.knownCashAfterCommitmentsOre),
+        "Due on payday (timing not guaranteed): "+money(data.sameDayDueOre),
+        ...data.warnings.map(w=>w.message),
+        ...data.uncertainIncome.map(row=>"Excluded uncertain income: "+row.name+" · "+formatSek(row.amountOre)+" · "+(row.expectedDate??"Date unknown")),
         "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
         (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Balance snapshot — sync linked banks or update after money moves. Planned commitments may overlap.",
         table(["Type", "Name", "Due", "Amount", "Status"], data.items.map((row) =>
           [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
       ].join("\n");
     }
-    case "forecast": return ["Full calendar month projections (not actual transactions)", table(
-      ["Month", "Expected income", "Expected expenses", "Savings", "Cumulative"],
-      result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.expenseOre), formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
-    )].join("\n");
+    case "forecast": return ["Full calendar month projections (not actual transactions; unknown amounts excluded)", table(
+      ["Month", "Certain income", "Uncertain (excluded)", "Known outflows", "Obligations", "Savings", "Cumulative"],
+      result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.uncertainIncomeOre),formatSek(row.expenseOre),formatSek(row.obligationsOre),formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
+    ),...new Set(result.data.months.flatMap(row=>row.warnings.map(w=>w.message)))].join("\n");
     case "catalog-list": {
       const { section, rows, totals } = result.data;
-      if (section === "income") return table(["ID", "Name", "Monthly amount", "Pay day", "Category", "Active"], rows.flatMap((row) =>
-        "pay_day" in row ? [[row.id, row.name, formatSek(row.amount_ore), String(row.pay_day), row.category, String(row.active)]] : []));
+      if (section === "income") return table(["ID", "Name", "Expected amount", "Pay day", "Frequency", "Expected date", "Uncertain", "Category", "Active"], rows.flatMap((row) =>
+        "pay_day" in row ? [[row.id, row.name, formatSek(row.amount_ore), String(row.pay_day),row.frequency??"monthly",row.expected_date??"—",String(row.uncertain??false), row.category, String(row.active)]] : []));
       if (section === "categories") return table(["ID", "Key", "Name", "Kind"], rows.flatMap((row) =>
         "kind" in row ? [[row.id, row.key, row.name, row.kind]] : []));
       if (section === "subscriptions") return [

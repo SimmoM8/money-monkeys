@@ -11,7 +11,7 @@ type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData;
 export type Result =
   | { kind: "extended"; data: { command: string; result: unknown } }
   | { kind: "due"; data: DueData }
-  | { kind: "safe-to-spend"; data: SafeData }
+  | { kind: "safe-to-spend" | "forecast-runway"; data: SafeData }
   | { kind: "balance-show" | "balance-set"; data: { balance: BalanceData } }
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
   | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
@@ -32,7 +32,7 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
       const due = buildDue(await repository.load(), today, command.days);
       return { kind: command.kind, data: { ...due, items: due.items.map(dueItemData) } };
     }
-    case "safe-to-spend": {
+    case "safe-to-spend": case "forecast-runway": {
       const safe = buildSafeToSpend(await repository.load(), today);
       return { kind: command.kind, data: { ...safe, balance: balanceData(safe.balance), items: safe.items.map(dueItemData) } };
     }

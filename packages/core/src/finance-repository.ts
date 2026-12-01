@@ -93,6 +93,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
 
   async function load() {
     const [bills, accounting, managed, balance] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance()]);
+    if(!accounting.planning_evidence)throw new Error("Runway evidence unavailable. Apply the v2.6.0 migration.");
     const planning:PlanningEvidence|undefined=accounting.planning_evidence?{...accounting.planning_evidence,obligations:accounting.obligations,settlements:accounting.obligation_settlements}:undefined;
     return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance, ...({planning} as {planning?:PlanningEvidence}) };
   }

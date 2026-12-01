@@ -33,6 +33,7 @@ const SAFE_ERRORS = new Set<string>([
   "Could not save catalog record. Check category keys and values.", "Catalog record changed elsewhere. Refresh and retry.",
   "Remaining balance cannot exceed original amount.", "Due day must be 1–31.",
   "Could not load managed finances. Check the v1.2 migration.", "Pay day must be 1–31.",
+  "Use forecast --until next-income without --months.", "Certain one-off income requires an expected date.", "Runway evidence unavailable. Apply the v2.6.0 migration.",
   "Forecast months must be an integer from 1 to 120.", "Forecast exceeds the supported calendar range.",
   "Could not load balance. Check the v1.3 migration.", "Could not save balance.", "Invalid monetary amount.",
   "Due days must be an integer from 0 to 366.", "Payday exceeds the supported calendar range.",
