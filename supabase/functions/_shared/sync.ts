@@ -120,7 +120,8 @@ export async function syncOwner(db:Admin,userId:string,connectionId?:string) {
       }
       // A failure above leaves the marker untouched, so the next sync retries the backfill.
       const historyMetadata=completedHistoryMetadata(metadata,now,accounts.length,completedAccounts,fetchedFullHistory);
-      check(await db.from("bank_connections").update({...(historyMetadata?{metadata:historyMetadata}:{}),status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries need statement verification. See Review.":identityWarning?"Account identity verification could not complete. Retry sync before relying on duplicate checks.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token));
+      const finished=check(await db.from("bank_connections").update({...(historyMetadata?{metadata:historyMetadata}:{}),status:"active",last_synced_at:now.toISOString(),last_error:skipped?"Some booked entries need statement verification. See Review.":identityWarning?"Account identity verification could not complete. Retry sync before relying on duplicate checks.":null}).eq("user_id",userId).eq("id",id).eq("sync_token",token).select("id"));
+      if(finished?.length!==1)throw new Error("Bank sync lease changed.");
       results.push({id,status:"active",imported,skipped,...(identityWarning?{error:"Account identity verification incomplete."}:{})});
     } catch(e) {
       const status="error";
