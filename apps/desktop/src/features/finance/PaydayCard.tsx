@@ -44,6 +44,8 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
       {safe.balanceNeedsReview && <p className="negative" role="status">Balance may be outdated. Confirm the current amount before spending.</p>}
       <p className="muted">{safe.balance?.balance_source === "bank" ? "Bank snapshot. Sync again after money moves; pending activity may not be reflected." : "Manual snapshot. Link your bank for automatic balance updates."}</p>
       {safe.warnings.map(w=><p className="muted" key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</p>)}
+      {safe.assumptions.map(a=><p className="muted" key={a.assumption_id}>{a.expected_date} · {a.name} · {a.direction} · {a.confidence} · {formatSek(a.min_amount_ore)} – {formatSek(a.max_amount_ore)}</p>)}
+      {safe.assumptionScenarios.map(a=><p key={a.confidence}>{a.confidence} scenario, projected cash: {money(a.minProjectedOre)} – {money(a.maxProjectedOre)}</p>)}
       {!safe.payday && <p>Known 30-day commitments: {money(safe.fallbackDueOre??null)}</p>}
       {safe.payday && <>
         <p>Next payday: {safe.payday} · {safe.daysUntilPayday === 0 ? "Today" : safe.daysUntilPayday + " days away"}</p>

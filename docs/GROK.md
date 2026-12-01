@@ -376,8 +376,96 @@ Only mark income certain when supported by evidence; advance the date or deactiv
 
 ### Obligation commitments and missing evidence
 
-For open/partial obligations reserve `total_ore - sum(confirmed settlements)` using the stated total (not historic/superseded lines or rounding-adjusted economic spend). Use the documented charge date for invoices and pay-now obligations. For an evidenced monthly instalment plan, supply positive `instalment_amount_ore` in the existing obligations upsert JSON and set `charge_date` to the **next unpaid instalment** date. Include all existing sources, active lines and settlements. Monthly dates clamp to the anchor day and the last instalment is capped at the remaining amount. Advance charge_date when payments are matched; overdue schedules are flagged. Omit instalment_amount_ore to retain an existing schedule; explicit null clears it. A plan without a verified instalment amount reserves the full remaining liability on the recorded date; an obligation without a due date reserves the full balance immediately and labels the date unknown. Do not invent dates or instalment terms. Settled/ignored obligations have no future commitments.
+For open/partial obligations reserve `total_ore - sum(confirmed settlements)` using the stated total (not historic/superseded lines or rounding-adjusted economic spend). Use the documented charge date for invoices and pay-now obligations. For an evidenced monthly instalment plan, supply positive `instalment_amount_ore` in the existing obligations upsert JSON and set `charge_date` to the **next unpaid instalment** date. Include all existing sources, active lines and settlements. Monthly dates clamp to the anchor day and the last instalment is capped at the remaining amount. Advance charge_date when payments are matched; overdue schedules are flagged. Omit instalment_amount_ore to retain an existing schedule; explicit null clears it. A plan without a verified instalment amount or an obligation without a verified due date is reported as an unknown commitment, with its known remaining liability. It is not assigned an invented date or amount; the accountant may supply a separate dated assumption. Do not invent dates or instalment terms. Settled/ignored obligations have no future commitments.
 
 Missing closed invoice periods use the same pure completeness calculation as documents completeness; runway does not call the review-writing endpoint. Unknown amounts are warnings, never zero or made-up estimates. Known totals exclude unknown amounts and the allowance is withheld. Full-month forecast includes recorded obligations (arrears in the first month), excludes uncertain income from savings, and warns that future invoices are not estimated. It is still a full-calendar projection for recurring bills/subscriptions/debts; use the due/runway view for one-off bills and other overdue commitments. Do not double-model the same obligation as a manual bill or debt. Settlements remain excluded from economic spend; cash commitments are a separate forecast, not new ledger expenses.
 
-Apply `20261202010000_v2_6_obligation_aware_forecast.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.6.0. No new secrets or scopes are needed. Run the existing SQL regression suite including `tests/v2_6_obligation_aware_forecast.sql` first.
+### Accountant judgement is the source of expectations
+
+The accountant (Grok), not Money Monkeys, analyses transactions, discovers recurring commitments, decides categories, forecasts cash flows and interprets evidence. The app persists those explicit decisions, checks ownership/amounts/revisions and performs deterministic arithmetic. Existing configured schedules are mechanically expanded; no new recurring patterns or expected amounts are inferred. Legacy automatic subscription/income suggestions return an empty list; acceptance is disabled. Saved literal categorisation rules still apply as explicitly configured instructions, and settlement reconciliation/invariants are unchanged.
+
+```sh
+mm assumptions upsert --file /private/assumptions.json --json
+mm assumptions list --json
+mm assumptions list --history --json
+mm forecast --until next-income --json
+mm forecast --months 12 --json
+```
+
+Supply one complete object or an array of up to 100. Use a generated logical UUID and `expected_revision: 0` for creation; to revise, keep that UUID and use its latest revision. No partial updates: resend the complete judgement and evidence. To withdraw (including after a cash receipt), append a revision with `status: "withdrawn"`. History cannot be edited or deleted via the CLI. Example synthetic assumptions:
+
+```json
+[
+  {
+    "assumption_id": "00000000-0000-4000-8000-000000000101",
+    "expected_revision": 0,
+    "name": "Expected CSN payment",
+    "direction": "inflow",
+    "expected_date": "2026-12-25",
+    "amount_ore": 1200000,
+    "confidence": "likely",
+    "rationale": "Accountant's expectation from reviewed payment information",
+    "evidence_ref": "CSN payment schedule, reviewed 2026-12-02",
+    "review_date": "2026-12-20",
+    "expires_on": "2026-12-26"
+  },
+  {
+    "assumption_id": "00000000-0000-4000-8000-000000000102",
+    "expected_revision": 0,
+    "name": "Estimated Klarna November invoice",
+    "direction": "outflow",
+    "expected_date": "2026-12-28",
+    "min_amount_ore": 170000,
+    "max_amount_ore": 190000,
+    "confidence": "likely",
+    "rationale": "Accountant estimated the range from three reviewed periods",
+    "evidence_ref": "Prior invoice evidence references",
+    "invoice_period_end": "2026-11-14",
+    "review_date": "2026-12-10",
+    "expires_on": "2026-12-31"
+  }
+]
+```
+
+Use either `amount_ore` (exact point assumption) or both range endpoints, never both forms. Confidence is certain/likely/uncertain; it is an accountant decision, not a probability. `evidence_ref` must identify the evidence or its location (an external URL or document reference is permitted); optional `source_document_id` must reference an ingested owner document. `created_by` is set by the authenticated write path to grok, not supplied by the payload. Review and expiry dates are required. Passed expected dates and expired active records are flagged and excluded until revised or withdrawn; review-due records are flagged. An invoice-specific assumption is suppressed when an obligation for that exact period is recorded, and only one active assumption for a given invoice period is permitted. The missing-invoice warning remains until actual evidence exists.
+
+Use assumptions for **additional** cash flows not already in the known commitments or income schedules. For variable or uncertain CSN/backpay, use dated assumptions instead of duplicating an existing income source; deactivate or update the old schedule first. Existing income sources remain available for accountant-defined recurring schedules. The accountant is responsible for explicit overlap resolution; the app does not guess whether two independent records refer to the same payment.
+
+Forecast output separates `items` and known totals from `assumptions` (with evidence, rationale, confidence and revision), and `assumptionScenarios` (range arithmetic). The three cumulative confidence scenarios include certain only, certain + likely, and all supplied assumptions, respectively. Their bounds are calculated by adding min/max inflows and subtracting max/min outflows; no invented midpoint, extrapolation or probability weighting. Monthly scenarios report projected savings for the month and cumulatively, not an actual bank balance. Runway scenarios report projected cash at the end of the disclosed horizon, before receipt of next certain payday income (outflows on that day are reserved). If no certain payday exists the scenario horizon is 30 days. Certain dated inflow assumptions with a positive lower bound may establish the payday; the disclosed `nextCertainIncomeOre` and `nextCertainIncomeMaxOre` form its range, but no forecast income is added to actual current cash. The conditional spending allowance reserves known and certain-assumption outflows (upper bound); likely and uncertain assumptions are scenario-only. Unknown evidence or stale cash withholds the allowance. Inspect the individual dates and scenario ranges; endpoint projections are not proof that all intermediate debits can be covered.
+
+### Audited bulk organisation
+
+Use explicit owner-authorised writes, rather than asking the app to guess. All bulk commands accept one object or an array of 1–100 full objects via --file or --data. Prefer private files:
+
+```sh
+mm categorise bulk --file /private/transaction-categories.json --json
+mm categories bulk --file /private/categories.json --json
+mm bills bulk --file /private/bills.json --json
+mm subscriptions bulk --file /private/subscriptions.json --json
+mm query accountant_changes --where entity_id=eq:ENTITY_UUID --json
+```
+
+Every item needs `id` (existing entity UUID or new UUID), a nonblank `rationale`, and `data`. Optional `evidence_ref` identifies supporting evidence. Existing records require their exact `updated_at` as `expected_updated_at`; omit it only for creation. A transaction must already exist. For example, a categorisation row:
+
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000103",
+  "expected_updated_at": "2026-12-02T09:00:00Z",
+  "rationale": "Reviewed source and merchant; this is a grocery purchase",
+  "evidence_ref": "Transaction/source reference",
+  "data": {"category": "groceries"}
+}
+```
+
+Complete allowed data fields by command:
+
+| Command | Data fields |
+|---|---|
+| categorise bulk | category (existing category key) |
+| categories bulk | key (immutable once created), name, kind (income/expense/both) |
+| bills bulk | title, amount_ore, due_date, recurrence (none/monthly), category, status (pending/cancelled), optional notes |
+| subscriptions bulk | name, amount_ore, billing_cycle (monthly/yearly), next_renewal, category, status (active/cancelled) |
+
+Each batch is atomic; a stale timestamp, invalid row or foreign record rejects the entire batch. Existing database constraints still enforce linked bill payment invariants. No settlement role, transaction amount, bank identity or payment link is writable through categorise. Each successful row returns the current record and audit ID. `accountant_changes` stores before/after, rationale, evidence reference and author. Direct owner edits through legacy commands/UI are audited as direct edits with rationale explicitly absent; use bulk for accountable agent decisions. No generic mutation of either history table is permitted. Both history tables are owner-readable via query/export.
+
+Apply `20261202010000_v2_6_obligation_aware_forecast.sql` and then `20261202020000_v2_6_accountant_judgements.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.6.0. Run the existing SQL suite including both v2.6 regression files first. No additional keys or scopes are required.

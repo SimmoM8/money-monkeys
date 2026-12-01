@@ -49,6 +49,8 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
         <Button title="Cancel" secondary disabled={disabled} onPress={() => setEditing(false)} />
       </>}
       {safe.warnings.map(w=><Text style={styles.muted} key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</Text>)}
+      {safe.assumptions.map(a=><Text style={styles.muted} key={a.assumption_id}>{a.expected_date} · {a.name} · {a.direction} · {a.confidence} · {formatSek(a.min_amount_ore)} – {formatSek(a.max_amount_ore)}</Text>)}
+      {safe.assumptionScenarios.map(a=><Text style={styles.text} key={a.confidence}>{a.confidence} scenario, projected cash: {money(a.minProjectedOre)} – {money(a.maxProjectedOre)}</Text>)}
       {!safe.payday ? <Text style={styles.muted}>Known 30-day commitments: {money(safe.fallbackDueOre??null)}</Text> : <>
         <Text style={styles.text}>Payday: {safe.payday} · {safe.daysUntilPayday === 0 ? "Today" : safe.daysUntilPayday + " days away"}</Text>
         <Text style={styles.text}>Due before payday: {money(safe.dueOre)}</Text>

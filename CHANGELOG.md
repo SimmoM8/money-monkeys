@@ -1,6 +1,9 @@
 # Changelog
 
-## 2.6.0 — Obligation-aware cash runway
+## 2.6.0 — Accountant-authored forecast and organisation
+- Store revisioned dated inflow/outflow assumptions with point amounts or ranges, confidence, rationale, evidence and review/expiry dates; compute labelled confidence scenarios without inferring expectations.
+- Atomic owner-bound bulk category, bill and subscription judgements retain before/after history and rationale. Direct owner edits are audited; automatic recurring suggestions are retired.
+- Unknown obligation dates/instalments remain warnings, not invented commitments.
 - Add daily forecast until next certain income, with selected bank cash, known commitments, separate same-day reserve, conditional allowance and 30-day fallback when no certain income exists.
 - Include remaining invoice/pay-now balances and evidenced instalment plans in due and forecast. Warn about missing invoices, unknown dates, stale balances and uncertain income; no settlement is counted as spend.
 - Support exact expected dates, recurring or one-off income, and uncertainty. Add schedule evidence to obligation revisions; update CLI, apps, docs and regression tests.
