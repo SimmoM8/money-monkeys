@@ -86,7 +86,7 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
  const note=text(input.note,2000),ignore_reason=nullableText(input.ignore_reason,2000);
  const sources=array(input.sources).map(raw=>{const row=object(raw);return {message_id:text(row.message_id,1024),role:choice(row.role,["primary","amendment","settlement_notice","supporting"] as const)};});
  if(!sources.length||new Set(sources.map(s=>s.message_id)).size!==sources.length)fail("Source document already used.");
- if(kind!=="ignore"&&sources.filter(s=>s.role==="primary").length!==1)fail("Exactly one primary source is required.");
+ if(sources.filter(s=>s.role==="primary").length>1||kind!=="ignore"&&sources.filter(s=>s.role==="primary").length!==1)fail("Exactly one primary source is required.");
  const lines=array(input.lines).map(raw=>{
    const row=object(raw),kind=choice(row.kind,["purchase","fee","discount","shipping","interest","other"] as const),amount_ore=amount(row.amount_ore);
    if(kind==="discount"?amount_ore>0:kind!=="other"&&amount_ore<0)fail("Invalid obligation.");
