@@ -3,6 +3,7 @@ export type AccountingRole = "spend" | "income" | "transfer" | "debt_repayment" 
 export type LinkKind = "klarna_direct_charge" | "klarna_invoice_payment" | "internal_transfer" | "duplicate";
 export type LinkStatus = "suggested" | "confirmed" | "rejected";
 export type ReconciliationTransaction = {
+  updated_at?:string;
   id:string; user_id:string; amount_ore:number; direction:"income"|"expense"; transaction_date:string;
   description:string; category:string; bank_account_id?:string|null; external_id?:string|null;
   counterparty?:string|null; raw_description?:string|null; bill_id?:string|null;
@@ -67,6 +68,14 @@ export function transactionAccountingTotals(rows:readonly ReconciliationTransact
     unresolvedIncomeOre:amount("unresolved","income"),unresolvedExpenseOre:amount("unresolved","expense"),
     unresolvedCount:rows.filter(row=>effectiveAccountingRole(row)==="unresolved").length};
 }
+/** A provider name alone does not distinguish a payment account from purchase/credit history. */
+export function isKlarnaCashAccount(aspspName:string, account:Pick<ReconciliationAccount,"name"|"cash_account_type">):boolean {
+  if(!bankPattern.test(norm(aspspName)))return false;
+  const type=account.cash_account_type?.trim().toUpperCase();
+  if(type==="CACC"||type==="SVGS")return true;
+  if(type)return false;
+  return /\b(current account|payment account|checking account|savings account|betalkonto|transaktionskonto|lönekonto|sparkonto)\b/u.test(norm(account.name));
+}
 function provider(account:ReconciliationAccount|undefined,connections:readonly ReconciliationConnection[]) {
   return norm(connections.find(c=>c.id===account?.connection_id&&c.aspsp_country==="SE")?.aspsp_name??"");
 }
@@ -86,12 +95,17 @@ export function buildReconciliationPlan(
 ):ReconciliationPlan {
   const accountMap=new Map(accounts.filter(a=>a.currency==="SEK").map(a=>[a.id,a]));
   const isKlarna=(row:ReconciliationTransaction)=>bankPattern.test(provider(accountMap.get(row.bank_account_id??""),connections));
+  const isKlarnaCash=(row:ReconciliationTransaction)=>{
+    const account=accountMap.get(row.bank_account_id??"");
+    return !!account&&isKlarnaCashAccount(provider(account,connections),account);
+  };
+  const isKlarnaPurchase=(row:ReconciliationTransaction)=>isKlarna(row)&&!isKlarnaCash(row);
   const isHB=(row:ReconciliationTransaction)=>/\bhandelsbanken\b/u.test(provider(accountMap.get(row.bank_account_id??""),connections));
   const linked=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
   const rows=[...transactions].sort((a,b)=>a.transaction_date.localeCompare(b.transaction_date)||a.id.localeCompare(b.id));
   const free=rows.filter(row=>!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
-  const purchases=free.filter(row=>isKlarna(row)&&row.direction==="expense");
+  const purchases=free.filter(row=>isKlarnaPurchase(row)&&row.direction==="expense");
   const hb=free.filter(row=>isHB(row)&&bankPattern.test(text(row)));
   const candidates=new Map<string,LinkDraft>();
   function candidate(kind:LinkKind,sources:ReconciliationTransaction[],targets:ReconciliationTransaction[],mirrors:ReconciliationTransaction[],confidence:number,reason:string){
@@ -102,7 +116,7 @@ export function buildReconciliationPlan(
     if(!rejected.has(key))candidates.set(key,link);
   }
   // Direct purchases and mirrored cash refunds. A Klarna name alone does not establish pay-now.
-  for(const purchase of free.filter(isKlarna)){
+  for(const purchase of free.filter(isKlarnaPurchase)){
     if(purchase.direction==="income"&&!refundPattern.test(text(purchase)))continue;
     for(const payment of hb){
       if(purchase.direction!==payment.direction||purchase.amount_ore!==payment.amount_ore||Math.abs(days(payment.transaction_date,purchase.transaction_date))>3||payment.bill_id||purchase.bill_id)continue;
@@ -125,7 +139,7 @@ export function buildReconciliationPlan(
         for(const target of targetGroups){
           if(sourceSum!==sum(target.map(p=>p.amount_ore))||target.some(t=>source.some(p=>days(t.transaction_date,p.transaction_date)<0)))continue;
           const strong=source.every(p=>mode(p)==="invoice")&&target.every(t=>invoicePattern.test(text(t)));
-          const mirrorOptions=free.filter(p=>isKlarna(p)&&p.bank_account_id===accountId&&p.direction==="income"&&p.user_id===payment.user_id&&!p.bill_id&&!refundPattern.test(text(p))&&(/\b(payment received|invoice payment|inbetalning|fakturabetalning|repayment)\b/u.test(text(p))));
+          const mirrorOptions=free.filter(p=>isKlarnaPurchase(p)&&p.bank_account_id===accountId&&p.direction==="income"&&p.user_id===payment.user_id&&!p.bill_id&&!refundPattern.test(text(p))&&(/\b(payment received|invoice payment|inbetalning|fakturabetalning|repayment)\b/u.test(text(p))));
           const mirrors:ReconciliationTransaction[]=[];
           let mirrorAmbiguous=false;
           for(const t of target){
@@ -147,9 +161,11 @@ export function buildReconciliationPlan(
     for(const purchase of eligible.slice(0,12))candidate("klarna_invoice_payment",[purchase],[payment],[],55,"Possible partial invoice payment. Confirm against the statement before allocating liability.");
   }
   // Only explicit own-account transfer labels can auto-confirm; other same-amount pairs need review.
-  const cash=free.filter(r=>r.bank_account_id&&!isKlarna(r)&&accountMap.has(r.bank_account_id)&&!r.bill_id&&!bankPattern.test(text(r)));
+  const cash=free.filter(r=>r.bank_account_id&&!isKlarnaPurchase(r)&&accountMap.has(r.bank_account_id)&&!r.bill_id);
   for(const debit of cash.filter(r=>r.direction==="expense"))for(const credit of cash.filter(r=>r.direction==="income")){
     if(debit.bank_account_id===credit.bank_account_id||debit.amount_ore!==credit.amount_ore||Math.abs(days(debit.transaction_date,credit.transaction_date))>2)continue;
+    // A Klarna-labelled debit can also be a cash transfer, but only with explicit transfer evidence.
+    if((bankPattern.test(text(debit))||bankPattern.test(text(credit)))&&!isKlarnaCash(debit)&&!isKlarnaCash(credit))continue;
     const explicit=transferPattern.test(text(debit))&&transferPattern.test(text(credit));
     // Opposite signs alone are not a credible transfer candidate.
     if(explicit||transferPattern.test(text(debit))||transferPattern.test(text(credit)))candidate("internal_transfer",[debit],[credit],[],explicit?98:65,"Equal opposite entries on two owned cash accounts; explicit own-account labels on both sides required for auto-confirmation.");
@@ -183,7 +199,7 @@ export function buildReconciliationPlan(
   for(const row of free){
     if(confirmed.has(row.id))continue;
     if(proposed.has(row.id))continue;
-    if(isKlarna(row)){
+    if(isKlarnaPurchase(row)){
       if(mode(row)==="invoice"&&row.direction==="expense"){
         if(!row.accounting_role)roles.push({id:row.id,role:"spend",liability_account_id:row.bank_account_id!,liability_delta_ore:row.amount_ore});
         addReview("unpaid_klarna_purchase",[row.id],"Deferred purchase has no matched payment. Verify outstanding liability and expected due date.",{role:"spend",liabilityAccountId:row.bank_account_id},false);
