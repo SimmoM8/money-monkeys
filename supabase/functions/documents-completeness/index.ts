@@ -19,9 +19,13 @@ documentEndpoint(async({db,userId},body)=>{
   catch{throw new DocumentHttpError(400,DOCUMENT_RANGE_ERROR);}
   const alreadyPrimary=new Set(primaryReviews.flatMap(r=>r.transaction_ids));
   const reviews=plan.reviews.filter(r=>r.type!=="klarna_possible_settlement"||!r.transaction_ids.some(id=>alreadyPrimary.has(id)));
-  // PR A has no obligation rows. Preserve explicit prior review decisions and don't duplicate existing gaps.
+  // PR A has no obligation rows, so a closed missing invoice remains a real gap.
+  // Preserve dismissed advisory K* candidates; they may have been verified as unrelated.
   for(let offset=0;offset<reviews.length;offset+=200){
-    documentCheck(await db.from("review_items").upsert(reviews.slice(offset,offset+200).map(r=>({...r,user_id:userId})),{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+    const batch=reviews.slice(offset,offset+200);
+    documentCheck(await db.from("review_items").upsert(batch.map(r=>({...r,user_id:userId})),{onConflict:"user_id,item_key",ignoreDuplicates:true}));
+    const missing=batch.filter(r=>r.type==="missing_klarna_invoice").map(r=>r.item_key);
+    if(missing.length)documentCheck(await db.from("review_items").update({status:"open",resolved_by:null,resolution_notes:null}).eq("user_id",userId).eq("type","missing_klarna_invoice").in("item_key",missing).neq("status","open"));
   }
   return documentJson(plan.report);
 });
