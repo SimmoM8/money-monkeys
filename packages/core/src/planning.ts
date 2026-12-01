@@ -1,15 +1,15 @@
 import type { BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction } from "./database";
 import type { Obligation, ObligationSettlement } from "./obligations";
-import { buildDocumentCompleteness, type DocumentMetadata } from "./source-documents";
+import { buildDocumentCompleteness, type CompletenessDocument } from "./source-documents";
 import { monthBounds, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
 import { checkedAdd } from "./money";
 
 export type PlanningEvidence={
   obligations:readonly Pick<Obligation,"id"|"kind"|"status"|"period_start"|"period_end"|"charge_date"|"total_ore"|"instalment_amount_ore">[];
   settlements:readonly Pick<ObligationSettlement,"obligation_id"|"transaction_id"|"amount_ore">[];
-  documents:readonly DocumentMetadata[];
+  documents:readonly CompletenessDocument[];
   accounts:readonly Pick<BankAccount,"id"|"connection_id"|"active"|"include_balance"|"currency"|"last_balance_ore"|"balance_at"|"merged_into_account_id">[];
-  connections:readonly Pick<BankConnection,"id"|"aspsp_name"|"aspsp_country"|"status"|"disconnected_at">[];
+  connections:readonly Pick<BankConnection,"id"|"aspsp_name"|"aspsp_country"|"status"|"disconnected_at"|"valid_until">[];
 };
 export type PlanningInput={planning?:PlanningEvidence;transactions?:readonly Transaction[]};
 export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true};
@@ -22,6 +22,7 @@ export function incomeDateForMonth(source:IncomeSource,month:string):string|null
   if(source.frequency==="once")return expected?.slice(0,7)===month?expected:null;
   if(expected&&month<expected.slice(0,7))return null;
   if(expected&&month===expected.slice(0,7))return expected;
+  if(!Number.isInteger(source.pay_day)||source.pay_day<1||source.pay_day>31)throw new Error("Day must be 1–31.");
   return month+"-"+String(Math.min(source.pay_day,Number(monthBounds(month).end.slice(8)))).padStart(2,"0");
 }
 export function nextIncomeDate(source:IncomeSource,today:string):string|null {
@@ -118,7 +119,10 @@ export function planningBalance(input:PlanningInput&{balance:CurrentBalance|null
   }
   const amount=selected.reduce((sum,a)=>checkedAdd(sum,a.last_balance_ore!),0);
   const at=selected.map(a=>a.balance_at!).sort()[0]!;
-  const stale=input.balance?.balance_source!=="bank"||input.balance.bank_balance_stale===true||input.balance.amount_ore!==amount
-    ||selected.some(a=>!a.active||p.connections.find(c=>c.id===a.connection_id)?.status!=="active"||swedenToday(new Date(a.balance_at!))!==today);
+  const stale=input.balance?.balance_source!=="bank"||input.balance.bank_balance_stale===true||input.balance.amount_ore!==amount||Date.parse(input.balance.bank_balance_at??"")!==Date.parse(at)
+    ||selected.some(a=>{
+      const c=p.connections.find(c=>c.id===a.connection_id);
+      return !a.active||c?.status!=="active"||swedenToday(new Date(c.valid_until))<=today||swedenToday(new Date(a.balance_at!))!==today;
+    });
   return {user_id:input.balance?.user_id??"",amount_ore:amount,as_of:at,bank_balance_at:at,balance_source:"bank",bank_balance_stale:stale};
 }

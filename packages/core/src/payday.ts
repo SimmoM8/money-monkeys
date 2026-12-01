@@ -23,6 +23,7 @@ export type SafeToSpend = {
   warnings: PlanningWarning[]; knownCashAfterCommitmentsOre: number | null;
   sameDayDueOre: number | null; uncertainIncome: ReturnType<typeof uncertainIncomeSources>;
   nextCertainIncomeOre: number | null; status: "covered" | "shortfall" | "uncertain";
+  fallbackThrough?: string; fallbackDueOre?: number;
 };
 
 export function parseCurrentBalance(input: string): number {
@@ -118,9 +119,12 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   if(balance&&balance.balance_source!=="bank"&&input.planning)warnings.push({code:"manual_balance",message:"Cash is a manual snapshot, not a verified bank aggregate."});
   if(uncertainIncome.length)warnings.push({code:"uncertain_income",message:"Uncertain income is excluded from the next certain payday and available cash."});
   if(!payday){
-    warnings.push({code:"no_certain_income",message:"No future certain income date. Run due --days 30 to inspect near-term commitments."});
-    return {today,payday:null,daysUntilPayday:null,balance,balanceNeedsReview,dueOre:null,safeToSpendOre:null,perDayOre:null,items:[],
-      warnings,knownCashAfterCommitmentsOre:null,sameDayDueOre:null,uncertainIncome,nextCertainIncomeOre:null,status:"uncertain"};
+    warnings.push({code:"no_certain_income",message:"No future certain income date. Showing 30-day commitments instead; runway and safe-to-spend are unavailable."});
+    const fallbackThrough=addDays(today,30);
+    const items=dueThrough(input,today,fallbackThrough);
+    warnings.push(...plannedObligations(input,today,fallbackThrough).warnings);
+    return {today,payday:null,daysUntilPayday:null,balance,balanceNeedsReview,dueOre:null,safeToSpendOre:null,perDayOre:null,items,
+      warnings,knownCashAfterCommitmentsOre:null,sameDayDueOre:null,uncertainIncome,nextCertainIncomeOre:null,status:"uncertain",fallbackThrough,fallbackDueOre:totalDue(items)};
   }
   const daysUntilPayday=(Date.parse(payday+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86_400_000;
   // Retain the strict before-payday horizon. Show same-day commitments separately because
@@ -130,14 +134,14 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   const sameDay=dueThrough(input,today,payday).filter(row=>row.dueDate===payday);
   const sameDayDueOre=totalDue(sameDay);
   warnings.push(...plannedObligations(input,today,payday).warnings);
-  if(sameDayDueOre>0)warnings.push({code:"same_day_commitments",message:"Payments due on payday are shown separately; verify that income arrives before they are debited."});
+  if(sameDayDueOre>0)warnings.push({code:"same_day_commitments",message:"Payments due on payday are shown separately and reserved for safe-to-spend; verify that income arrives before they are debited."});
   const dueOre=totalDue(items);
   const knownCashAfterCommitmentsOre=balance===null?null:checkedAdd(balance.amount_ore,-dueOre);
   const nextCertainIncomeOre=input.income.filter(s=>!s.uncertain&&nextIncomeDate(s,today)===payday).reduce((sum,s)=>checkedAdd(sum,s.amount_ore),0);
-  const unknown=warnings.some(w=>w.unknownAmountDue||w.code==="unknown_due_date"&&payday===today);
+  const unknown=warnings.some(w=>w.unknownAmountDue);
   const unreliable=unknown||!!input.planning&&balanceNeedsReview;
   // An unknown invoice amount or stale bank snapshot cannot justify a positive safe-to-spend figure.
-  const safeToSpendOre=unreliable?null:knownCashAfterCommitmentsOre;
+  const safeToSpendOre=unreliable||knownCashAfterCommitmentsOre===null?null:checkedAdd(knownCashAfterCommitmentsOre,-sameDayDueOre);
   const status=knownCashAfterCommitmentsOre===null||balanceNeedsReview?"uncertain":
     knownCashAfterCommitmentsOre<0?"shortfall":unknown||knownCashAfterCommitmentsOre<sameDayDueOre?"uncertain":"covered";
   const perDayOre=safeToSpendOre===null||daysUntilPayday===0?null:Number(BigInt(Math.max(0,safeToSpendOre))/BigInt(daysUntilPayday));

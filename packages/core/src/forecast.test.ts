@@ -84,7 +84,7 @@ describe("forecast expenses", () => {
 describe("income source validation", () => {
   it("parses exact öre and defaults, preserving active false on edit", () => {
     const draft = { ...catalogDraft("income", "2026-01-01"), name: " Synthetic ", amount: "12,34", "pay-day": "31" };
-    expect(parseCatalog("income", draft)).toEqual({ section: "income", input: { name: "Synthetic", amount_ore: 1234, pay_day: 31, category: "other-income", active: true } });
+    expect(parseCatalog("income", draft)).toEqual({ section: "income", input: { name: "Synthetic", amount_ore: 1234, pay_day: 31, category: "other-income", active: true, frequency:"monthly",expected_date:null,uncertain:false } });
     expect(parseCatalog("income", catalogDraft("income", "2026-01-01", { ...income, active: false }))).toMatchObject({ input: { active: false, pay_day: 31 } });
   });
   it.each([["amount", "0"], ["amount", "1.001"], ["name", ""], ["pay-day", "0"], ["pay-day", "32"], ["pay-day", "1.5"], ["active", "yes"], ["category", ""]])("rejects invalid %s", (field, value) => {

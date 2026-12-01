@@ -27,7 +27,7 @@ export function renderResult(result: Result, json: boolean): string {
       ? "Available balance: " + formatSek(result.data.balance.amountOre) + " (as of " + result.data.balance.asOf + ")"
       : "No balance snapshot. Use balance set SEK.";
     case "due": return [
-      "Known due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
+      "Due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
       ...result.data.warnings.map(w=>w.message),
       table(["Type", "ID", "Name", "Due", "Amount", "Status"], result.data.items.map((row) =>
         [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
@@ -42,6 +42,7 @@ export function renderResult(result: Result, json: boolean): string {
         "Expected certain income: "+money(data.nextCertainIncomeOre),
         "Known due before payday: " + money(data.dueOre),
         "Known cash after commitments: "+money(data.knownCashAfterCommitmentsOre),
+        ...(data.fallbackThrough?["Known due through "+data.fallbackThrough+": "+money(data.fallbackDueOre??null)]:[]),
         "Due on payday (timing not guaranteed): "+money(data.sameDayDueOre),
         ...data.warnings.map(w=>w.message),
         ...data.uncertainIncome.map(row=>"Excluded uncertain income: "+row.name+" · "+formatSek(row.amountOre)+" · "+(row.expectedDate??"Date unknown")),
