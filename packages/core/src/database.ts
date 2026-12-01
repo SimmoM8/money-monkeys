@@ -1,4 +1,4 @@
-import type { Obligation, ObligationSource, ObligationLine, ObligationSettlement } from "./obligations";
+import type { Obligation, ObligationSource, ObligationLine, ObligationSettlement, ObligationRevision } from "./obligations";
 import type { AmountOre, TransactionDirection } from "./index";
 import type { AccountingRole, LinkKind, LinkStatus } from "./reconciliation";
 import type { SourceDocument } from "./source-documents";
@@ -110,6 +110,7 @@ export type Database = {
   public: {
     Tables: {
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
+      obligation_revisions: {Row:ObligationRevision;Insert:never;Update:never;Relationships:[]};
       obligation_sources: {Row:ObligationSource;Insert:never;Update:never;Relationships:[]};
       obligation_lines: {Row:ObligationLine;Insert:never;Update:never;Relationships:[]};
       obligation_settlements: {Row:ObligationSettlement;Insert:never;Update:never;Relationships:[]};

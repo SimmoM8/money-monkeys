@@ -20,9 +20,10 @@ const FIELDS = {
   categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
   transaction_links: [...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
   review_items: [...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
-  obligations: [...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason"],
+  obligations: [...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason","revision","rounding_delta_ore"],
+  obligation_revisions: [...OWNED,"obligation_id","revision","mode","total_ore","rounding_delta_ore","note","evidence_document_id","source_document_ids","created_by"],
   obligation_sources: [...OWNED,"obligation_id","source_document_id","role"],
-  obligation_lines: [...OWNED,"obligation_id","kind","merchant","amount_ore","order_date","order_ref","note"],
+  obligation_lines: [...OWNED,"obligation_id","kind","merchant","amount_ore","order_date","order_ref","note","introduced_revision","superseded_revision"],
   obligation_settlements: [...OWNED,"obligation_id","transaction_id","amount_ore","kind","created_by","note"],
   tags: [...OWNED,"name"], entity_tags: [...OWNED,"tag_id","entity_type","entity_id"],
   notes: [...OWNED,"entity_type","entity_id","body","author"],
@@ -127,6 +128,7 @@ export function createDataAccess(client:MoneyMonkeysClient,userId:string) {
    const result:DataRow[]=[];
    for(let offset=0;;offset+=200) {
      let query=from(table).select(valid.select).eq("user_id",userId);
+     if(table==="obligation_lines"&&!spec.where?.some(f=>f.field==="superseded_revision"))query=query.filter("superseded_revision","is",null);
      for(const filter of spec.where??[])query=query.filter(filter.field,filter.op,filter.value);
      query=query.order(valid.order.field,{ascending:valid.order.ascending});
      if(table!=="current_balances"&&valid.order.field!=="id")query=query.order("id",{ascending:true});

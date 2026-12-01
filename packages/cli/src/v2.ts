@@ -3,7 +3,7 @@ import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, vali
  createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
- | {kind:"obligations-upsert";note:string;file?:string;payload?:unknown}
+ | {kind:"obligations-upsert";note:string;file?:string;payload?:unknown;replace?:boolean;expectedRevision?:number}
  | {kind:"obligations-list";status?:ObligationStatus;obligationKind?:ObligationKind}
  | {kind:"obligations-show";id:string}
  | {kind:"documents-import";file?:string;payload?:unknown}
@@ -27,7 +27,7 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
- "obligations upsert --file PATH | --data JSON --note TEXT",
+ "obligations upsert --file PATH | --data JSON --note TEXT [--replace --expected-revision N]",
  "obligations list [--status open|partial|settled|ignored] [--kind KIND]",
  "obligations show UUID",
  "documents import --file PATH | --data JSON (prefer a private file; never mix RFC 5322 Message-ID and Outlook item ID namespaces)",
@@ -92,14 +92,19 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  const action=take();
  if(top==="obligations"){
    if(action==="upsert"){
-     const flags=options(["file","data","note"]),file=flags.get("file"),raw=flags.get("data"),note=flags.get("note");
+     const flags=options(["file","data","note","replace","expected-revision"],["replace"]),file=flags.get("file"),raw=flags.get("data"),note=flags.get("note");
+     const replace=flags.get("replace")==="true",revision=flags.get("expected-revision");
+     if(replace&&revision===undefined)throw new Error("Replacement requires an obligation ID and expected revision.");
+     if(!replace&&revision!==undefined)throw new Error("Expected revision requires replacement mode.");
+     if(revision!==undefined&&(!/^\d+$/.test(revision)||Number(revision)<1||Number(revision)>2147483647))throw new Error("Invalid obligation revision.");
+     const replacement=replace?{replace:true,expectedRevision:Number(revision)}:{};
      if((file===undefined)===(raw===undefined))throw new Error("Provide exactly one of --file or --data.");
      if(!note||!note.trim()||note.length>2000)throw new Error("Obligation note is required.");
-     if(file!==undefined)return {kind:"obligations-upsert",file,note};
+     if(file!==undefined)return {kind:"obligations-upsert",file,note,...replacement};
      let payload:unknown;try{payload=JSON.parse(raw!);}catch{throw new Error("Invalid obligation.");}
      if(!payload||typeof payload!=="object"||Array.isArray(payload))throw new Error("Invalid obligation.");
-     validateObligationUpsert({...payload,note});
-     return {kind:"obligations-upsert",payload,note};
+     validateObligationUpsert({...payload,note,replace,expected_revision:revision===undefined?null:Number(revision)});
+     return {kind:"obligations-upsert",payload,note,...replacement};
    }
    if(action==="show"){const id=requireId(take());options([]);return {kind:"obligations-show",id};}
    if(action==="list"){
@@ -177,7 +182,7 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
  case "obligations-upsert":{
    let input=command.payload;
    if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
-   return obligations.upsert(input,command.note);
+   return obligations.upsert(input,command.note,command);
  }
  case "obligations-list":return obligations.list({...(command.status?{status:command.status}:{}),...(command.obligationKind?{kind:command.obligationKind}:{})});
  case "obligations-show":return obligations.show(command.id);
@@ -201,7 +206,7 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    const snapshot=await obligations.accounting();
    const inRange=(date:string)=>(!command.from||date>=command.from)&&(!command.to||date<=command.to);
    const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
-   const included={transactions:tx,obligations:snapshot.obligations,obligation_sources:snapshot.obligation_sources,obligation_lines:snapshot.obligation_lines,obligation_settlements:snapshot.obligation_settlements};
+   const included={transactions:tx,obligations:snapshot.obligations,obligation_sources:snapshot.obligation_sources,obligation_lines:snapshot.obligation_lines,obligation_line_history:snapshot.obligation_line_history??[],obligation_revisions:snapshot.obligation_revisions??[],obligation_settlements:snapshot.obligation_settlements};
    const rest=Object.fromEntries(await Promise.all(DATA_TABLES.filter(table=>!Object.hasOwn(included,table)).map(async table=>[table,await data.read(table)])));
    return {...rest,...included,obligation_spend:lines,accounting:transactionAccountingTotals(tx,lines)};
  }
