@@ -1,3 +1,4 @@
+import type { ForecastAssumption } from "./assumptions";
 import { describe,expect,it } from "vitest";
 import { buildDue,buildSafeToSpend,nextPayday,type PaydayInput } from "./payday";
 import { buildForecast } from "./forecast";
@@ -67,5 +68,36 @@ describe("obligation-aware runway",()=>{
    expect(buildSafeToSpend(sameDay,today)).toMatchObject({dueOre:4000,sameDayDueOre:6500,knownCashAfterCommitmentsOre:16000,safeToSpendOre:9500});
    const low={...input,balance:{...input.balance!,amount_ore:1000},planning:{...evidence,accounts:[{...account,last_balance_ore:1000}]}};
    expect(buildSafeToSpend(low,today)).toMatchObject({dueOre:10500,knownCashAfterCommitmentsOre:-9500,safeToSpendOre:-9500,status:"shortfall"});
+ });
+});
+
+const assumption:ForecastAssumption={...owned,id:"a1",assumption_id:"a",revision:1,name:"Synthetic invoice expectation",direction:"outflow",expected_date:"2026-08-27",min_amount_ore:5000,max_amount_ore:7500,confidence:"likely",rationale:"Accountant reviewed three statements",evidence_ref:"synthetic-source",source_document_id:null,invoice_period_end:"2026-08-14",review_date:"2026-08-25",expires_on:"2026-09-01",status:"active",created_by:"grok"};
+describe("accountant-authored assumptions",()=>{
+ it("combines facts and explicit ranges without estimating, counting pending income as cash, or clearing missing evidence",()=>{
+   const inflow:ForecastAssumption={...assumption,id:"b1",assumption_id:"b",name:"Synthetic pending backpay",direction:"inflow",invoice_period_end:null,expected_date:"2026-08-23",min_amount_ore:20000,max_amount_ore:30000,confidence:"uncertain"};
+   const missing={...input,planning:{...evidence,obligations:[plan]},assumptions:[assumption,inflow]};
+   const due=buildDue(missing,today,30);
+   expect(due).toMatchObject({totalOre:4000,assumptions:[{assumption_id:"a",min_amount_ore:5000,max_amount_ore:7500}],warnings:[{code:"missing_invoice",unknownAmountDue:true}]});
+   const runway=buildSafeToSpend(missing,today);
+   expect(runway).toMatchObject({payday:"2026-08-30",dueOre:4000,safeToSpendOre:null,knownCashAfterCommitmentsOre:16000,status:"uncertain"});
+   expect(runway.assumptionScenarios.map(s=>[s.confidence,s.minProjectedOre,s.maxProjectedOre])).toEqual([["certain",16000,16000],["likely",8500,11000],["uncertain",28500,41000]]);
+   expect(runway.assumptions.map(a=>a.assumption_id)).toEqual(["b","a"]);
+   const month=buildForecast(missing,today,1)[0]!;
+   expect(month.expenseOre).toBe(4000);
+   expect(month.assumptionScenarios.map(s=>[s.minProjectedOre,s.maxProjectedOre])).toEqual([[26000,26000],[18500,21000],[38500,51000]]);
+ });
+ it("only uses the current revision; suppresses invoice assumption once actual evidence exists",()=>{
+   const revised={...assumption,id:"a2",revision:2,min_amount_ore:6000,max_amount_ore:8000};
+   const missing={...input,planning:{...evidence,obligations:[plan]},assumptions:[revised,assumption]};
+   expect(buildDue(missing,today,30).assumptions).toMatchObject([{revision:2,min_amount_ore:6000}]);
+   expect(buildDue({...input,assumptions:[revised,assumption]},today,30)).toMatchObject({totalOre:10500,assumptions:[],warnings:[{code:"assumption_superseded_by_fact"}]});
+   expect(buildDue({...missing,assumptions:[assumption,{...revised,status:"withdrawn"}]},today,30).assumptions).toEqual([]);
+   expect(buildDue({...missing,assumptions:[{...revised,review_date:"2026-08-19",expires_on:"2026-08-19"}]},today,30)).toMatchObject({assumptions:[],warnings:[{code:"missing_invoice"},{code:"assumption_stale",unknownAmountDue:true}]});
+ });
+ it("can establish next certain income from an explicit dated assumption without crediting it before receipt",()=>{
+   const certain:ForecastAssumption={...assumption,name:"Synthetic certain receipt",direction:"inflow",confidence:"certain",invoice_period_end:null,expected_date:"2026-08-26",min_amount_ore:10000,max_amount_ore:12000};
+   const result=buildSafeToSpend({...input,income:[],assumptions:[certain]},today);
+   expect(result).toMatchObject({payday:"2026-08-26",nextCertainIncomeOre:10000,nextCertainIncomeMaxOre:12000,dueOre:4000,safeToSpendOre:16000});
+   expect(result.assumptionScenarios.every(s=>s.minInflowOre===0&&s.minProjectedOre===16000)).toBe(true);
  });
 });

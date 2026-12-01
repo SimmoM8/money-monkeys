@@ -155,7 +155,7 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   const baseline=knownCashAfterCommitmentsOre===null?null:checkedAdd(knownCashAfterCommitmentsOre,-sameDayDueOre);
   const scenarios=scenarioBalances(beforeReceipt,baseline);
   const certainReserve=assumptionScenarios(beforeReceipt)[0]!.maxOutflowOre;
-  if(assumptions.some(a=>a.confidence!=="certain"))warnings.push({code:"scenario_only",message:"Likely and uncertain assumptions are scenario inputs, not confirmed cash or commitments."});
+  if(assumptions.some(a=>a.confidence!=="certain"))warnings.push({code:"scenario_only",message:"Likely and uncertain assumptions are scenario inputs, not confirmed cash or commitments. The conditional spending allowance reserves only certain outflows; inspect the scenario ranges."});
   const unknown=warnings.some(w=>w.unknownAmountDue);
   const unreliable=unknown||!!input.planning&&balanceNeedsReview;
   // An unknown invoice amount or stale bank snapshot cannot justify a positive safe-to-spend figure.

@@ -49,7 +49,7 @@ export function renderResult(result: Result, json: boolean): string {
         ...data.assumptions.map(a=>"Accountant assumption: "+a.expected_date+" · "+a.name+" · "+a.direction+" · "+a.confidence+" · "+formatSek(a.min_amount_ore)+"–"+formatSek(a.max_amount_ore)),
         table(["Scenario (cumulative confidence)","Projected low","Projected high"],data.assumptionScenarios.map(a=>[a.confidence,money(a.minProjectedOre),money(a.maxProjectedOre)])),
         ...data.uncertainIncome.map(row=>"Excluded uncertain income: "+row.name+" · "+formatSek(row.amountOre)+" · "+(row.expectedDate??"Date unknown")),
-        "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
+        "Safe to spend (certain commitments only): " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
         (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Balance snapshot — sync linked banks or update after money moves. Planned commitments may overlap.",
         table(["Type", "Name", "Due", "Amount", "Status"], data.items.map((row) =>
           [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.dueDateEstimated ? "Date unknown; reserved now" : row.overdue ? "Overdue" : "Due"])),
