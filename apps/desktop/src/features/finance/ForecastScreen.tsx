@@ -30,17 +30,18 @@ export default function ForecastScreen({ snapshot, today, onManageIncome }: { sn
       <button onClick={onManageIncome}>Manage income sources</button></div>
     {!snapshot.income.some((row) => row.active) && <p className="muted">No active income sources. Add expected monthly income to make the forecast useful.</p>}
     <div className="summary-grid"><div><p>Projected cumulative savings</p><strong>{formatSek(last.cumulativeSavingsOre)}</strong></div></div>
+    {[...new Set(rows.flatMap(row=>row.warnings.map(w=>w.message)))].map(message=><p className="muted" key={message}>{message}</p>)}
     <ForecastChart rows={rows} />
     <div className="forecast-table-wrap"><table className="forecast-table">
-      <thead><tr>{["Month", "Income", "Expenses", "Savings", "Cumulative savings"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <thead><tr>{["Month", "Certain income", "Uncertain (excluded)", "Known outflows", "Savings", "Cumulative savings"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{rows.map((row) => <tr key={row.month}>
         <th scope="row"><button className="secondary" aria-expanded={detail === row.month} onClick={() => setDetail(detail === row.month ? null : row.month)}>{row.month}</button></th>
-        <td>{formatSek(row.incomeOre)}</td><td>{formatSek(row.expenseOre)}</td><td>{formatSek(row.savingsOre)}</td><td>{formatSek(row.cumulativeSavingsOre)}</td>
+        <td>{formatSek(row.incomeOre)}</td><td>{formatSek(row.uncertainIncomeOre)}</td><td>{formatSek(row.expenseOre)}</td><td>{formatSek(row.savingsOre)}</td><td>{formatSek(row.cumulativeSavingsOre)}</td>
       </tr>)}</tbody>
     </table></div>
     {selected && <div><h3>{selected.month} planned items</h3><div className="record-list">{selected.items.map((item) => <article className="record" key={item.source + ":" + item.id + ":" + item.date}>
-      <div><strong>{item.name}</strong><p className="muted">{item.date} · {item.source}</p></div><strong>{formatSek(item.amountOre)}</strong>
+      <div><strong>{item.name}</strong><p className="muted">{item.date} · {item.source}{item.uncertain?" · uncertain (excluded)":""}{item.dueDateEstimated?" · date unknown; reserved now":""}</p></div><strong>{formatSek(item.amountOre)}</strong>
     </article>)}</div>{!selected.items.length && <p className="empty">No planned items.</p>}</div>}
-    <p className="muted">Full months, including dates before today in the first month. Recurring bills, active subscriptions, debt balances and income sources only. Actual transactions, one-off bills and prior overdue amounts are excluded. Avoid entering the same obligation in multiple lists. Debt estimates assume no interest or fees. Cumulative savings starts at zero, not your bank balance.</p>
+    <p className="muted">Full months, including dates before today in the first month. Recurring bills, subscriptions, debt payments and recorded obligation commitments. Overdue obligations are included in the first month. Uncertain income and unknown invoice amounts are excluded from known totals. Other overdue bills and one-off bills are covered by the due/runway view. Avoid duplicate commitments. Cumulative savings starts at zero, not your bank balance.</p>
   </section>;
 }

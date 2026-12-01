@@ -27,10 +27,10 @@ export function renderResult(result: Result, json: boolean): string {
       ? "Available balance: " + formatSek(result.data.balance.amountOre) + " (as of " + result.data.balance.asOf + ")"
       : "No balance snapshot. Use balance set SEK.";
     case "due": return [
-      "Due through " + result.data.through + " (including overdue) · " + formatSek(result.data.totalOre),
+      "Due through " + result.data.through + " (known total, including overdue) · " + formatSek(result.data.totalOre),
       ...result.data.warnings.map(w=>w.message),
       table(["Type", "ID", "Name", "Due", "Amount", "Status"], result.data.items.map((row) =>
-        [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
+        [row.source, row.id, row.name, row.dueDate, formatSek(row.amountOre), row.dueDateEstimated ? "Date unknown; reserved now" : row.overdue ? "Overdue" : "Due"])),
     ].join("\n");
     case "safe-to-spend": case "forecast-runway": {
       const data = result.data;
@@ -38,7 +38,7 @@ export function renderResult(result: Result, json: boolean): string {
       return [
         "Runway status: "+data.status,
         "Next certain income: " + (data.payday ?? "No certain income date") + (data.daysUntilPayday === null ? "" : " (" + data.daysUntilPayday + " days)"),
-        "Balance: " + (data.balance ? money(data.balance.amountOre) + " as of " + data.balance.asOf : "Not set"),
+        "Balance: " + (data.balance ? money(data.balance.amountOre) + " ("+(data.balanceSource??"manual")+") as of " + data.balance.asOf : "Not set"),
         "Expected certain income: "+money(data.nextCertainIncomeOre),
         "Known due before payday: " + money(data.dueOre),
         "Known cash after commitments: "+money(data.knownCashAfterCommitmentsOre),
@@ -49,7 +49,7 @@ export function renderResult(result: Result, json: boolean): string {
         "Safe to spend: " + money(data.safeToSpendOre) + " | Per day: " + money(data.perDayOre),
         (data.balanceNeedsReview ? "Balance may be outdated. Confirm it before spending. " : "") + "Balance snapshot — sync linked banks or update after money moves. Planned commitments may overlap.",
         table(["Type", "Name", "Due", "Amount", "Status"], data.items.map((row) =>
-          [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.overdue ? "Overdue" : "Due"])),
+          [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.dueDateEstimated ? "Date unknown; reserved now" : row.overdue ? "Overdue" : "Due"])),
       ].join("\n");
     }
     case "forecast": return ["Full calendar month projections (not actual transactions; unknown amounts excluded)", table(

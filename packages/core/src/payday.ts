@@ -14,7 +14,7 @@ export type PaydayInput = PlanningInput & {
 };
 type DueBase = { id: string; name: string; dueDate: string; amountOre: number; overdue: boolean };
 export type DueItem = (DueBase & { source: "bill"; occurrence: BillOccurrence }) |
-  (DueBase & { source: "subscription" | "debt" | "obligation" });
+  (DueBase & { source: "subscription" | "debt" | "obligation"; dueDateEstimated?:true });
 export type DueSummary = { today: string; through: string; days: number; totalOre: number; items: DueItem[]; warnings: PlanningWarning[] };
 export type SafeToSpend = {
   today: string; payday: string | null; daysUntilPayday: number | null;
@@ -114,6 +114,7 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   );
   const uncertainIncome=uncertainIncomeSources(input.income,today);
   const warnings=missingInvoiceWarnings(input,today);
+  if(input.planning?.obligations.some(o=>o.status==="open"||o.status==="partial")&&(input.debts.length||input.bills.length||input.subscriptions.length))warnings.push({code:"possible_overlap",message:"Manual bills, subscriptions or debts may overlap recorded obligations. Verify that each commitment is modelled only once."});
   if(!balance)warnings.push({code:"missing_balance",message:"No complete cash balance is available; sync selected bank accounts."});
   else if(balanceNeedsReview)warnings.push({code:"stale_balance",message:"Cash balance may be stale or incomplete; sync selected banks before relying on it."});
   if(balance&&balance.balance_source!=="bank"&&input.planning)warnings.push({code:"manual_balance",message:"Cash is a manual snapshot, not a verified bank aggregate."});
@@ -152,5 +153,5 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
 /** Reminder DTO deliberately excludes nested payment records and user identifiers. */
 export function dueItemData(item: DueItem) {
   return { source: item.source, id: item.id, name: item.name, dueDate: item.dueDate, amountOre: item.amountOre,
-    overdue: item.overdue, canMarkPaid: item.source === "bill" };
+    overdue: item.overdue, canMarkPaid: item.source === "bill",...(item.source!=="bill"&&item.dueDateEstimated?{dueDateEstimated:true}:{}) };
 }

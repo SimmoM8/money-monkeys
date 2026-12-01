@@ -13,7 +13,7 @@ export type PlanningEvidence={
 };
 export type PlanningInput={planning?:PlanningEvidence;transactions?:readonly Transaction[]};
 export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true};
-export type PlannedObligationDue={source:"obligation";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean};
+export type PlannedObligationDue={source:"obligation";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean;dueDateEstimated?:true};
 
 export function incomeDateForMonth(source:IncomeSource,month:string):string|null {
   if(!source.active)return null;
@@ -67,11 +67,11 @@ export function plannedObligations(input:PlanningInput,today:string,through:stri
     let remaining=checkedAdd(o.total_ore,-paid);
     if(remaining<=0)continue;
     const name=o.kind==="klarna_monthly_invoice"?"Klarna monthly invoice "+(o.period_end??"").slice(0,7):o.kind==="klarna_payment_plan"?"Klarna payment plan":"Klarna pay now";
-    const add=(date:string,amountOre:number)=>items.push({source:"obligation",id:o.id,name,dueDate:date,amountOre,overdue:date<today});
+    const add=(date:string,amountOre:number,estimated=false)=>items.push({source:"obligation",id:o.id,name,dueDate:date,amountOre,overdue:date<today,...(estimated?{dueDateEstimated:true as const}:{})});
     const anchor=o.charge_date;
     if(!anchor){
       warnings.push({code:"unknown_due_date",obligationId:o.id,message:name+": no verified due date; reserving the full remaining amount immediately."});
-      if(today<=through)add(today,remaining);
+      if(today<=through)add(today,remaining,true);
       continue;
     }
     requireDate(anchor);

@@ -17,6 +17,7 @@ export type ForecastInput = PlanningInput & {
 export type ForecastItem = {
   source: "bill" | "subscription" | "debt" | "income" | "obligation";
   uncertain?: boolean;
+  dueDateEstimated?: true;
   id: string;
   name: string;
   date: string;
@@ -103,7 +104,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
       const bucket=item.overdue?start:item.dueDate.slice(0,7);
       if(bucket!==month)continue;
       obligationsOre=checkedAdd(obligationsOre,item.amountOre);
-      items.push({source:"obligation",id:item.id,name:item.name,date:item.dueDate,amountOre:item.amountOre});
+      items.push({source:"obligation",id:item.id,name:item.name,date:item.dueDate,amountOre:item.amountOre,...(item.dueDateEstimated?{dueDateEstimated:true}:{})});
     }
     const warnings:PlanningWarning[]=[...missing];
     if(index===0){
