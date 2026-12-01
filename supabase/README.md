@@ -50,3 +50,14 @@ Apply migrations/20261130140000_v2_1_reconciliation.sql once after v2.0; do not 
 ## v2.2 upgrade
 
 Apply migrations/20261130160000_v2_2_multi_bank.sql once after v2.1. Run tests/v2_2_multi_bank.sql and prior rollback-only tests in a disposable database, never live. Redeploy all bank functions including bank-disconnect. Existing cron is unchanged. See ../docs/V2.md for independent consent, alias repair and limitations.
+
+## v2.3.0 source documents
+
+Apply migrations/20261201010000_v2_3_source_documents.sql after the existing migrations. It adds immutable owner-scoped source_documents and a security-invoker import RPC. Run tests/v2_3_source_documents.sql only in a disposable database. Deploy:
+
+```sh
+supabase functions deploy documents-import --use-api --no-verify-jwt
+supabase functions deploy documents-completeness --use-api --no-verify-jwt
+```
+
+Both functions verify the user JWT, then use an RLS-scoped client with the platform-provided SUPABASE_URL and SUPABASE_ANON_KEY. No cron authentication or additional secrets. See docs/GROK.md for the command contracts and PR A limitations.

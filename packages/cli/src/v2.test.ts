@@ -30,3 +30,26 @@ describe("v2 commands",()=>{
    expect(JSON.parse(renderResult({kind:"extended",data:{command:"query",result:{table:"tags",rows:[]}}},true))).toEqual({ok:true,command:"query",data:{table:"tags",rows:[]}});
  });
 });
+
+describe("source document commands",()=>{
+ it("parses import from private file or JSON, never both",()=>{
+   expect(parseV2(["documents","import","--file","/tmp/synthetic.json","--json"])).toEqual({kind:"documents-import",file:"/tmp/synthetic.json"});
+   expect(parseV2(["documents","import","--data",'[{"message_id":"synthetic"}]'])).toEqual({kind:"documents-import",payload:[{message_id:"synthetic"}]});
+   for(const args of [[],["--file","a","--data","{}"],["--file","a","--file","b"],["--data","invalid"]])expect(()=>parseV2(["documents","import",...args])).toThrow();
+ });
+ it("parses list and show, requiring an explicit body switch",()=>{
+   expect(parseV2(["documents","list","--from","2026-08-01","--to","2026-11-30","--uninterpreted"])).toEqual({kind:"documents-list",from:"2026-08-01",to:"2026-11-30",uninterpreted:true});
+   expect(parseV2(["documents","show","<synthetic@example.invalid>"])).toEqual({kind:"documents-show",messageId:"<synthetic@example.invalid>",body:false});
+   expect(parseV2(["documents","show","synthetic","--body"])).toMatchObject({body:true});
+   expect(()=>parseV2(["documents","list","--body"])).toThrow();
+   expect(()=>parseV2(["documents","show"])).toThrow();
+ });
+ it("validates monthly and calendar-date ranges separately",()=>{
+   expect(parseV2(["documents","completeness","--from","2026-08","--to","2026-12"])).toEqual({kind:"documents-completeness",from:"2026-08",to:"2026-12"});
+   for(const args of [["list","--from","2026-02-29"],["list","--from","2026-08"],["list","--from","2026-12-01","--to","2026-11-01"],["completeness","--from","2026-13"],["completeness","--from","2026-12-01"],["completeness","--from","2026-12","--to","2026-11"],["completeness","--uninterpreted"]])expect(()=>parseV2(["documents",...args])).toThrow();
+ });
+ it("does not allow source bodies through generic query or export surfaces",()=>{
+   expect(()=>parseV2(["query","source_documents"])).toThrow();
+   expect(()=>parseV2(["update","source_documents",id,"--data","{}"])).toThrow();
+ });
+});

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0 — Source documents (phase 2, PR A)
+
+- Owner-authenticated immutable Outlook email evidence import, canonical SHA-256 hashes, atomic batch idempotency and change/duplicate reviews.
+- Document completeness reports ingested message IDs, closed invoice-period gaps, unexplained Handelsbanken Klarna payments and advisory K* candidates.
+- CLI documents import/list/show/completeness. Bodies require explicit show --body. No mailbox connection or obligation accounting in this release.
+
+
 ## 2.2.2 — Bank import and Klarna cash-account fix
 
 - Use identical mapped transaction keys in every import batch, including explicit boolean reconciliation_pending and an object for metadata.
