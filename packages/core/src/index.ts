@@ -48,3 +48,6 @@ export { createReconciliationRepository } from "./reconciliation-repository";
 export { connectionPresentation, addableBanks, bankMark, personalAuthMethod, normalizeIban, consentTarget, matchingAccounts, sameAccount, selectSyncConnections } from "./bank-lifecycle";
 
 export { filterTransactions, prioritiseReviews, TRANSACTION_FILTERS, type TransactionFilter } from "./workspace-view";
+
+export * from "./source-documents";
+export { createDocumentRepository } from "./document-repository";
