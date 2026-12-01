@@ -31,7 +31,7 @@ export function createDocumentRepository(client:MoneyMonkeysClient,userId:string
  }
  async function importDocuments(input:unknown){
    // Wrapping a single object in an array keeps supabase-js JSON serialization explicit.
-   const result=await client.functions.invoke<DocumentImportResult>("documents-import",{body:Array.isArray(input)?input:[input]});
+   const result=await client.functions.invoke<DocumentImportResult>("documents-import",{body:JSON.stringify(Array.isArray(input)?input:[input]),headers:{"Content-Type":"application/json"}});
    if(result.error||result.data===null)throw await documentFunctionError(result.error);
    return result.data;
  }
@@ -41,7 +41,7 @@ export function createDocumentRepository(client:MoneyMonkeysClient,userId:string
    for(let offset=0;;offset+=200){
      const result=await client.from("source_documents").select(DOCUMENT_METADATA_FIELDS).eq("user_id",userId).eq("provider","outlook_email").order("received_at",{ascending:false}).order("id").range(offset,offset+199);
      if(result.error||!result.data)throw new Error(DOCUMENT_FAILURE);
-     rows.push(...result.data as DocumentMetadata[]);
+     rows.push(...result.data as unknown as DocumentMetadata[]);
      if(result.data.length<200)break;
    }
    // PR A has no interpretations, so --uninterpreted is equivalent to all documents.
