@@ -75,3 +75,6 @@ supabase functions deploy bank-callback --use-api --no-verify-jwt
 ```
 
 The two document/obligation endpoints independently verify the caller's owner JWT and use that JWT for database calls. No additional keys or Microsoft integration. Update CLI and apps before relying on line-based economic totals.
+
+## v2.5.0 obligation line supersession
+Apply `migrations/20261201223000_v2_5_obligation_line_supersede.sql` after v2.4.0. It preserves all existing lines and sources as baseline revision 1, exposes owner-only read access to revisions, and replaces the owner-bound RPC and accounting snapshot in place. Redeploy obligations-upsert and update clients. Run `tests/v2_5_obligation_line_supersede.sql` alongside the existing SQL tests against a disposable migrated PostgreSQL database. Never run synthetic tests against production.

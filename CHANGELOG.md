@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 — Evidence-backed obligation line restatements
+- Explicit revision-checked replacement retains superseded lines, original source evidence and all settlements. Show exposes revision history; active lines alone count as spend.
+- Flag signed differences up to 100 öre between stated totals and active line sums; larger discrepancies and inexact bank settlements remain rejected.
+- Add owner-scoped revision history and disposable PostgreSQL regression; update CLI, docs and exports.
+
 ## 2.4.0 — Obligations and settlement accounting (phase 2, PR B)
 
 - Owner-authenticated structured obligations, immutable source references, signed integer-öre lines and full-payment settlements. Atomic validation, append-only amendments and stable gap reviews.

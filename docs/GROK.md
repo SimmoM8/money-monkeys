@@ -330,3 +330,19 @@ Settlement rows stay in raw transactions, but contribute zero economic income/ex
 Completeness reports actual present/missing invoice periods, interpreted/ignored/uninterpreted documents, open obligations and remaining amounts, and unmatched primary/advisory bank payments. Do not mark missing evidence as ignored merely to clear the queue. Run after imports and bank sync. Reopen definite gaps only while the evidence remains missing, and preserve dismissed advisory reviews. Resolve verified obligations with upsert, not direct transaction role edits. Cash forecasting/payday reserve logic is unchanged in this slice; dedicated obligation UI and optional parser are deferred.
 
 Apply the v2.4.0 migration before deploying obligations-upsert and the updated documents-completeness. Redeploy bank-sync and bank-callback to use the current reconciliation helpers. Update CLI and clients to v2.4.0 before trusting economic totals; older binaries do not include obligation lines. Use the same owner session and no privileged key.
+
+## v2.5.0 — Evidence-backed line restatements
+
+Use `mm obligations show OBLIGATION_UUID --json` to obtain the current `obligation.revision`, active `lines`, and `revision_history` (each historical line set, stated total, signed rounding delta and cited document IDs). Existing records migrate to baseline revision 1; older pre-migration amendments cannot be reconstructed separately. Normal upsert remains cumulative and append-only for active lines, with exact replays retaining the revision. Every changed upsert increments it.
+
+To correct itemisation, interest or a previously coarse estimate, send the complete current sources and settlements plus the complete **replacement** line set. Include `obligation_id` and `revision_source_message_id` (one already ingested, cited message supporting the correction) in the JSON file. Keep all existing source IDs and settlements; use amendment/supporting for new evidence. Then run:
+
+```sh
+mm obligations upsert --file /private/path/restatement.json --note "Restated using verified detail" --replace --expected-revision 2 --json
+```
+
+Replace 2 with the revision from show. A stale revision is rejected atomically; reload, inspect intervening changes and rebuild rather than blindly retrying. Replaced lines remain immutable history, with introduced_revision and superseded_revision; order references may be reused on the same obligation but never moved to another obligation. No payment is detached or reclassified by restatement. Settlement amounts and status remain exact against the stated total.
+
+The older exact-line-total rule is relaxed only for a difference of at most 100 öre (inclusive, either sign). `rounding_delta_ore = total_ore - sum(active lines)` is returned and stored on the obligation and revision; nonzero discrepancies open a nonblocking obligation_rounding review. Do not invent a balancing line: spend is the actual active line sum, while remaining payable uses the stated total minus exact settlements. Correcting to zero resolves the open rounding review. Larger mismatches are rejected. Export separates active obligation_lines from obligation_line_history and obligation_revisions; use only obligation_spend for dated expense. Generic obligation_lines queries default to active lines; an explicit superseded_revision filter is for audit. No source body is exported.
+
+Apply `20261201223000_v2_5_obligation_line_supersede.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.5.0. Run the disposable PostgreSQL regression and normal tests first. No additional keys or permissions are required.
