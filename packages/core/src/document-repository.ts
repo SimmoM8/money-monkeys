@@ -1,3 +1,4 @@
+import { createDataAccess } from "./data-access";
 import type { MoneyMonkeysClient } from "./supabase";
 import { DOCUMENT_METADATA_FIELDS, DOCUMENT_FAILURE, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_CONFLICT, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR, DocumentConflictError, requireMessageId, validateDocumentRange, stockholmDocumentDate, type DocumentMetadata, type SourceDocument, type DocumentImportResult, type DocumentConflict, type buildDocumentCompleteness } from "./source-documents";
 
@@ -44,8 +45,8 @@ export function createDocumentRepository(client:MoneyMonkeysClient,userId:string
      rows.push(...result.data as unknown as DocumentMetadata[]);
      if(result.data.length<200)break;
    }
-   // PR A has no interpretations, so --uninterpreted is equivalent to all documents.
-   return {rows:rows.filter(row=>{const date=stockholmDocumentDate(new Date(row.received_at));return (!range.from||date>=range.from)&&(!range.to||date<=range.to);}),phase:"raw_ingest" as const};
+   const cited=range.uninterpreted?new Set((await createDataAccess(client,userId).read("obligation_sources")).map(row=>row.source_document_id)):new Set();
+   return {rows:rows.filter(row=>{const date=stockholmDocumentDate(new Date(row.received_at));return !cited.has(row.id)&&(!range.from||date>=range.from)&&(!range.to||date<=range.to);}),phase:"obligations" as const};
  }
  async function show(messageId:string,body=false){
    const result=await client.from("source_documents").select(body?"*":DOCUMENT_METADATA_FIELDS).eq("user_id",userId).eq("provider","outlook_email").eq("provider_message_id",requireMessageId(messageId)).maybeSingle();
