@@ -27,7 +27,7 @@ begin
  perform public.import_source_documents((select jsonb_agg(jsonb_build_object('provider_message_id',m,'sender','synthetic@example.invalid','received_at','2026-10-15T00:00:00Z','subject','Synthetic invoice','body_text',m,'content_hash',encode(sha256(convert_to('synthetic@example.invalid'||chr(10)||'2026-10-15T00:00:00Z'||chr(10)||'Synthetic invoice'||chr(10)||m||chr(10),'UTF8')),'hex'),'ingested_by','grok')) from unnest(array['synthetic-invoice','synthetic-fee','synthetic-paynow','synthetic-other','synthetic-ignore']) m));
  base:='{"kind":"klarna_monthly_invoice","status":"open","period_start":"2026-09-15","period_end":"2026-10-14","charge_date":"2026-10-28","total_ore":123400,"currency":"SEK","note":"Synthetic verified invoice","sources":[{"message_id":"synthetic-invoice","role":"primary"}],"lines":[{"kind":"purchase","merchant":"Synthetic merchant","amount_ore":123400,"order_ref":"synthetic-order","order_date":"2026-10-02"}],"settlements":[]}'::jsonb;
  for test_case in select * from (values
-   (base||'{"total_ore":123401}'::jsonb,'Line amounts must equal the obligation total.'),
+   (base||'{"total_ore":123501}'::jsonb,'Line amounts must equal the obligation total.'),
    (base||'{"total_ore":1234.5}'::jsonb,'Amounts must be integer öre.'),
    (base||'{"total_ore":"1234.5"}'::jsonb,'Amounts must be integer öre.'),
    (base||'{"currency":"EUR"}'::jsonb,'Currency must be SEK.'),

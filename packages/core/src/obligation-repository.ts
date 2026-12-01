@@ -1,11 +1,11 @@
 import type { MoneyMonkeysClient } from "./supabase";
 import type { Transaction } from "./database";
 import { requireId } from "./data-access";
-import { OBLIGATION_ERRORS, validateObligationUpsert, type Obligation, type ObligationKind, type ObligationStatus, type ObligationLine, type ObligationSource, type ObligationSettlement, type ObligationSpend } from "./obligations";
+import { OBLIGATION_ERRORS, validateObligationUpsert, type Obligation, type ObligationKind, type ObligationStatus, type ObligationLine, type ObligationSource, type ObligationSettlement, type ObligationSpend, type ObligationRevision } from "./obligations";
 const failure="Obligation operation failed. Check permissions and migration.";
 export type ObligationAccountingSnapshot={
  transactions:Transaction[];lines:ObligationSpend[];
- obligations:Obligation[];obligation_sources:ObligationSource[];obligation_lines:ObligationLine[];obligation_settlements:ObligationSettlement[];
+ obligations:Obligation[];obligation_sources:ObligationSource[];obligation_lines:ObligationLine[];obligation_line_history:ObligationLine[];obligation_revisions:ObligationRevision[];obligation_settlements:ObligationSettlement[];
 };
 export async function loadObligationAccounting(client:MoneyMonkeysClient):Promise<ObligationAccountingSnapshot>{
  const {data,error}=await client.rpc("obligation_accounting_snapshot");
@@ -13,10 +13,10 @@ export async function loadObligationAccounting(client:MoneyMonkeysClient):Promis
  return data as unknown as ObligationAccountingSnapshot;
 }
 export function createObligationRepository(client:MoneyMonkeysClient,userId:string){
- async function upsert(input:unknown,note:string){
+ async function upsert(input:unknown,note:string,options:{replace?:boolean;expectedRevision?:number}={}){
    if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("Invalid obligation.");
-   const payload=validateObligationUpsert({...input,note});
-   const result=await client.functions.invoke<{id:string;status:ObligationStatus;total_ore:number;settled_ore:number;remaining_ore:number}>("obligations-upsert",{body:payload});
+   const payload=validateObligationUpsert({...input,note,replace:options.replace??false,expected_revision:options.expectedRevision??null});
+   const result=await client.functions.invoke<{id:string;status:ObligationStatus;total_ore:number;settled_ore:number;remaining_ore:number;revision:number;rounding_delta_ore:number}>("obligations-upsert",{body:payload});
    if(result.error||!result.data){
      let message:string=failure;
      try{
@@ -48,7 +48,10 @@ export function createObligationRepository(client:MoneyMonkeysClient,userId:stri
      return {...row,document:result.data};
    }));
    const settlements=snapshot.obligation_settlements.filter(row=>row.obligation_id===obligation.id);
-   return {obligation,sources:metadata,lines:snapshot.obligation_lines.filter(row=>row.obligation_id===obligation.id),settlements,transactions:snapshot.transactions.filter(row=>settlements.some(s=>s.transaction_id===row.id))};
+   const lines=snapshot.obligation_lines.filter(row=>row.obligation_id===obligation.id);
+   const historical=(snapshot.obligation_line_history??[]).filter(row=>row.obligation_id===obligation.id);
+   const revisions=(snapshot.obligation_revisions??[]).filter(row=>row.obligation_id===obligation.id).sort((a,b)=>a.revision-b.revision).map(row=>({...row,lines:[...lines,...historical].filter(line=>line.introduced_revision<=row.revision&&(line.superseded_revision===null||line.superseded_revision>row.revision))}));
+   return {obligation,sources:metadata,lines,revision_history:revisions,superseded_lines:historical,settlements,transactions:snapshot.transactions.filter(row=>settlements.some(s=>s.transaction_id===row.id))};
  }
  return {upsert,list,show,accounting:()=>loadObligationAccounting(client)};
 }

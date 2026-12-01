@@ -71,7 +71,7 @@ describe("structured obligation commands",()=>{
    expect(()=>parseV2(["obligations","show","bad"])).toThrow();
  });
  it("permits generic obligation reads but never generic mutation or raw documents",()=>{
-   for(const table of ["obligations","obligation_sources","obligation_lines","obligation_settlements"]){
+   for(const table of ["obligations","obligation_sources","obligation_lines","obligation_settlements","obligation_revisions"]){
      expect(parseV2(["query",table])).toMatchObject({kind:"query",table});
      expect(()=>parseV2(["create",table,"--data",'{"note":"synthetic"}'])).toThrow();
      expect(()=>parseV2(["update",table,id,"--data",'{"metadata":{}}'])).toThrow();
@@ -96,5 +96,13 @@ describe("structured spend summary and export",()=>{
    expect(exported).toMatchObject({transactions:snapshot.transactions,obligation_lines:snapshot.obligation_lines,obligation_spend:[],accounting:{expenseOre:0,settlementsOre:50000}});
    expect(exported).not.toHaveProperty("source_documents");
    expect(from.mock.calls.some(call=>call[0]==="source_documents")).toBe(false);
+ });
+});
+
+describe("replacement CLI flags",()=>{
+ it("requires explicit replacement flags and a positive revision",()=>{
+   const args=["obligations","upsert","--file","/tmp/synthetic.json","--note","Corrected"];
+   expect(parseV2([...args,"--replace","--expected-revision","2"])).toMatchObject({replace:true,expectedRevision:2});
+   for(const flags of [["--replace"],["--expected-revision","2"],["--replace","--expected-revision","0"],["--replace","--expected-revision","2.5"]])expect(()=>parseV2([...args,...flags])).toThrow();
  });
 });

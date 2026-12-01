@@ -7,12 +7,14 @@ export type LineKind="purchase"|"fee"|"discount"|"shipping"|"interest"|"other";
 export type SettlementKind="klarna_direct_charge"|"klarna_invoice_payment"|"klarna_instalment";
 export type ObligationAuthor="grok"|"user";
 type Owned={id:string;user_id:string;created_at:string;updated_at:string};
-export type Obligation=Owned & {kind:ObligationKind;status:ObligationStatus;period_start:string|null;period_end:string|null;charge_date:string|null;total_ore:number;currency:"SEK";created_by:ObligationAuthor;note:string;ignore_reason:string|null};
+export type Obligation=Owned & {kind:ObligationKind;status:ObligationStatus;period_start:string|null;period_end:string|null;charge_date:string|null;total_ore:number;currency:"SEK";created_by:ObligationAuthor;note:string;ignore_reason:string|null;revision:number;rounding_delta_ore:number};
 export type ObligationSource=Owned & {obligation_id:string;source_document_id:string;role:SourceRole};
-export type ObligationLine=Owned & {obligation_id:string;kind:LineKind;merchant:string;amount_ore:number;order_date:string|null;order_ref:string|null;note:string};
+export type ObligationLine=Owned & {obligation_id:string;kind:LineKind;merchant:string;amount_ore:number;order_date:string|null;order_ref:string|null;note:string;introduced_revision:number;superseded_revision:number|null};
+export type ObligationRevision=Owned & {obligation_id:string;revision:number;mode:"baseline"|"initial"|"append"|"replace";total_ore:number;rounding_delta_ore:number;note:string;evidence_document_id:string;source_document_ids:string[];created_by:ObligationAuthor};
 export type ObligationSettlement=Owned & {obligation_id:string;transaction_id:string;amount_ore:number;kind:SettlementKind;created_by:ObligationAuthor;note:string};
-export type ObligationInput=Omit<Obligation,keyof Owned> & {
+export type ObligationInput=Omit<Obligation,keyof Owned|"revision"|"rounding_delta_ore"> & {
  obligation_id:string|null;
+ replace:boolean;expected_revision:number|null;revision_source_message_id:string|null;
  sources:{message_id:string;role:SourceRole}[];
  lines:Pick<ObligationLine,"kind"|"merchant"|"amount_ore"|"order_date"|"order_ref"|"note">[];
  settlements:Pick<ObligationSettlement,"transaction_id"|"amount_ore"|"kind">[];
@@ -26,6 +28,8 @@ export const OBLIGATION_ERRORS=[
  "Exactly one primary source is required.","An ignore obligation cannot have lines, settlements or a total.",
  "Obligation not found.","Obligation note is required.","Existing sources, lines and settlements must be retained.",
  "Reverse the existing bank reconciliation link before settling.","Invalid settlement kind.",
+ "Replacement requires an obligation ID and expected revision.","Invalid obligation revision.","Expected revision requires replacement mode.",
+ "Replacement requires cited revision evidence.","Obligation revision changed. Reload and retry.",
  "Obligation operation failed. Check permissions and migration.",
 ] as const;
 type ObligationError=typeof OBLIGATION_ERRORS[number];
@@ -79,12 +83,20 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
  const input=object(value);
  const kind=choice(input.kind,OBLIGATION_KINDS),status=choice(input.status,OBLIGATION_STATUSES);
  const obligation_id=input.obligation_id==null?null:uuid(input.obligation_id);
+ if(input.replace!==undefined&&typeof input.replace!=="boolean")fail("Invalid obligation.");
+ const replace=input.replace===true;
+ const expected_revision=input.expected_revision==null?null:amount(input.expected_revision);
+ if(expected_revision!==null&&(expected_revision<1||expected_revision>2147483647))fail("Invalid obligation revision.");
+ if(replace&&(!obligation_id||expected_revision===null))fail("Replacement requires an obligation ID and expected revision.");
+ if(!replace&&expected_revision!==null)fail("Expected revision requires replacement mode.");
+ const revision_source_message_id=nullableText(input.revision_source_message_id,1024);
  if(input.currency!==undefined&&input.currency!=="SEK")fail("Currency must be SEK.");
  const total_ore=amount(input.total_ore),period_start=date(input.period_start),period_end=date(input.period_end),charge_date=date(input.charge_date);
  if((period_start&&period_end&&period_start>period_end)||(kind==="klarna_monthly_invoice"&&(!period_start||!period_end)))fail("Invalid invoice period.");
  if(typeof input.note!=="string"||!input.note.trim()||input.note.length>2000||input.note.includes("\0"))fail("Obligation note is required.");
  const note=text(input.note,2000),ignore_reason=nullableText(input.ignore_reason,2000);
  const sources=array(input.sources).map(raw=>{const row=object(raw);return {message_id:text(row.message_id,1024),role:choice(row.role,["primary","amendment","settlement_notice","supporting"] as const)};});
+ if((replace&&!revision_source_message_id)||(revision_source_message_id!==null&&!sources.some(s=>s.message_id===revision_source_message_id)))fail("Replacement requires cited revision evidence.");
  if(!sources.length||new Set(sources.map(s=>s.message_id)).size!==sources.length)fail("Source document already used.");
  if(sources.filter(s=>s.role==="primary").length>1||kind!=="ignore"&&sources.filter(s=>s.role==="primary").length!==1)fail("Exactly one primary source is required.");
  const lines=array(input.lines).map(raw=>{
@@ -104,7 +116,8 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
    if(status!=="ignored"||!ignore_reason||total_ore!==0||lines.length||settlements.length)fail("An ignore obligation cannot have lines, settlements or a total.");
  }else{
    if(total_ore<=0||status==="ignored")fail("Invalid obligation.");
-   if(sumObligationAmounts(lines.map(l=>l.amount_ore))!==total_ore)fail("Line amounts must equal the obligation total.");
+   const lineSum=sumObligationAmounts(lines.map(l=>l.amount_ore));
+   if(lineSum<=0||Math.abs(lineSum-total_ore)>100)fail("Line amounts must equal the obligation total.");
    const settled=sumObligationAmounts(settlements.map(s=>s.amount_ore));
    if(!(status==="open"&&settled===0||status==="partial"&&settled>0&&settled<total_ore||status==="settled"&&settled===total_ore))fail("Settlement totals do not match status.");
  }
@@ -127,7 +140,7 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
    }
  }
  // Caller owner and author are deliberately ignored. The authenticated CLI is Grok.
- return {obligation_id,kind,status,period_start,period_end,charge_date,total_ore,currency:"SEK",created_by:"grok",note,ignore_reason,sources,lines,settlements};
+ return {obligation_id,replace,expected_revision,revision_source_message_id,kind,status,period_start,period_end,charge_date,total_ore,currency:"SEK",created_by:"grok",note,ignore_reason,sources,lines,settlements};
 }
 /** Separate spend projection, never a synthetic bank transaction. SQL supplies the date fallback. */
 export type ObligationSpend={id:string;obligation_id:string;merchant:string;amount_ore:number;spend_date:string};

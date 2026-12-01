@@ -74,3 +74,18 @@ describe("settlement economic totals",()=>{
    expect(economicAmounts({...rows[0]!,reconciliation_pending:true}).expenseOre).toBe(0);
  });
 });
+
+describe("revision replacement and rounding",()=>{
+ it("requires the existing ID, expected revision and cited evidence",()=>{
+   const replacement={...base,obligation_id:id,replace:true,expected_revision:2,revision_source_message_id:"synthetic-invoice"};
+   expect(validateObligationUpsert(replacement)).toMatchObject({replace:true,expected_revision:2,revision_source_message_id:"synthetic-invoice"});
+   expect(()=>validateObligationUpsert({...replacement,expected_revision:null})).toThrow("Replacement requires an obligation ID and expected revision.");
+   expect(()=>validateObligationUpsert({...replacement,revision_source_message_id:"other"})).toThrow("Replacement requires cited revision evidence.");
+   expect(()=>validateObligationUpsert({...replacement,replace:false})).toThrow("Expected revision requires replacement mode.");
+ });
+ it("accepts signed rounding within 100 öre but never relaxes settlements",()=>{
+   for(const delta of [-100,-9,0,54,100])expect(validateObligationUpsert({...base,total_ore:123400+delta}).total_ore).toBe(123400+delta);
+   for(const delta of [-101,101])expect(()=>validateObligationUpsert({...base,total_ore:123400+delta})).toThrow("Line amounts must equal");
+   expect(()=>validateObligationUpsert({...base,status:"settled",total_ore:123454,settlements:[{...settlement,amount_ore:123400}]})).toThrow("Settlement totals");
+ });
+});
