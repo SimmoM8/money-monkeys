@@ -38,12 +38,12 @@ export function validateDocumentRange(from:string|undefined,to:string|undefined,
   if((from!==undefined&&!valid(from))||(to!==undefined&&!valid(to))||(from!==undefined&&to!==undefined&&from>to))throw new Error(DOCUMENT_RANGE_ERROR);
 }
 function instant(value:unknown):string {
-  if(typeof value!=="string"||! /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.test(value)||!documentDate(value.slice(0,10))||!Number.isFinite(Date.parse(value)))throw new Error(DOCUMENT_INVALID);
+  if(typeof value!=="string"||! /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.test(value)||!documentDate(value.slice(0,10))||!Number.isFinite(Date.parse(value)))throw new Error(DOCUMENT_INVALID);
   const iso=new Date(value).toISOString();
   if(!documentDate(iso.slice(0,10)))throw new Error(DOCUMENT_INVALID);
   return iso;
 }
-export function canonicalDocumentBytes(document:Pick<PreparedDocument,"sender"|"received_at"|"subject"|"body_html"|"body_text">):Uint8Array {
+export function canonicalDocumentBytes(document:Pick<PreparedDocument,"sender"|"received_at"|"subject"|"body_html"|"body_text">){
   return new TextEncoder().encode([document.sender,instant(document.received_at).replace(/\.\d{3}Z$/u,"Z"),document.subject,document.body_html||document.body_text||"",""].join("\n"));
 }
 export async function documentContentHash(document:Parameters<typeof canonicalDocumentBytes>[0]):Promise<string>{
