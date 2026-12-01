@@ -14,7 +14,7 @@ type Props = {
 };
 
 export default function OverviewScreen({ snapshot, repository, today, busy, run }: Props) {
-  const data = useMemo(() => buildOverview(snapshot.bills, snapshot.transactions, today), [snapshot, today]);
+  const data = useMemo(() => buildOverview(snapshot.bills, snapshot.transactions, today,snapshot.obligationLines), [snapshot, today]);
   const [payment, setPayment] = useState<BillOccurrence | null>(null);
   const monthLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(data.month + "-01T00:00:00Z"));
