@@ -290,7 +290,7 @@ export function planKlarnaCashReviewRepair(
   const linked=new Set(links.filter(link=>link.status!=="rejected").flatMap(memberIds));
   const clearPendingIds=[...new Set(obsolete.flatMap(review=>review.transaction_ids))].filter(id=>{
     const row=rowMap.get(id)!;
-    return row.reconciliation_pending===true&&!row.accounting_role&&!row.accounting_role_source&&!row.reconciliation_link_id&&!row.liability_account_id&&!otherBlocked.has(id)&&!linked.has(id);
+    return row.reconciliation_pending===true&&!bankPattern.test(text(row))&&!row.accounting_role&&!row.accounting_role_source&&!row.reconciliation_link_id&&!row.liability_account_id&&!otherBlocked.has(id)&&!linked.has(id);
   });
   return {obsolete,clearPendingIds};
 }
