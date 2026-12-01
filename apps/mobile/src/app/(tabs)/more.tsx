@@ -10,5 +10,5 @@ const destinations=[
 ] as const;
 export default function More(){
  const {styles,colors}=useUI();
- return <Page><Text style={styles.muted}>WORKSPACE</Text><Text accessibilityRole="header" style={styles.title}>More</Text><Card>{destinations.map((item,index)=><Pressable key={item.path} accessibilityRole="button" onPress={()=>router.push(item.path)} style={({pressed})=>[styles.row,{paddingVertical:12,borderTopWidth:index?1:0,borderTopColor:colors.line,opacity:pressed?.7:1}]}><View style={styles.grow}><Text style={styles.heading}>{item.title}</Text><Text style={styles.muted}>{item.subtitle}</Text></View><Text style={styles.heading}>›</Text></Pressable>)}</Card><Text style={styles.muted}>Money Monkeys · 2.2.2</Text></Page>;
+ return <Page><Text style={styles.muted}>WORKSPACE</Text><Text accessibilityRole="header" style={styles.title}>More</Text><Card>{destinations.map((item,index)=><Pressable key={item.path} accessibilityRole="button" onPress={()=>router.push(item.path)} style={({pressed})=>[styles.row,{paddingVertical:12,borderTopWidth:index?1:0,borderTopColor:colors.line,opacity:pressed?.7:1}]}><View style={styles.grow}><Text style={styles.heading}>{item.title}</Text><Text style={styles.muted}>{item.subtitle}</Text></View><Text style={styles.heading}>›</Text></Pressable>)}</Card><Text style={styles.muted}>Money Monkeys · 2.3.0</Text></Page>;
 }
