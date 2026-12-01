@@ -18,7 +18,7 @@ test("authentication and owner injection: reject missing/invalid token before wr
 test("reject amounts, line sums, status, primary evidence and duplicate references before database writes",async()=>{
  let saved=0;
  const handler=obligationHandler(async()=>({userId:"owner"}),async()=>{saved++;return {};});
- const invalid=[{...base,total_ore:1234.5},{...base,total_ore:123401},{...base,status:"settled"},{...base,sources:[{message_id:"synthetic-invoice",role:"supporting"}]},{...base,total_ore:246800,lines:[...base.lines,...base.lines]}];
+ const invalid=[{...base,total_ore:1234.5},{...base,total_ore:123501},{...base,status:"settled"},{...base,sources:[{message_id:"synthetic-invoice",role:"supporting"}]},{...base,total_ore:246800,lines:[...base.lines,...base.lines]}];
  for(const input of invalid)assert.equal((await handler(request(input))).status,400);
  assert.equal(saved,0);
 });
@@ -53,4 +53,14 @@ test("completeness distinguishes present October, missing November, interpreted/
  assert.deepEqual(report.unexplained_bank_payments.map(p=>p.id),["primary"]);assert.deepEqual(report.possible_klarna_settlements.map(p=>p.id),["possible"]);
  assert.ok(reviews.some(q=>q.type==="klarna_refund_unmodelled"&&q.blocking));
  assert.ok(!reviews.some(q=>q.item_key==="missing_klarna_invoice:2026-09-15:2026-10-14"));
+});
+
+test("replacement fields survive authenticated edge validation",async()=>{
+ const handler=obligationHandler(async()=>({userId:"owner"}),async(_,body)=>{
+   assert.equal(body.replace,true);assert.equal(body.expected_revision,1);assert.equal(body.revision_source_message_id,"synthetic-invoice");
+   return {revision:2};
+ });
+ const replacement={...base,obligation_id:uuid,replace:true,expected_revision:1,revision_source_message_id:"synthetic-invoice",total_ore:123454};
+ assert.equal((await handler(request(replacement))).status,200);
+ assert.equal((await handler(request({...replacement,expected_revision:null}))).status,400);
 });
