@@ -1,6 +1,5 @@
 import { check, type Admin } from "./enable-banking.ts";
 import { buildReconciliationPlan, planKlarnaCashReviewRepair, type CashPurchaseReview, type ReconciliationTransaction, type ReconciliationAccount, type ReconciliationConnection, type ExistingLink } from "../../../packages/core/src/reconciliation.ts";
-import { recurringSuggestions } from "../../../packages/core/src/bank.ts";
 
 async function all<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;error:unknown}>):Promise<T[]> {
  const result:T[]=[];
@@ -9,25 +8,20 @@ async function all<T>(fetchPage:(offset:number)=>PromiseLike<{data:T[]|null;erro
    result.push(...page);if(page.length<200)return result;
  }
 }
-export async function reconcileOwner(db:Admin,userId:string,today:string) {
- const [transactions,accounts,connections,links,subscriptions,income,reviews]=await Promise.all([
+export async function reconcileOwner(db:Admin,userId:string,_today:string) {
+ const [transactions,accounts,connections,links,judgements,reviews]=await Promise.all([
    all<ReconciliationTransaction>(offset=>db.from("transactions").select("*").eq("user_id",userId).order("id").range(offset,offset+199)),
-   all<ReconciliationAccount>(offset=>db.from("bank_accounts").select("id,connection_id,name,currency,cash_account_type,reported_booked_balance_ore,booked_balance_at,active,merged_into_account_id").eq("user_id",userId).order("id").range(offset,offset+199)),
+   all<ReconciliationAccount>(offset=>db.from("bank_accounts").select("id,connection_id,name,currency,cash_account_type,include_balance,reported_booked_balance_ore,booked_balance_at,active,merged_into_account_id").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<ReconciliationConnection>(offset=>db.from("bank_connections").select("id,aspsp_name,aspsp_country").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<ExistingLink>(offset=>db.from("transaction_links").select("id,kind,source_ids,target_ids,mirror_ids,confidence,status,reason,match_key").eq("user_id",userId).order("id").range(offset,offset+199)),
-   all<{name:string}>(offset=>db.from("subscriptions").select("name").eq("user_id",userId).order("id").range(offset,offset+199)),
-   all<{name:string}>(offset=>db.from("income_sources").select("name").eq("user_id",userId).order("id").range(offset,offset+199)),
+   all<{transaction_id:string}>(offset=>db.from("spend_judgements").select("transaction_id").eq("user_id",userId).order("id").range(offset,offset+199)),
    all<CashPurchaseReview>(offset=>db.from("review_items").select("id,type,status,transaction_ids,blocking,link_id").eq("user_id",userId).eq("status","open").order("id").range(offset,offset+199)),
  ]);
  const repair=planKlarnaCashReviewRepair(transactions,accounts,connections,links,reviews);
  const clearIds=new Set(repair.clearPendingIds);
- const normalized=transactions.map(row=>clearIds.has(row.id)?{...row,reconciliation_pending:false}:row);
+ const judged=new Set(judgements.map(j=>j.transaction_id));
+ const normalized=transactions.map(row=>({...row,...(clearIds.has(row.id)?{reconciliation_pending:false}:{}),...(judged.has(row.id)?{economic_judgement:true}:{})}));
  const plan=buildReconciliationPlan(normalized,accounts,connections,links);
- const covered=new Set([...plan.pending_ids,...plan.links.flatMap(l=>[...l.target_ids,...l.mirror_ids])]);
- for(const idea of recurringSuggestions(normalized.filter(row=>!covered.has(row.id)&&!row.reconciliation_pending&&(!row.accounting_role||["spend","income"].includes(row.accounting_role))),today)){
-   if((idea.kind==="income"?income:subscriptions).some(row=>row.name.trim().toLowerCase()===idea.name.trim().toLowerCase()))continue;
-   plan.reviews.push({item_key:"new_recurring:"+idea.id,type:"new_recurring",transaction_ids:idea.evidence,question:"Does this recurring pattern represent a real commitment or expected income?",suggestion:idea,blocking:false});
- }
  const result=check(await db.rpc("reconcile_apply_plan",{p_user_id:userId,p_plan:plan}));
  // Clear only the legacy pending bit when it was solely caused by the obsolete purchase review.
  // Keep newly proposed matches and other blockers pending; never change a confirmed link or explicit role.
@@ -35,7 +29,7 @@ export async function reconcileOwner(db:Admin,userId:string,today:string) {
  const accounted=new Set([...plan.roles.map(row=>row.id),...plan.links.filter(link=>link.status==="confirmed").flatMap(link=>[...link.source_ids,...link.target_ids,...link.mirror_ids])]);
  const retry=new Set<string>();
  for(const id of repair.clearPendingIds){
-   if(stillPending.has(id)||accounted.has(id))continue;
+   if(stillPending.has(id)||accounted.has(id)||judged.has(id))continue;
    const row=transactions.find(tx=>tx.id===id)!;
    if(!row.updated_at){retry.add(id);continue;}
    // Check for a newly opened, unrelated blocker after applying the plan.

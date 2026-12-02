@@ -280,7 +280,10 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    const inRange=(date:string)=>(!command.from||date>=command.from)&&(!command.to||date<=command.to);
    const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
    const [tags,links]=command.by==="tag"?await Promise.all([data.read("tags"),data.read("entity_tags")]):[[],[]];
-   return {by:command.by,rows:summarize(tx as unknown as DataRow[],command.by,tags,links,lines),undated_obligation_lines:snapshot.undated_lines??[],accounting:transactionAccountingTotals(tx,lines,!command.from&&!command.to?snapshot.undated_lines??[]:[])};
+   const rows=summarize(tx as unknown as DataRow[],command.by,tags,links,lines);
+   const undated=!command.from&&!command.to?snapshot.undated_lines??[]:[];
+   if(undated.length){const value=transactionAccountingTotals([],[],undated).obligationSpendOre;rows.push({key:"Undated obligations",incomeOre:0,expenseOre:value,netOre:-value,count:undated.length});}
+   return {by:command.by,rows,undated_obligation_lines:snapshot.undated_lines??[],accounting:transactionAccountingTotals(tx,lines,!command.from&&!command.to?snapshot.undated_lines??[]:[])};
  }
  case "create":case "update":return {table:command.table,row:await data.write(command.table,command.payload,command.id)};
  case "remove":await data.remove(command.table,command.id);return {table:command.table,id:command.id};

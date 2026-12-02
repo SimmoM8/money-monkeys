@@ -14,7 +14,7 @@ export type PreparedDocument = {
   body_html:string|null; body_text:string|null; ingested_by:"grok"|"user";
 };
 export type SourceDocument = PreparedDocument & {
-  id:string; user_id:string; provider:typeof DOCUMENT_PROVIDER; ingested_at:string; created_at:string; updated_at:string;
+  id:string; user_id:string; author_label?:string|null; provider:typeof DOCUMENT_PROVIDER; ingested_at:string; created_at:string; updated_at:string;
 };
 export type DocumentMetadata = Omit<SourceDocument,"body_html"|"body_text">;
 export const DOCUMENT_METADATA_FIELDS = "author_label,id,user_id,provider,provider_message_id,content_hash,sender,received_at,subject,ingested_by,ingested_at,created_at,updated_at";

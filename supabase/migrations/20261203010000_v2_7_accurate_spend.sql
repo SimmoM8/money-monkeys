@@ -43,7 +43,7 @@ create table public.spend_judgements (
 );
 alter table public.spend_judgements enable row level security;
 revoke all on public.spend_judgements from public,anon,authenticated;
-grant select on public.spend_judgements to authenticated;
+grant select on public.spend_judgements to authenticated,service_role;
 create policy owner_read on public.spend_judgements for select to authenticated using ((select auth.uid()) = user_id);
 
 create table public.transfer_decisions (
@@ -77,6 +77,7 @@ begin
    if debit.id is null or credit.id is null or debit.direction<>'expense' or credit.direction<>'income' or debit.amount_ore<>credit.amount_ore or abs(debit.transaction_date-credit.transaction_date)>1
      or debit.bank_account_id is null or credit.bank_account_id is null or debit.bank_account_id=credit.bank_account_id or debit.bill_id is not null or credit.bill_id is not null
      or debit.accounting_role='settlement' or credit.accounting_role='settlement'
+     or exists(select 1 from public.spend_judgements j where j.user_id=u and j.transaction_id in (debit.id,credit.id))
      or (select count(*) from public.bank_accounts a where a.user_id=u and a.id in (debit.bank_account_id,credit.bank_account_id) and a.currency='SEK' and a.merged_into_account_id is null)<>2
    then raise exception 'Invalid transfer pair.' using errcode='22023';end if;
    key:='internal_transfer:'||debit.id::text||':'||credit.id::text||':';
@@ -109,7 +110,7 @@ begin
    select * into t from public.transactions where user_id=u and id=(item->>'transaction_id')::uuid for update;
    expected:=private.obligation_amount(item->'expected_revision'); amount:=private.obligation_amount(item->'excluded_ore');
    kind:=item->>'classification';oid:=(item->>'obligation_id')::uuid;note:=item->>'rationale';
-   if t.id is null or t.accounting_role='settlement' or t.reconciliation_link_id is not null or t.bill_id is not null or expected is null or expected<0 or expected>=2147483647 or amount is null or amount<0 or amount>t.amount_ore
+   if t.id is null or t.accounting_role='settlement' or t.reconciliation_link_id is not null or t.bill_id is not null or (t.accounting_role is not null and t.accounting_role not in ('spend','income','refund')) or expected is null or expected<0 or expected>=2147483647 or amount is null or amount<0 or amount>t.amount_ore
      or kind is null or kind not in ('consumption','loan_principal','debt_collector','klarna_invoice_mirror') or coalesce(length(btrim(note)),0) not between 1 and 2000
      or ((kind='consumption')<>(amount=0)) or ((kind='klarna_invoice_mirror')<>(oid is not null))
      or (kind in ('loan_principal','debt_collector') and t.direction<>'expense')
@@ -128,6 +129,19 @@ end $$;
 revoke all on function public.upsert_spend_judgements(jsonb) from public,anon,authenticated;
 grant execute on function public.upsert_spend_judgements(jsonb) to authenticated;
 
+-- Preserve judgement amounts and protect them against later automatic reconciliation.
+create function private.protect_spend_judgement() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if exists(select 1 from public.spend_judgements j where j.user_id=old.user_id and j.transaction_id=old.id) then
+   if new.amount_ore is distinct from old.amount_ore or new.direction is distinct from old.direction or new.user_id is distinct from old.user_id or new.id is distinct from old.id
+     or (new.accounting_role_source='auto' and (new.accounting_role is distinct from old.accounting_role or new.reconciliation_link_id is distinct from old.reconciliation_link_id))
+   then raise exception 'Transaction has an accountant spend judgement.' using errcode='22023';end if;
+ end if;
+ return new;
+end $$;
+revoke all on function private.protect_spend_judgement() from public,anon,authenticated;
+create trigger protect_spend_judgement before update on public.transactions for each row execute function private.protect_spend_judgement();
+
 -- An invoker view uses source roles, excludes known settlement-receipt subjects even if
 -- historically labelled primary, and never substitutes charge dates or invoice period ends.
 create view public.dated_obligation_spend with (security_invoker=true) as
@@ -141,6 +155,7 @@ create view public.dated_obligation_spend with (security_invoker=true) as
      and lower(d.subject) not like '%payment received%' and lower(d.subject) not like '%payment in progress%'
      and lower(d.subject) not like '%betalning mottagen%' and lower(d.subject) not like '%tagit emot%betalning%'
      and lower(d.subject) not like '%betalning på väg%' and lower(d.subject) not like '%tack för din betalning%'
+     and lower(d.subject) not like '%betalning har mottagits%' and lower(d.subject) not like '%betalning är mottagen%'
  ) e on true
  where o.status<>'ignored' and l.superseded_revision is null;
 revoke all on public.dated_obligation_spend from public,anon,authenticated;

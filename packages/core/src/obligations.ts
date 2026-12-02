@@ -146,7 +146,7 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
  return {obligation_id,replace,expected_revision,revision_source_message_id,kind,status,period_start,period_end,charge_date,...(instalment_amount_ore!==undefined?{instalment_amount_ore}:{}),total_ore,currency:"SEK",created_by:"grok",note,ignore_reason,sources,lines,settlements};
 }
 /** Separate spend projection, never a synthetic bank transaction. SQL supplies the date fallback. */
-export type ObligationSpend={id:string;obligation_id:string;merchant:string;amount_ore:number;spend_date:string};
+export type ObligationSpend={id:string;obligation_id:string;merchant:string;amount_ore:number;spend_date:string;date_basis?:"order_date"|"non_settlement_source"};
 export function obligationAccountingTotals(lines:readonly ObligationSpend[],from?:string,to?:string){
  const selected=lines.filter(line=>(!from||line.spend_date>=from)&&(!to||line.spend_date<=to));
  return {expenseOre:sumObligationAmounts(selected.map(l=>l.amount_ore)),count:selected.length};

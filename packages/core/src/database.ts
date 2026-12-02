@@ -55,13 +55,14 @@ export type Transaction = OwnedRecord & {
   liability_delta_ore?: number;
 };
 
+type EconomicProjection="economic_excluded_ore"|"economic_exclusion_kind"|"economic_judgement"|"economic_obligation_id";
 type DefaultedFields = keyof OwnedRecord;
 export type BillInsert = Omit<Bill, DefaultedFields | "recurrence" | "status"> &
   Partial<Pick<Bill, DefaultedFields | "recurrence" | "status">>;
-export type TransactionInsert = Omit<Transaction, DefaultedFields | "bill_id" | "occurrence_date"> &
+export type TransactionInsert = Omit<Transaction, DefaultedFields | EconomicProjection | "bill_id" | "occurrence_date"> &
   Partial<Pick<Transaction, DefaultedFields | "bill_id" | "occurrence_date">>;
 export type BillUpdate = Partial<Omit<Bill, "id" | "user_id" | "created_at" | "updated_at">>;
-export type TransactionUpdate = Partial<Omit<Transaction, "id" | "user_id" | "created_at" | "updated_at">>;
+export type TransactionUpdate = Partial<Omit<Transaction, EconomicProjection | "id" | "user_id" | "created_at" | "updated_at">>;
 
 export type CategoryKind = "income" | "expense" | "both";
 export type BillingCycle = "monthly" | "yearly";

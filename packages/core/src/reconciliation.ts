@@ -95,7 +95,7 @@ export function suggestTransfers(rows:readonly ReconciliationTransaction[],accou
   const owned=new Map(accounts.filter(a=>a.currency==="SEK"&&!a.merged_into_account_id).map(a=>[a.id,a]));
   const confirmed=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
-  const free=rows.filter(row=>row.bank_account_id&&owned.has(row.bank_account_id)&&(!owned.get(row.bank_account_id)?.user_id||owned.get(row.bank_account_id)?.user_id===row.user_id)&&!row.bill_id&&!row.reconciliation_link_id&&!confirmed.has(row.id)&&row.accounting_role!=="settlement");
+  const free=rows.filter(row=>row.bank_account_id&&owned.has(row.bank_account_id)&&(!owned.get(row.bank_account_id)?.user_id||owned.get(row.bank_account_id)?.user_id===row.user_id)&&!row.bill_id&&!row.reconciliation_link_id&&!confirmed.has(row.id)&&!row.economic_judgement&&row.accounting_role!=="settlement");
   const credits=new Map<string,ReconciliationTransaction[]>();
   for(const row of free.filter(r=>r.direction==="income")){
     const key=row.user_id+":"+row.amount_ore;
@@ -147,7 +147,11 @@ export function buildReconciliationPlan(
   const linked=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
   const rows=[...transactions].sort((a,b)=>a.transaction_date.localeCompare(b.transaction_date)||a.id.localeCompare(b.id));
-  const free=rows.filter(row=>!row.economic_judgement&&!row.economic_exclusion_kind&&row.accounting_role!=="settlement"&&!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
+  const excludedCash=(row:ReconciliationTransaction)=>{
+    const a=accountMap.get(row.bank_account_id??"");
+    return !row.accounting_role&&a?.include_balance===false&&a.cash_account_type==="CACC"&&isKlarna(row);
+  };
+  const free=rows.filter(row=>!excludedCash(row)&&!row.economic_judgement&&!row.economic_exclusion_kind&&row.accounting_role!=="settlement"&&!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
   const purchases=free.filter(row=>isKlarnaPurchase(row)&&row.direction==="expense");
   const hb=free.filter(row=>isHB(row)&&bankPattern.test(text(row)));
   const candidates=new Map<string,LinkDraft>();
@@ -203,14 +207,14 @@ export function buildReconciliationPlan(
     const eligible=purchases.filter(p=>mode(p)==="invoice"&&!p.bill_id&&p.user_id===payment.user_id&&p.amount_ore>payment.amount_ore&&days(payment.transaction_date,p.transaction_date)>=0&&days(payment.transaction_date,p.transaction_date)<=62);
     for(const purchase of eligible.slice(0,12))candidate("klarna_invoice_payment",[purchase],[payment],[],55,"Possible partial invoice payment. Confirm against the statement before allocating liability.");
   }
-  // Only explicit own-account transfer labels can auto-confirm; other same-amount pairs need review.
+  // Labelled own-account pairs are candidates only; broad discovery is exposed by suggestTransfers.
   const cash=free.filter(r=>r.bank_account_id&&!isKlarnaPurchase(r)&&accountMap.has(r.bank_account_id)&&!r.bill_id);
   for(const debit of cash.filter(r=>r.direction==="expense"))for(const credit of cash.filter(r=>r.direction==="income")){
     if(debit.bank_account_id===credit.bank_account_id||debit.amount_ore!==credit.amount_ore||Math.abs(days(debit.transaction_date,credit.transaction_date))>1)continue;
     // A Klarna-labelled debit can also be a cash transfer, but only with explicit transfer evidence.
     if((bankPattern.test(text(debit))||bankPattern.test(text(credit)))&&!isKlarnaCash(debit)&&!isKlarnaCash(credit))continue;
     const explicit=transferPattern.test(text(debit))&&transferPattern.test(text(credit));
-    // Opposite signs alone are not a credible transfer candidate.
+    // The legacy review queue stays narrow; broad matching is read-only via transfers suggest.
     if(explicit||transferPattern.test(text(debit))||transferPattern.test(text(credit)))candidate("internal_transfer",[debit],[credit],[],explicit?90:65,"Equal opposite entries on two owned cash accounts; accountant confirmation required.");
   }
   // Stable reference equality is safe only within the same account. Manual lookalikes require confirmation.
