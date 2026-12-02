@@ -81,7 +81,7 @@ export function plannedObligations(input:PlanningInput,today:string,through:stri
     }
     if(o.kind!=="klarna_payment_plan"){if(anchor<=through)add(anchor,remaining);continue;}
     const instalment=o.instalment_amount_ore;
-    if(!Number.isSafeInteger(instalment)||instalment<=0)throw new Error("Invalid monetary amount.");
+    if(instalment==null||!Number.isSafeInteger(instalment)||instalment<=0)throw new Error("Invalid monetary amount.");
     if(anchor>through)continue;
     // Aggregate past scheduled instalments once; the stored anchor must be advanced after payment.
     const currentMonth=today.slice(0,7),startMonth=anchor.slice(0,7);
