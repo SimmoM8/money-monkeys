@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export type Config = { url: string; publishableKey: string };
+export type Config = { url: string; publishableKey: string; author?:string };
 export type StoredSession = { url: string; userId: string; refreshToken: string };
 
 export const configDirectory = () => join(homedir(), ".config", "money-monkeys");
@@ -47,7 +47,7 @@ function object(value: unknown): Record<string, unknown> {
 
 export async function readConfig(directory: string, env: NodeJS.ProcessEnv): Promise<Config> {
   let fallback: Record<string, unknown> = {};
-  if (!env.MONEY_MONKEYS_SUPABASE_URL || !env.MONEY_MONKEYS_SUPABASE_PUBLISHABLE_KEY) {
+  {
     const value = await readPrivateJson(join(directory, "config.json"));
     if (value !== null) fallback = object(value);
   }
@@ -63,7 +63,8 @@ export async function readConfig(directory: string, env: NodeJS.ProcessEnv): Pro
       parsed.username || parsed.password || parsed.port || parsed.pathname !== "/" || parsed.search || parsed.hash) {
     throw new Error("Use an HTTPS hosted Supabase project URL without a path.");
   }
-  return { url: parsed.origin, publishableKey: key };
+  if(fallback.author!==undefined&&typeof fallback.author!=="string")throw new Error("Invalid author label.");
+  return { url: parsed.origin, publishableKey: key,...(typeof fallback.author==="string"?{author:fallback.author}:{}) };
 }
 
 export async function readSession(directory: string): Promise<StoredSession | null> {

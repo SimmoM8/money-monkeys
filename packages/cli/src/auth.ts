@@ -44,8 +44,9 @@ async function readRefreshToken(): Promise<string> {
   return token;
 }
 
-export function authClient(config: Config) {
+export function authClient(config: Config,author="accountant") {
   return createSupabaseClient(config.url, config.publishableKey, {
+    global:{headers:{"x-money-monkeys-author":author}},
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

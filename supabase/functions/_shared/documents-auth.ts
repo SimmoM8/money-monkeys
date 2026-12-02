@@ -3,10 +3,10 @@ import { ownerDocumentHandler } from "./document-endpoint.ts";
 
 export type DocumentOwner={userId:string;db:ReturnType<typeof createClient>};
 /** Use the platform's public anon key and the actual owner access token for every query/RPC. */
-export async function owner(token:string):Promise<DocumentOwner|null>{
+export async function owner(token:string,author?:string):Promise<DocumentOwner|null>{
   const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("SUPABASE_ANON_KEY");
   if(!url||!key)throw new Error("Missing document endpoint configuration.");
-  const db=createClient(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  const db=createClient(url,key,{global:{headers:{Authorization:"Bearer "+token,...(author?{"x-money-monkeys-author":author}:{})}},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const {data,error}=await db.auth.getUser(token);
   if(error||!data.user)return null;
   return {userId:data.user.id,db};
