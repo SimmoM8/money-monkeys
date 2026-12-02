@@ -89,6 +89,14 @@ begin
    else
      update public.transaction_links set status=case p_action when 'confirm' then 'confirmed' else 'rejected' end,confidence=100,created_by='grok',reason=note,author_label=label where user_id=u and id=lid;
    end if;
+   if p_action='reject' then
+     update public.review_items set status='dismissed',resolution_notes=note,resolved_by='grok' where user_id=u and link_id=lid and status='open' and type='uncertain_match';
+     -- Rejected candidates do not suppress otherwise ordinary transactions. Reversed
+     -- confirmed links retain their blocking reversed_link reviews.
+     update public.transactions t set reconciliation_pending=false where t.user_id=u and t.id in (debit.id,credit.id)
+       and t.reconciliation_pending and t.accounting_role is null and t.reconciliation_link_id is null
+       and not exists(select 1 from public.review_items q where q.user_id=u and q.status='open' and q.blocking and t.id=any(q.transaction_ids));
+   end if;
    insert into public.transfer_decisions(user_id,link_id,action,source_id,target_id,rationale,author_label) values(u,lid,p_action,debit.id,credit.id,note,label) returning id into audit_id;
    results:=results||jsonb_build_array(jsonb_build_object('link_id',lid,'audit_id',audit_id,'action',p_action));
  end loop;
