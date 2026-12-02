@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.0 — Accurate economic spend and income
+- Suggest equal/opposite owned-account transfers within one day, with explicit atomic confirmation/rejection and immutable rationale history.
+- Exclude unclassified non-balance Klarna CACC movements from economic totals; link invoice mirrors without adding settlements. Store explicit principal/collector allocations and revisions.
+- Date active obligation lines by order date or earliest non-settlement evidence; expose undated lines in completeness rather than guessing.
+- Report true spend/income, legacy totals, consumption, transfers, debt repayments, settlements and obligation lines. Preserve configurable author labels with original machine provenance; add version command and manifest-driven mobile footer.
+
 ## 2.6.0 — Accountant-authored forecast and organisation
 - Store revisioned dated inflow/outflow assumptions with point amounts or ranges, confidence, rationale, evidence and review/expiry dates; compute labelled confidence scenarios without inferring expectations.
 - Atomic owner-bound bulk category, bill and subscription judgements retain before/after history and rationale. Direct owner edits are audited; automatic recurring suggestions are retired.
