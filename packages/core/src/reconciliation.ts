@@ -1,11 +1,13 @@
 type ObligationSpend = {amount_ore:number;spend_date:string};
 /** Portable reconciliation engine. A candidate is evidence, not proof; ambiguous groups never auto-confirm. */
+export type SpendExclusionKind="loan_principal"|"debt_collector"|"klarna_invoice_mirror"|"klarna_unclassified"|"consumption";
 export type AccountingRole = "spend" | "income" | "transfer" | "debt_repayment" | "refund" | "ignored_duplicate" | "settlement";
 export type ReviewableAccountingRole=Exclude<AccountingRole,"ignored_duplicate"|"settlement">;
 export type LinkKind = "klarna_direct_charge" | "klarna_invoice_payment" | "internal_transfer" | "duplicate";
 export type LinkStatus = "suggested" | "confirmed" | "rejected";
 export type ReconciliationTransaction = {
   updated_at?:string;
+  economic_excluded_ore?:number; economic_exclusion_kind?:SpendExclusionKind|null; economic_judgement?:boolean; economic_obligation_id?:string|null;
   id:string; user_id:string; amount_ore:number; direction:"income"|"expense"; transaction_date:string;
   description:string; category:string; bank_account_id?:string|null; external_id?:string|null;
   counterparty?:string|null; raw_description?:string|null; bill_id?:string|null;
@@ -14,7 +16,7 @@ export type ReconciliationTransaction = {
   liability_account_id?:string|null; liability_delta_ore?:number; accounting_role_source?:"auto"|"grok"|"user"|null;
 };
 export type ReconciliationAccount = {
-  id:string; connection_id:string; name:string; currency:string; cash_account_type?:string|null;
+  id:string; connection_id:string; name:string; currency:string; cash_account_type?:string|null; include_balance?:boolean; user_id?:string;
   reported_booked_balance_ore?:number|null; booked_balance_at?:string|null; active?:boolean; merged_into_account_id?:string|null;
 };
 export type ReconciliationConnection = {id:string;aspsp_name:string;aspsp_country:string};
@@ -51,26 +53,63 @@ const memberIds=(link:LinkDraft)=>[...link.source_ids,...link.target_ids,...link
 export function reconciliationKey(link:Pick<LinkDraft,"kind"|"source_ids"|"target_ids"|"mirror_ids">):string {
   return [link.kind,...[link.source_ids,link.target_ids,link.mirror_ids].map(ids=>[...ids].sort().join(","))].join(":");
 }
-type AccountingInput = Pick<ReconciliationTransaction,"direction"|"accounting_role"|"reconciliation_pending"> & Partial<Pick<ReconciliationTransaction,"bank_account_id"|"counterparty"|"description"|"raw_description">>;
+type AccountingInput = Pick<ReconciliationTransaction,"direction"|"accounting_role"|"reconciliation_pending"> & Partial<Pick<ReconciliationTransaction,"bank_account_id"|"counterparty"|"description"|"raw_description"|"economic_excluded_ore"|"economic_exclusion_kind"|"economic_judgement">>;
 export function effectiveAccountingRole(row:AccountingInput):AccountingRole|"unresolved" {
   if(row.accounting_role==="settlement")return "settlement";
   if(row.reconciliation_pending || (!row.accounting_role&&row.bank_account_id&&bankPattern.test(norm([row.counterparty,row.description,row.raw_description].filter(Boolean).join(" ")))))return "unresolved";
   return row.accounting_role??(row.direction==="income"?"income":"spend");
 }
-export function economicAmounts(row:AccountingInput & Pick<ReconciliationTransaction,"amount_ore">) {
+function trueRole(row:AccountingInput):AccountingRole|"unresolved" {
   const role=effectiveAccountingRole(row);
-  return {incomeOre:role==="income"?row.amount_ore:0,expenseOre:role==="spend"?row.amount_ore:role==="refund"?-row.amount_ore:0};
+  if(row.economic_judgement&&(role==="unresolved"||!row.accounting_role))return row.direction==="income"?"income":"spend";
+  return role;
 }
-export function transactionAccountingTotals(rows:readonly ReconciliationTransaction[],lines:readonly ObligationSpend[]=[]) {
+export function economicAmounts(row:AccountingInput & Pick<ReconciliationTransaction,"amount_ore">) {
+  const role=trueRole(row),excluded=row.economic_excluded_ore??0;
+  if(!Number.isSafeInteger(excluded)||excluded<0||excluded>row.amount_ore)throw new Error("Invalid monetary amount.");
+  const amount=row.amount_ore-excluded;
+  return {incomeOre:role==="income"?amount:0,expenseOre:role==="spend"?amount:role==="refund"?-amount:0};
+}
+export function transactionAccountingTotals(rows:readonly ReconciliationTransaction[],lines:readonly ObligationSpend[]=[],undated:readonly {amount_ore:number}[]=[]) {
   const amount=(role:AccountingRole|"unresolved",direction?:"income"|"expense")=>sum(rows.filter(row=>effectiveAccountingRole(row)===role&&(!direction||row.direction===direction)).map(row=>row.amount_ore));
-  const obligationSpendOre=sum(lines.map(l=>l.amount_ore));
-  const incomeOre=amount("income"),spendOre=sum([amount("spend"),obligationSpendOre]),refundOre=amount("refund");
-  const expenseOre=sum([spendOre,-refundOre]);
-  return {incomeOre,spendOre,refundOre,expenseOre,netOre:sum([incomeOre,-expenseOre]),
-    transfersOre:amount("transfer","expense"),transferCreditsOre:amount("transfer","income"),
-    debtRepaymentsOre:amount("debt_repayment"),settlementsOre:amount("settlement"),obligationSpendOre,ignoredDuplicateOre:amount("ignored_duplicate"),
-    unresolvedIncomeOre:amount("unresolved","income"),unresolvedExpenseOre:amount("unresolved","expense"),
-    unresolvedCount:rows.filter(row=>effectiveAccountingRole(row)==="unresolved").length};
+  const obligationSpendOre=sum([...lines,...undated].map(l=>l.amount_ore));
+  const legacyIncomeOre=amount("income"),legacyExpenseOre=sum([amount("spend"),obligationSpendOre,-amount("refund")]);
+  const values=rows.map(row=>economicAmounts(row));
+  const incomeOre=sum(values.map(v=>v.incomeOre)),consumptionOre=sum(values.map(v=>v.expenseOre));
+  const expenseOre=sum([consumptionOre,obligationSpendOre]);
+  const refundOre=sum(rows.filter(row=>trueRole(row)==="refund").map(row=>row.amount_ore-(row.economic_excluded_ore??0)));
+  const spendOre=sum([expenseOre,refundOre]);
+  const excluded=(kind:SpendExclusionKind,direction?:"income"|"expense")=>sum(rows.filter(row=>row.economic_exclusion_kind===kind&&(!direction||row.direction===direction)&&!["settlement","transfer","ignored_duplicate","debt_repayment"].includes(effectiveAccountingRole(row))).map(row=>row.economic_excluded_ore??0));
+  const loanPrincipalOre=excluded("loan_principal"),debtCollectorOre=excluded("debt_collector");
+  const debtRepaymentsOre=sum([amount("debt_repayment"),loanPrincipalOre,debtCollectorOre]);
+  const unresolved=rows.filter(row=>trueRole(row)==="unresolved"||row.economic_exclusion_kind==="klarna_unclassified");
+  return {incomeOre,spendOre,refundOre,expenseOre,netOre:sum([incomeOre,-expenseOre]),trueSpendOre:expenseOre,trueIncomeOre:incomeOre,legacyExpenseOre,legacyIncomeOre,
+    consumptionOre,transfersOre:amount("transfer","expense"),transferCreditsOre:amount("transfer","income"),
+    debtRepaymentsOre,loanPrincipalOre,debtCollectorOre,settlementsOre:amount("settlement"),obligationSpendOre,ignoredDuplicateOre:amount("ignored_duplicate"),
+    klarnaMirrorOre:excluded("klarna_invoice_mirror"),unclassifiedKlarnaDebitOre:excluded("klarna_unclassified","expense"),unclassifiedKlarnaCreditOre:excluded("klarna_unclassified","income"),
+    undatedObligationSpendOre:sum(undated.map(l=>l.amount_ore)),undatedObligationLineCount:undated.length,
+    unresolvedIncomeOre:sum(unresolved.filter(row=>row.direction==="income").map(row=>row.amount_ore)),unresolvedExpenseOre:sum(unresolved.filter(row=>row.direction==="expense").map(row=>row.amount_ore)),unresolvedCount:unresolved.length};
+}
+/** Read-only equal/opposite pair discovery. No pending flags, role changes or auto-confirmation. */
+export function suggestTransfers(rows:readonly ReconciliationTransaction[],accounts:readonly ReconciliationAccount[],existing:readonly ExistingLink[]=[]){
+  const owned=new Map(accounts.filter(a=>a.currency==="SEK"&&!a.merged_into_account_id).map(a=>[a.id,a]));
+  const confirmed=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
+  const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
+  const free=rows.filter(row=>row.bank_account_id&&owned.has(row.bank_account_id)&&(!owned.get(row.bank_account_id)?.user_id||owned.get(row.bank_account_id)?.user_id===row.user_id)&&!row.bill_id&&!row.reconciliation_link_id&&!confirmed.has(row.id)&&row.accounting_role!=="settlement");
+  const credits=new Map<string,ReconciliationTransaction[]>();
+  for(const row of free.filter(r=>r.direction==="income")){
+    const key=row.user_id+":"+row.amount_ore;
+    const group=credits.get(key)??[];group.push(row);credits.set(key,group);
+  }
+  const candidates:({source_id:string;target_id:string;amount_ore:number;source_date:string;target_date:string;source_account_id:string;target_account_id:string;source_description:string;target_description:string;ambiguous:boolean})[]=[];
+  for(const debit of free.filter(r=>r.direction==="expense"))for(const credit of credits.get(debit.user_id+":"+debit.amount_ore)??[]){
+    if(debit.bank_account_id===credit.bank_account_id||Math.abs(days(debit.transaction_date,credit.transaction_date))>1)continue;
+    if(rejected.has(reconciliationKey({kind:"internal_transfer",source_ids:[debit.id],target_ids:[credit.id],mirror_ids:[]})))continue;
+    candidates.push({source_id:debit.id,target_id:credit.id,amount_ore:debit.amount_ore,source_date:debit.transaction_date,target_date:credit.transaction_date,source_account_id:debit.bank_account_id!,target_account_id:credit.bank_account_id!,source_description:debit.description,target_description:credit.description,ambiguous:false});
+  }
+  const counts=new Map<string,number>();
+  for(const c of candidates)for(const id of [c.source_id,c.target_id])counts.set(id,(counts.get(id)??0)+1);
+  return candidates.map(c=>({...c,ambiguous:(counts.get(c.source_id)??0)>1||(counts.get(c.target_id)??0)>1})).sort((a,b)=>a.source_date.localeCompare(b.source_date)||a.source_id.localeCompare(b.source_id)||a.target_id.localeCompare(b.target_id));
 }
 /** A provider name alone does not distinguish a payment account from purchase/credit history. */
 export function isKlarnaCashAccount(aspspName:string, account:Pick<ReconciliationAccount,"name"|"cash_account_type">):boolean {
@@ -108,7 +147,7 @@ export function buildReconciliationPlan(
   const linked=new Set(existing.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const rejected=new Set(existing.filter(l=>l.status==="rejected").map(reconciliationKey));
   const rows=[...transactions].sort((a,b)=>a.transaction_date.localeCompare(b.transaction_date)||a.id.localeCompare(b.id));
-  const free=rows.filter(row=>row.accounting_role!=="settlement"&&!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
+  const free=rows.filter(row=>!row.economic_judgement&&!row.economic_exclusion_kind&&row.accounting_role!=="settlement"&&!linked.has(row.id)&&!row.reconciliation_link_id&&((row.accounting_role_source!=="user"&&row.accounting_role_source!=="grok")||!!row.liability_account_id));
   const purchases=free.filter(row=>isKlarnaPurchase(row)&&row.direction==="expense");
   const hb=free.filter(row=>isHB(row)&&bankPattern.test(text(row)));
   const candidates=new Map<string,LinkDraft>();
@@ -167,12 +206,12 @@ export function buildReconciliationPlan(
   // Only explicit own-account transfer labels can auto-confirm; other same-amount pairs need review.
   const cash=free.filter(r=>r.bank_account_id&&!isKlarnaPurchase(r)&&accountMap.has(r.bank_account_id)&&!r.bill_id);
   for(const debit of cash.filter(r=>r.direction==="expense"))for(const credit of cash.filter(r=>r.direction==="income")){
-    if(debit.bank_account_id===credit.bank_account_id||debit.amount_ore!==credit.amount_ore||Math.abs(days(debit.transaction_date,credit.transaction_date))>2)continue;
+    if(debit.bank_account_id===credit.bank_account_id||debit.amount_ore!==credit.amount_ore||Math.abs(days(debit.transaction_date,credit.transaction_date))>1)continue;
     // A Klarna-labelled debit can also be a cash transfer, but only with explicit transfer evidence.
     if((bankPattern.test(text(debit))||bankPattern.test(text(credit)))&&!isKlarnaCash(debit)&&!isKlarnaCash(credit))continue;
     const explicit=transferPattern.test(text(debit))&&transferPattern.test(text(credit));
     // Opposite signs alone are not a credible transfer candidate.
-    if(explicit||transferPattern.test(text(debit))||transferPattern.test(text(credit)))candidate("internal_transfer",[debit],[credit],[],explicit?98:65,"Equal opposite entries on two owned cash accounts; explicit own-account labels on both sides required for auto-confirmation.");
+    if(explicit||transferPattern.test(text(debit))||transferPattern.test(text(credit)))candidate("internal_transfer",[debit],[credit],[],explicit?90:65,"Equal opposite entries on two owned cash accounts; accountant confirmation required.");
   }
   // Stable reference equality is safe only within the same account. Manual lookalikes require confirmation.
   for(let i=0;i<free.length;i++)for(let j=i+1;j<free.length;j++){
@@ -189,7 +228,7 @@ export function buildReconciliationPlan(
   // A member participating in competing proposals cannot be automatically assigned.
   const counts=new Map<string,number>();
   for(const link of candidates.values())for(const id of memberIds(link))counts.set(id,(counts.get(id)??0)+1);
-  const links=[...candidates].map(([match_key,link])=>({...link,match_key,status:link.confidence>=95&&memberIds(link).every(id=>counts.get(id)===1)?"confirmed" as const:"suggested" as const}));
+  const links=[...candidates].map(([match_key,link])=>({...link,match_key,status:link.kind!=="internal_transfer"&&link.confidence>=95&&memberIds(link).every(id=>counts.get(id)===1)?"confirmed" as const:"suggested" as const}));
   const confirmed=new Set(links.filter(l=>l.status==="confirmed").flatMap(memberIds));
   const proposed=new Set(links.filter(l=>l.status==="suggested").flatMap(memberIds));
   const pending=new Set<string>();
@@ -199,7 +238,7 @@ export function buildReconciliationPlan(
     reviews.push({type,item_key:type+":"+(key??[...ids].sort().join(",")),transaction_ids:ids,question,suggestion,blocking,...(key?{link_key:key}:{})});
     if(blocking)for(const id of ids)pending.add(id);
   };
-  for(const link of links.filter(l=>l.status==="suggested"))addReview("uncertain_match",memberIds(link),"Do these entries describe the same money flow?",{kind:link.kind,reason:link.reason,confidence:link.confidence},true,link.match_key);
+  for(const link of links.filter(l=>l.status==="suggested"))addReview("uncertain_match",memberIds(link),"Do these entries describe the same money flow?",{kind:link.kind,reason:link.reason,confidence:link.confidence},link.kind!=="internal_transfer",link.match_key);
   for(const row of free){
     if(confirmed.has(row.id))continue;
     if(proposed.has(row.id))continue;

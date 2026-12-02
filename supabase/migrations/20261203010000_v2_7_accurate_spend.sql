@@ -9,13 +9,14 @@ begin
  end if;
  return label;
 end $$;
-create function private.stamp_accountant_author() returns trigger language plpgsql set search_path='' as $$
+create function private.stamp_accountant_author() returns trigger language plpgsql security definer set search_path='' as $$
 declare label text;
 begin
  label:=private.accountant_author_label();
  if label is not null and auth.uid()=new.user_id then new.author_label:=label;end if;
  return new;
 end $$;
+revoke all on function private.stamp_accountant_author(),private.accountant_author_label() from public,anon,authenticated;
 -- Existing columns retain machine-readable grok/user/auto provenance. The new label identifies the caller.
 do $$
 declare t text;
@@ -164,13 +165,14 @@ create or replace function public.obligation_accounting_snapshot() returns jsonb
    'economic_excluded_ore',case when t.accounting_role='settlement' or t.reconciliation_link_id is not null then 0
      when j.classification is not null then j.excluded_ore
      when t.accounting_role is null and a.include_balance=false and a.cash_account_type='CACC' and c.aspsp_name ilike '%klarna%' then t.amount_ore else 0 end,
+   'economic_judgement',j.classification is not null and t.accounting_role is distinct from 'settlement' and t.reconciliation_link_id is null,
    'economic_obligation_id',j.obligation_id) order by t.id)
    from public.transactions t
    left join public.bank_accounts a on a.id=t.bank_account_id and a.user_id=t.user_id
    left join public.bank_connections c on c.id=a.connection_id and c.user_id=t.user_id
    left join lateral (select * from public.spend_judgements j where j.user_id=t.user_id and j.transaction_id=t.id order by j.revision desc limit 1) j on true
    where t.user_id=(select auth.uid())),'[]'::jsonb),
- 'lines',coalesce((select jsonb_agg(to_jsonb(v) order by v.id) from public.dated_obligation_spend v where v.user_id=(select auth.uid()) and v.spend_date is not null),'[]'::jsonb),
- 'undated_lines',coalesce((select jsonb_agg(to_jsonb(v) order by v.id) from public.dated_obligation_spend v where v.user_id=(select auth.uid()) and v.spend_date is null),'[]'::jsonb))
+ 'lines',coalesce((select jsonb_agg(to_jsonb(v)-'user_id' order by v.id) from public.dated_obligation_spend v where v.user_id=(select auth.uid()) and v.spend_date is not null),'[]'::jsonb),
+ 'undated_lines',coalesce((select jsonb_agg(to_jsonb(v)-'user_id' order by v.id) from public.dated_obligation_spend v where v.user_id=(select auth.uid()) and v.spend_date is null),'[]'::jsonb))
 $$;
 commit;
