@@ -5,7 +5,7 @@ import { requireId } from "./data-access";
 import { OBLIGATION_ERRORS, validateObligationUpsert, type Obligation, type ObligationKind, type ObligationStatus, type ObligationLine, type ObligationSource, type ObligationSettlement, type ObligationSpend, type ObligationRevision } from "./obligations";
 const failure="Obligation operation failed. Check permissions and migration.";
 export type ObligationAccountingSnapshot={
- transactions:Transaction[];lines:ObligationSpend[];undated_lines?: (Omit<ObligationSpend,"spend_date">&{spend_date:null;date_basis:"undated"})[];
+ transactions:Transaction[];lines:ObligationSpend[];undated_lines?: (Omit<ObligationSpend,"spend_date"|"date_basis">&{spend_date:null;date_basis:"undated"})[];
  planning_evidence?:Pick<PlanningEvidence,"documents"|"accounts"|"connections">;
  obligations:Obligation[];obligation_sources:ObligationSource[];obligation_lines:ObligationLine[];obligation_line_history:ObligationLine[];obligation_revisions:ObligationRevision[];obligation_settlements:ObligationSettlement[];
 };

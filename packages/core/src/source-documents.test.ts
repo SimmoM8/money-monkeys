@@ -79,3 +79,13 @@ describe("PR B completeness",()=>{
    expect(plan.reviews.filter(r=>r.type==="missing_klarna_invoice")).toHaveLength(1);
  });
 });
+
+describe("undated spend completeness",()=>{
+ it("flags active obligation lines with no reliable purchase date without inventing a period",()=>{
+   const plan=buildDocumentCompleteness([],[],[],[],"2026-12-01",{},{
+     obligations:[],sources:[],settlements:[],undated_lines:[{id:"undated",obligation_id:"plan",amount_ore:1234}]
+   });
+   expect(plan.report.undated_obligation_line_count).toBe(1);
+   expect(plan.report.undated_obligation_lines).toEqual([{id:"undated",obligation_id:"plan",amount_ore:1234}]);
+ });
+});

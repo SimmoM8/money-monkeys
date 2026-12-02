@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { isKlarnaCashAccount, planKlarnaCashReviewRepair, buildReconciliationPlan, effectiveAccountingRole, economicAmounts, transactionAccountingTotals, reconciliationReport, type ReconciliationTransaction, type ReconciliationAccount, type ReconciliationConnection, type ExistingLink, type LinkDraft } from "./reconciliation";
+import { suggestTransfers, isKlarnaCashAccount, planKlarnaCashReviewRepair, buildReconciliationPlan, effectiveAccountingRole, economicAmounts, transactionAccountingTotals, reconciliationReport, type ReconciliationTransaction, type ReconciliationAccount, type ReconciliationConnection, type ExistingLink, type LinkDraft } from "./reconciliation";
 import { mapBankTransaction, type BankTransaction } from "./bank";
 
 const accounts:ReconciliationAccount[]=[
@@ -109,7 +109,9 @@ describe("refunds, transfers, duplicates and review",()=>{
  it("counts internal transfer volume once without spending or income",()=>{
    const rows=[row("out","hb",700,"2026-02-01","Own account transfer"),row("in","hb2",700,"2026-02-01","Internal transfer between own accounts","income")];
    const link=plan(rows).links[0]!;
-   expect(link).toMatchObject({kind:"internal_transfer",status:"confirmed"});
+   expect(link).toMatchObject({kind:"internal_transfer",status:"suggested"});
+   expect(plan(rows).pending_ids).toEqual([]);
+   expect(transactionAccountingTotals(rows)).toMatchObject({incomeOre:700,expenseOre:700});
    expect(transactionAccountingTotals(confirmed(rows,link))).toMatchObject({spendOre:0,incomeOre:0,transfersOre:700,transferCreditsOre:700});
  });
  it("suggests manual duplicate evidence, auto-confirms stable references only",()=>{
@@ -179,5 +181,43 @@ describe("Klarna payment/current-account activity",()=>{
    expect(repair.obsolete.map(item=>item.id)).toEqual(["a","b","c","d"]);
    expect(repair.clearPendingIds).toEqual(["clear"]);
    expect(rows[0]!.reconciliation_pending).toBe(true);
+ });
+});
+
+describe("v2.7 accurate spend",()=>{
+ it("discovers equal next-day opposite entries without a description heuristic, including ambiguous pairs",()=>{
+   const out=row("out","hb",700,"2026-02-01","Synthetic mobile transfer");
+   const credit=row("in","hb2",700,"2026-02-02","Synthetic generic credit","income");
+   const other=row("other","hb2",700,"2026-02-01","Synthetic same amount","income");
+   const list=[out,credit,other,row("late","hb2",700,"2026-02-03","Too late","income"),row("same","hb",700,"2026-02-01","Same account","income"),{...credit,id:"foreign",user_id:"other-owner"},{...credit,id:"settled",accounting_role:"settlement" as const}];
+   expect(suggestTransfers(list,accounts)).toMatchObject([{source_id:"out",target_id:"in",ambiguous:true},{source_id:"out",target_id:"other",ambiguous:true}]);
+   const rejected:ExistingLink={id:"reject",kind:"internal_transfer",source_ids:["out"],target_ids:["in"],mirror_ids:[],match_key:"internal_transfer:out:in:",status:"rejected",confidence:100,reason:"Not same flow"};
+   expect(suggestTransfers(list,accounts,[rejected])).toMatchObject([{source_id:"out",target_id:"other",ambiguous:false}]);
+   expect(suggestTransfers(list,accounts,[{...rejected,status:"confirmed"}])).toEqual([]);
+   expect(suggestTransfers([out,{...credit,economic_judgement:true}],accounts)).toEqual([]);
+ });
+ it("excludes unclassified Klarna mirrors, explicit debt principal and collector amounts and retains the original total",()=>{
+   const rows=[
+     row("purchase","hb",900,"2026-02-01","Synthetic purchase"),
+     row("principal","hb",1200,"2026-02-01","Synthetic repayment","expense",{economic_excluded_ore:1000,economic_exclusion_kind:"loan_principal",economic_judgement:true}),
+     row("collector","hb",500,"2026-02-01","Synthetic collector","expense",{economic_excluded_ore:500,economic_exclusion_kind:"debt_collector",economic_judgement:true}),
+     row("mirror","kl",800,"2026-02-01","Synthetic invoice mirror","expense",{economic_excluded_ore:800,economic_exclusion_kind:"klarna_invoice_mirror",economic_judgement:true}),
+     row("unclassified","kl",700,"2026-02-01","Synthetic card credit","income",{economic_excluded_ore:700,economic_exclusion_kind:"klarna_unclassified"}),
+     row("income","hb",2000,"2026-02-01","Synthetic wages","income"),
+     row("settlement","hb",800,"2026-02-01","Synthetic settlement","expense",{accounting_role:"settlement"}),
+     row("transfer","hb",700,"2026-02-01","Synthetic transfer","expense",{accounting_role:"transfer"}),
+     row("credit","hb2",700,"2026-02-01","Synthetic transfer credit","income",{accounting_role:"transfer"}),
+   ];
+   const result=transactionAccountingTotals(rows,[{amount_ore:800,spend_date:"2026-02-01"}]);
+   expect(result).toMatchObject({trueSpendOre:1900,trueIncomeOre:2000,legacyExpenseOre:4200,legacyIncomeOre:2700,consumptionOre:1100,obligationSpendOre:800,debtRepaymentsOre:1500,loanPrincipalOre:1000,debtCollectorOre:500,klarnaMirrorOre:800,unclassifiedKlarnaCreditOre:700,settlementsOre:800,transfersOre:700,unresolvedCount:1});
+   expect(economicAmounts(rows[1]!)).toEqual({incomeOre:0,expenseOre:200});
+   expect(transactionAccountingTotals(rows,[],[{amount_ore:800}])).toMatchObject({trueSpendOre:1900,undatedObligationSpendOre:800,undatedObligationLineCount:1});
+ });
+ it("does not automatically classify excluded CACC rows or override explicit judgement",()=>{
+   const excluded=[...accounts,{id:"cash-card",connection_id:"k",name:"Synthetic card account",currency:"SEK",cash_account_type:"CACC",include_balance:false}];
+   const tx=row("mirror","cash-card",800,"2026-02-01","Synthetic bank transaction");
+   const reviewed=row("reviewed","hb",100,"2026-02-01","Synthetic refund","income",{economic_judgement:true});
+   const result=buildReconciliationPlan([tx,reviewed],excluded,connections);
+   expect(result.links).toEqual([]);expect(result.roles).toEqual([]);expect(result.pending_ids).toEqual([]);
  });
 });

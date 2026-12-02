@@ -136,3 +136,27 @@ describe("accountant judgement commands",()=>{
    await expect(executeV2({kind:"accountant-bulk",entity:"transactions",payload},client,"owner","2026-08-20")).rejects.toThrow("Accountant write failed.");
  });
 });
+
+describe("accurate spend commands",()=>{
+ it("requires explicit bulk input for transfer and spend decisions",()=>{
+   expect(parseV2(["transfers","suggest","--json"])).toEqual({kind:"transfers-suggest"});
+   expect(parseV2(["transfers","confirm","--bulk","--file","/tmp/synthetic.json"])).toEqual({kind:"transfers-confirm",file:"/tmp/synthetic.json"});
+   expect(parseV2(["transfers","reject","--bulk","--data","[]"])).toEqual({kind:"transfers-reject",payload:[]});
+   expect(parseV2(["spend","classify","--bulk","--data","{}"])).toEqual({kind:"spend-classify",payload:{}});
+   expect(()=>parseV2(["transfers","confirm","--file","/tmp/synthetic.json"])).toThrow();
+   expect(()=>parseV2(["spend","classify","--bulk","--data","{}","--file","a"])).toThrow();
+ });
+ it("passes one atomic batch to the owner RPC and hides raw failures",async()=>{
+   const rpc=vi.fn().mockResolvedValue({data:[{id}],error:null}),client={rpc} as unknown as MoneyMonkeysClient;
+   const pair={source_id:id,target_id:"00000000-0000-4000-8000-000000000002",rationale:"Synthetic evidence"};
+   await executeV2({kind:"transfers-confirm",payload:[pair]},client,"owner","2026-12-01");
+   expect(rpc).toHaveBeenLastCalledWith("decide_transfers",{p_action:"confirm",p_rows:[pair]});
+   await executeV2({kind:"transfers-reject",payload:pair},client,"owner","2026-12-01");
+   expect(rpc).toHaveBeenLastCalledWith("decide_transfers",{p_action:"reject",p_rows:[pair]});
+   const judgement={transaction_id:id,expected_revision:0,classification:"loan_principal",excluded_ore:1234,rationale:"Synthetic breakdown"};
+   await executeV2({kind:"spend-classify",payload:judgement},client,"owner","2026-12-01");
+   expect(rpc).toHaveBeenLastCalledWith("upsert_spend_judgements",{p_rows:[judgement]});
+   rpc.mockResolvedValue({data:null,error:{message:"private database detail"}});
+   await expect(executeV2({kind:"transfers-confirm",payload:pair},client,"owner","2026-12-01")).rejects.toThrow("Spend decision failed.");
+ });
+});
