@@ -7,11 +7,11 @@ type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "wh
 type BalanceData = { amountOre: number; asOf: string } | null;
 const balanceData = (row: CurrentBalance | null): BalanceData => row ? { amountOre: row.amount_ore, asOf: row.bank_balance_at ?? row.as_of } : null;
 type DueData = Omit<DueSummary, "items"> & { items: ReturnType<typeof dueItemData>[] };
-type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData; items: ReturnType<typeof dueItemData>[] };
+type SafeData = Omit<SafeToSpend, "items" | "balance"> & { balance: BalanceData; balanceSource:"bank"|"manual"|null; items: ReturnType<typeof dueItemData>[] };
 export type Result =
   | { kind: "extended"; data: { command: string; result: unknown } }
   | { kind: "due"; data: DueData }
-  | { kind: "safe-to-spend"; data: SafeData }
+  | { kind: "safe-to-spend" | "forecast-runway"; data: SafeData }
   | { kind: "balance-show" | "balance-set"; data: { balance: BalanceData } }
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
   | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
@@ -32,9 +32,9 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
       const due = buildDue(await repository.load(), today, command.days);
       return { kind: command.kind, data: { ...due, items: due.items.map(dueItemData) } };
     }
-    case "safe-to-spend": {
+    case "safe-to-spend": case "forecast-runway": {
       const safe = buildSafeToSpend(await repository.load(), today);
-      return { kind: command.kind, data: { ...safe, balance: balanceData(safe.balance), items: safe.items.map(dueItemData) } };
+      return { kind: command.kind, data: { ...safe, balance: balanceData(safe.balance), balanceSource:safe.balance?(safe.balance.balance_source??"manual"):null, items: safe.items.map(dueItemData) } };
     }
     case "forecast": return { kind: command.kind, data: { months: buildForecast(await repository.load(), today, command.months) } };
     case "catalog-list": {

@@ -1,20 +1,24 @@
+import { assumptionPlan, scenarioBalances, type AssumptionItem } from "./assumptions";
 import type { Bill, Subscription, Debt, IncomeSource } from "./database";
 import { occurrenceDates } from "./bills";
 import { requireDate, monthBounds, occurrenceInMonth, shiftMonth } from "./dates";
 import { checkedAdd } from "./money";
 import { debtDueDate } from "./catalog";
+import { incomeDateForMonth, missingInvoiceWarnings, plannedObligations, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
 export const DEFAULT_FORECAST_MONTHS = 12;
 export const MAX_FORECAST_MONTHS = 120;
 
-export type ForecastInput = {
+export type ForecastInput = PlanningInput & {
   bills: readonly Bill[];
   subscriptions: readonly Subscription[];
   debts: readonly Debt[];
   income: readonly IncomeSource[];
 };
 export type ForecastItem = {
-  source: "bill" | "subscription" | "debt" | "income";
+  source: "bill" | "subscription" | "debt" | "income" | "obligation";
+  uncertain?: boolean;
+  dueDateEstimated?: true;
   id: string;
   name: string;
   date: string;
@@ -29,6 +33,12 @@ export type ForecastMonth = {
   billsOre: number;
   subscriptionsOre: number;
   debtsOre: number;
+  obligationsOre: number;
+  uncertainIncomeOre: number;
+  warnings: PlanningWarning[];
+  assumptions:AssumptionItem[];
+  assumptionScenarios:ReturnType<typeof scenarioBalances>;
+  cumulativeAssumptionScenarios:ReturnType<typeof scenarioBalances>;
   items: ForecastItem[];
 };
 
@@ -39,17 +49,18 @@ export function requireForecastMonths(months: number): number {
   return months;
 }
 
-function dayInMonth(day: number, month: string): string {
-  if (!Number.isInteger(day) || day < 1 || day > 31) throw new Error("Day must be 1–31.");
-  return month + "-" + String(Math.min(day, Number(monthBounds(month).end.slice(8)))).padStart(2, "0");
-}
-
 /** Full calendar month projections, not actual transactions or remaining-to-pay.
  * Start with the month containing today, including dates before today in that month.
  */
 export function buildForecast(input: ForecastInput, today: string, months = DEFAULT_FORECAST_MONTHS): ForecastMonth[] {
   const start = requireDate(today).slice(0, 7);
   requireForecastMonths(months);
+  const finalMonth=shiftMonth(start,months-1);
+  if(months>1&&finalMonth===start)throw new Error("Forecast exceeds the supported calendar range.");
+  const commitments=plannedObligations(input,today,monthBounds(finalMonth).end);
+  const plan=assumptionPlan(input,today);
+  const missing=[...missingInvoiceWarnings(input,today),...plan.warnings];
+  const undatedIncome=uncertainIncomeSources(input.income,today).filter(row=>!row.expectedDate);
   const balances = input.debts.map((debt) => debt.remaining_balance_ore);
   const result: ForecastMonth[] = [];
   let cumulative = 0;
@@ -62,11 +73,13 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
     }
     const bounds = monthBounds(month);
     const items: ForecastItem[] = [];
-    let incomeOre = 0, billsOre = 0, subscriptionsOre = 0, debtsOre = 0;
+    let incomeOre = 0, billsOre = 0, subscriptionsOre = 0, debtsOre = 0, obligationsOre=0, uncertainIncomeOre=0;
     for (const source of input.income) {
-      if (!source.active) continue;
-      incomeOre = checkedAdd(incomeOre, source.amount_ore);
-      items.push({ source: "income", id: source.id, name: source.name, date: dayInMonth(source.pay_day, month), amountOre: source.amount_ore });
+      const date=incomeDateForMonth(source,month);
+      if(!date)continue;
+      if(source.uncertain)uncertainIncomeOre=checkedAdd(uncertainIncomeOre,source.amount_ore);
+      else incomeOre=checkedAdd(incomeOre,source.amount_ore);
+      items.push({source:"income",id:source.id,name:source.name,date,amountOre:source.amount_ore,...(source.uncertain?{uncertain:true}:{})});
     }
     for (const bill of input.bills) {
       if (bill.status === "cancelled" || bill.recurrence !== "monthly") continue;
@@ -92,11 +105,26 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
       balances[debtIndex] = balance - amountOre;
       items.push({ source: "debt", id: debt.id, name: debt.creditor, date: debtDueDate(debt, month), amountOre });
     });
-    const expenseOre = checkedAdd(checkedAdd(billsOre, subscriptionsOre), debtsOre);
+    for(const item of commitments.items){
+      const bucket=item.overdue?start:item.dueDate.slice(0,7);
+      if(bucket!==month)continue;
+      obligationsOre=checkedAdd(obligationsOre,item.amountOre);
+      items.push({source:"obligation",id:item.id,name:item.name,date:item.dueDate,amountOre:item.amountOre,...(item.dueDateEstimated?{dueDateEstimated:true}:{})});
+    }
+    const warnings:PlanningWarning[]=[...missing];
+    if(index===0){
+      warnings.push(...commitments.warnings);
+      if(undatedIncome.length)warnings.push({code:"undated_income",message:"Undated uncertain income is excluded from monthly cash projections."});
+    }
+    if(input.planning)warnings.push({code:"future_invoice_unknown",message:"Future Klarna invoices without source evidence are not estimated; projected outflows may be incomplete."});
+    const expenseOre = checkedAdd(checkedAdd(checkedAdd(billsOre, subscriptionsOre), debtsOre),obligationsOre);
     const savingsOre = checkedAdd(incomeOre, -expenseOre);
     cumulative = checkedAdd(cumulative, savingsOre);
     items.sort((a,b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
-    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, items });
+    const assumptions=plan.rows.filter(a=>a.expected_date.slice(0,7)===month);
+    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, obligationsOre, uncertainIncomeOre, warnings, items, assumptions,
+      assumptionScenarios:scenarioBalances(assumptions,savingsOre),
+      cumulativeAssumptionScenarios:scenarioBalances(plan.rows.filter(a=>a.expected_date.slice(0,7)<=month),cumulative) });
   }
   return result;
 }

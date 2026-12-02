@@ -9,6 +9,7 @@ export type Command =
   | { kind: "balance-show" }
   | { kind: "balance-set"; amountOre: number }
   | { kind: "forecast"; months: number }
+  | { kind: "forecast-runway" }
   | { kind: "help" }
   | { kind: "login"; refreshToken: boolean }
   | { kind: "logout" }
@@ -27,7 +28,7 @@ export type Parsed = { json: boolean; command: Command };
 const specs: Record<string, { values: string[]; switches?: string[] }> = {
   login: { values: [], switches: ["refresh-token"] },
   logout: { values: [] }, whoami: { values: [] }, overview: { values: [] },
-  forecast: { values: ["months"] },
+  forecast: { values: ["months","until"] },
   due: { values: ["days"] }, "safe-to-spend": { values: [] },
   "bills-list": { values: [] },
   "bills-add": { values: ["title", "amount", "due", "recurrence", "category", "notes"] },
@@ -53,9 +54,9 @@ export const HELP = [
   "subscriptions update --id UUID [any add field]",
   "debts list | add --creditor TEXT --original SEK --remaining SEK --instalment SEK --due-day 1..31 [--notes TEXT]",
   "debts update --id UUID [any add field]",
-  "forecast [--months 1..120]",
+  "forecast [--months 1..120] | forecast --until next-income",
   "due [--days 0..366] | safe-to-spend | balance show | balance set SEK",
-  "income list | add --name TEXT --amount SEK --pay-day 1..31 [--category KEY] [--active true|false]",
+  "income list | add --name TEXT --amount SEK [--pay-day 1..31] [--frequency monthly|once] [--expected-date YYYY-MM-DD] [--uncertain true|false] [--category KEY] [--active true|false]",
   "income update --id UUID [any add field]",
   "Use --json anywhere for one JSON result. No credentials in arguments.",
 ].join("\n");
@@ -120,7 +121,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     }
     if (action === "add") {
       // Required fields cannot silently default to today's date or first due day.
-      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : top === "income" ? ["name", "amount", "pay-day"] : ["creditor", "original", "remaining", "instalment", "due-day"];
+      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : top === "income" ? (draft.frequency==="once"?["name","amount"]:["name","amount","pay-day"]) : ["creditor", "original", "remaining", "instalment", "due-day"];
       if (required.some((field) => !Object.hasOwn(draft, field))) throw new Error("Missing required catalog field.");
       parseCatalog(top, { ...catalogDraft(top, "2000-01-01"), ...draft });
       return { json, command: { kind: "catalog-add", section: top, draft } };
@@ -161,7 +162,8 @@ export function parseArgs(argv: readonly string[]): Parsed {
     }
     case "safe-to-spend": command = { kind }; break;
     case "forecast": {
-      const value = flags.get("months");
+      const value = flags.get("months"),until=flags.get("until");
+      if(until!==undefined){if(until!=="next-income"||value!==undefined)throw new Error("Use forecast --until next-income without --months.");command={kind:"forecast-runway"};break;}
       if (value !== undefined && !/^\d+$/.test(value)) throw new Error("Forecast months must be an integer from 1 to 120.");
       command = { kind, months: requireForecastMonths(value === undefined ? DEFAULT_FORECAST_MONTHS : Number(value)) };
       break;

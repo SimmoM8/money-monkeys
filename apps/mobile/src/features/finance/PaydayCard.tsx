@@ -48,9 +48,13 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
         <ErrorText message={error} /><Button title="Save snapshot" disabled={disabled} onPress={() => void save()} />
         <Button title="Cancel" secondary disabled={disabled} onPress={() => setEditing(false)} />
       </>}
-      {!safe.payday ? <Text style={styles.muted}>Add an active income source under Manage.</Text> : <>
+      {safe.warnings.map(w=><Text style={styles.muted} key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</Text>)}
+      {safe.assumptions.map(a=><Text style={styles.muted} key={a.assumption_id}>{a.expected_date} · {a.name} · {a.direction} · {a.confidence} · {formatSek(a.min_amount_ore)} – {formatSek(a.max_amount_ore)}</Text>)}
+      {safe.assumptionScenarios.map(a=><Text style={styles.text} key={a.confidence}>{a.confidence} scenario, projected cash: {money(a.minProjectedOre)} – {money(a.maxProjectedOre)}</Text>)}
+      {!safe.payday ? <Text style={styles.muted}>Known 30-day commitments: {money(safe.fallbackDueOre??null)}</Text> : <>
         <Text style={styles.text}>Payday: {safe.payday} · {safe.daysUntilPayday === 0 ? "Today" : safe.daysUntilPayday + " days away"}</Text>
         <Text style={styles.text}>Due before payday: {money(safe.dueOre)}</Text>
+        <Text style={styles.text}>Due on payday (reserved separately): {money(safe.sameDayDueOre)}</Text>
         <Text style={styles.text}>Per day: {money(safe.perDayOre)}</Text>
         {safe.safeToSpendOre !== null && safe.safeToSpendOre < 0 && <ErrorText message="Shortfall — no discretionary spending available." />}
         {safe.daysUntilPayday === 0 && <Text style={styles.muted}>Payday today. Confirm your deposit and update the balance.</Text>}
@@ -61,6 +65,7 @@ export default function PaydayCard({ snapshot }: { snapshot: FinanceSnapshot }) 
       <DueRows items={safe.items} disabled={disabled || editing || payment !== null} onPay={setPayment} /></>}
     <Text style={styles.heading}>Due soon & overdue</Text>
     <Text style={styles.muted}>Through {due.through} · {formatSek(due.totalOre)} total</Text>
+    {due.warnings.map(w=><Text style={styles.muted} key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</Text>)}
     <DueRows items={due.items} disabled={disabled || editing || payment !== null} onPay={setPayment} />
     <Text style={styles.muted}>Subscriptions/debts: maintain renewal dates and balances after paying. Check bank imports before recording expenses to avoid duplicates.</Text>
   </View>;

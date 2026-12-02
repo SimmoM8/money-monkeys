@@ -106,3 +106,33 @@ describe("replacement CLI flags",()=>{
    for(const flags of [["--replace"],["--expected-revision","2"],["--replace","--expected-revision","0"],["--replace","--expected-revision","2.5"]])expect(()=>parseV2([...args,...flags])).toThrow();
  });
 });
+
+describe("accountant judgement commands",()=>{
+ it("routes explicit bulk commands without intercepting legacy catalog commands",()=>{
+   expect(parseV2(["assumptions","list","--history","--json"])).toEqual({kind:"assumptions-list",history:true});
+   expect(parseV2(["assumptions","upsert","--data",'{"name":"Synthetic"}'])).toMatchObject({kind:"assumptions-upsert",payload:{name:"Synthetic"}});
+   for(const [command,entity] of [["categorise","transactions"],["categories","categories"],["bills","bills"],["subscriptions","subscriptions"]]){
+     expect(parseV2([command!,"bulk","--file","/tmp/synthetic.json","--json"])).toEqual({kind:"accountant-bulk",entity,file:"/tmp/synthetic.json"});
+   }
+   expect(parseV2(["bills","list"])).toBeNull();
+   expect(parseV2(["subscriptions","add"])).toBeNull();
+   expect(()=>parseV2(["assumptions","upsert","--file","a","--data","{}"])).toThrow();
+   for(const table of ["forecast_assumptions","accountant_changes"]){
+     expect(parseV2(["query",table])).toMatchObject({kind:"query",table});
+     expect(()=>parseV2(["create",table,"--data",'{"rationale":"synthetic"}'])).toThrow();
+   }
+ });
+ it("sends a single atomic RPC batch and exposes only safe errors",async()=>{
+   const rpc=vi.fn().mockResolvedValue({data:[{id}],error:null});
+   const client={rpc} as unknown as MoneyMonkeysClient;
+   const payload=[{id,expected_updated_at:"2026-08-20T09:00:00Z",rationale:"Synthetic evidence",data:{category:"other"}}];
+   expect(await executeV2({kind:"accountant-bulk",entity:"transactions",payload},client,"owner","2026-08-20")).toEqual({rows:[{id}]});
+   expect(rpc).toHaveBeenCalledWith("apply_accountant_changes",{p_entity:"transactions",p_rows:payload});
+   expect(await executeV2({kind:"assumptions-upsert",payload:{assumption_id:id}},client,"owner","2026-08-20")).toEqual({rows:[{id}]});
+   expect(rpc).toHaveBeenCalledWith("upsert_forecast_assumptions",{p_rows:[{assumption_id:id}]});
+   rpc.mockResolvedValue({data:null,error:{message:"Accountant revision changed. Reload and retry."}});
+   await expect(executeV2({kind:"accountant-bulk",entity:"transactions",payload},client,"owner","2026-08-20")).rejects.toThrow("Accountant revision changed.");
+   rpc.mockResolvedValue({data:null,error:{message:"private database detail"}});
+   await expect(executeV2({kind:"accountant-bulk",entity:"transactions",payload},client,"owner","2026-08-20")).rejects.toThrow("Accountant write failed.");
+ });
+});

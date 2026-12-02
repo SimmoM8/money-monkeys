@@ -1,3 +1,4 @@
+import type { ForecastAssumption, AccountantChange } from "./assumptions";
 import type { Obligation, ObligationSource, ObligationLine, ObligationSettlement, ObligationRevision } from "./obligations";
 import type { AmountOre, TransactionDirection } from "./index";
 import type { AccountingRole, LinkKind, LinkStatus } from "./reconciliation";
@@ -74,7 +75,7 @@ export type Debt = CatalogOwned & {
   creditor: string; original_amount_ore: AmountOre; remaining_balance_ore: AmountOre;
   instalment_amount_ore: AmountOre; due_day: number; notes: string | null;
 };
-export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean };
+export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean; frequency?: "monthly" | "once"; expected_date?: string | null; uncertain?: boolean };
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
 export type IncomeSourceInsert = CatalogInsert<IncomeSource>;
@@ -109,6 +110,8 @@ type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at
 export type Database = {
   public: {
     Tables: {
+      forecast_assumptions: {Row:ForecastAssumption;Insert:never;Update:never;Relationships:[]};
+      accountant_changes: {Row:AccountantChange;Insert:never;Update:never;Relationships:[]};
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
       obligation_revisions: {Row:ObligationRevision;Insert:never;Update:never;Relationships:[]};
       obligation_sources: {Row:ObligationSource;Insert:never;Update:never;Relationships:[]};
@@ -154,6 +157,8 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      upsert_forecast_assumptions:{Args:{p_rows:Json};Returns:Json};
+      apply_accountant_changes:{Args:{p_entity:string;p_rows:Json};Returns:Json};
       upsert_obligation:{Args:{p_obligation:Json};Returns:Json};
       obligation_accounting_snapshot:{Args:Record<never,never>;Returns:Json};
       refresh_obligation_reviews:{Args:{p_reviews:Json};Returns:Json};

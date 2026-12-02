@@ -112,7 +112,8 @@ export type CompletenessObligations={
  sources:readonly {obligation_id:string;source_document_id:string}[];
  settlements:readonly {obligation_id:string;transaction_id:string;amount_ore:number}[];
 };
-export function buildDocumentCompleteness(documents:readonly DocumentMetadata[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={},structured?:CompletenessObligations){
+export type CompletenessDocument=Pick<DocumentMetadata,"id"|"provider_message_id"|"content_hash"|"sender"|"subject"|"received_at">;
+export function buildDocumentCompleteness(documents:readonly CompletenessDocument[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={},structured?:CompletenessObligations){
   validateDocumentRange(range.from,range.to,true);
   if(!documentDate(today))throw new Error(DOCUMENT_RANGE_ERROR);
   const normalize=(text:string)=>text.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");

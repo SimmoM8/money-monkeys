@@ -64,3 +64,9 @@ test("replacement fields survive authenticated edge validation",async()=>{
  assert.equal((await handler(request(replacement))).status,200);
  assert.equal((await handler(request({...replacement,expected_revision:null}))).status,400);
 });
+
+test("edge validation retains explicit plan schedule, rejects invoice instalment metadata",async()=>{
+ const handler=obligationHandler(async()=>({userId:"owner"}),async(_,body)=>{assert.equal(body.instalment_amount_ore,10000);assert.equal(body.charge_date,"2026-11-15");return {};});
+ assert.equal((await handler(request({...base,kind:"klarna_payment_plan",instalment_amount_ore:10000,charge_date:"2026-11-15"}))).status,200);
+ assert.equal((await handler(request({...base,instalment_amount_ore:10000}))).status,400);
+});

@@ -7,10 +7,10 @@ export type LineKind="purchase"|"fee"|"discount"|"shipping"|"interest"|"other";
 export type SettlementKind="klarna_direct_charge"|"klarna_invoice_payment"|"klarna_instalment";
 export type ObligationAuthor="grok"|"user";
 type Owned={id:string;user_id:string;created_at:string;updated_at:string};
-export type Obligation=Owned & {kind:ObligationKind;status:ObligationStatus;period_start:string|null;period_end:string|null;charge_date:string|null;total_ore:number;currency:"SEK";created_by:ObligationAuthor;note:string;ignore_reason:string|null;revision:number;rounding_delta_ore:number};
+export type Obligation=Owned & {kind:ObligationKind;status:ObligationStatus;period_start:string|null;period_end:string|null;charge_date:string|null;total_ore:number;currency:"SEK";created_by:ObligationAuthor;note:string;ignore_reason:string|null;revision:number;rounding_delta_ore:number;instalment_amount_ore?:number|null};
 export type ObligationSource=Owned & {obligation_id:string;source_document_id:string;role:SourceRole};
 export type ObligationLine=Owned & {obligation_id:string;kind:LineKind;merchant:string;amount_ore:number;order_date:string|null;order_ref:string|null;note:string;introduced_revision:number;superseded_revision:number|null};
-export type ObligationRevision=Owned & {obligation_id:string;revision:number;mode:"baseline"|"initial"|"append"|"replace";total_ore:number;rounding_delta_ore:number;note:string;evidence_document_id:string;source_document_ids:string[];created_by:ObligationAuthor};
+export type ObligationRevision=Owned & {obligation_id:string;revision:number;mode:"baseline"|"initial"|"append"|"replace";total_ore:number;rounding_delta_ore:number;note:string;evidence_document_id:string;source_document_ids:string[];created_by:ObligationAuthor;charge_date?:string|null;instalment_amount_ore?:number|null};
 export type ObligationSettlement=Owned & {obligation_id:string;transaction_id:string;amount_ore:number;kind:SettlementKind;created_by:ObligationAuthor;note:string};
 export type ObligationInput=Omit<Obligation,keyof Owned|"revision"|"rounding_delta_ore"> & {
  obligation_id:string|null;
@@ -30,6 +30,7 @@ export const OBLIGATION_ERRORS=[
  "Reverse the existing bank reconciliation link before settling.","Invalid settlement kind.",
  "Replacement requires an obligation ID and expected revision.","Invalid obligation revision.","Expected revision requires replacement mode.",
  "Replacement requires cited revision evidence.","Obligation revision changed. Reload and retry.",
+ "Instalment schedule requires a payment plan, positive amount and next due date.",
  "Obligation operation failed. Check permissions and migration.",
 ] as const;
 type ObligationError=typeof OBLIGATION_ERRORS[number];
@@ -92,6 +93,8 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
  const revision_source_message_id=nullableText(input.revision_source_message_id,1024);
  if(input.currency!==undefined&&input.currency!=="SEK")fail("Currency must be SEK.");
  const total_ore=amount(input.total_ore),period_start=date(input.period_start),period_end=date(input.period_end),charge_date=date(input.charge_date);
+ const instalment_amount_ore=input.instalment_amount_ore===undefined?undefined:input.instalment_amount_ore===null?null:amount(input.instalment_amount_ore);
+ if(instalment_amount_ore!=null&&(kind!=="klarna_payment_plan"||instalment_amount_ore<=0||charge_date===null))fail("Instalment schedule requires a payment plan, positive amount and next due date.");
  if((period_start&&period_end&&period_start>period_end)||(kind==="klarna_monthly_invoice"&&(!period_start||!period_end)))fail("Invalid invoice period.");
  if(typeof input.note!=="string"||!input.note.trim()||input.note.length>2000||input.note.includes("\0"))fail("Obligation note is required.");
  const note=text(input.note,2000),ignore_reason=nullableText(input.ignore_reason,2000);
@@ -140,7 +143,7 @@ export function validateObligationUpsert(value:unknown,context?:ObligationValida
    }
  }
  // Caller owner and author are deliberately ignored. The authenticated CLI is Grok.
- return {obligation_id,replace,expected_revision,revision_source_message_id,kind,status,period_start,period_end,charge_date,total_ore,currency:"SEK",created_by:"grok",note,ignore_reason,sources,lines,settlements};
+ return {obligation_id,replace,expected_revision,revision_source_message_id,kind,status,period_start,period_end,charge_date,...(instalment_amount_ore!==undefined?{instalment_amount_ore}:{}),total_ore,currency:"SEK",created_by:"grok",note,ignore_reason,sources,lines,settlements};
 }
 /** Separate spend projection, never a synthetic bank transaction. SQL supplies the date fallback. */
 export type ObligationSpend={id:string;obligation_id:string;merchant:string;amount_ore:number;spend_date:string};

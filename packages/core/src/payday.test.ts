@@ -79,13 +79,13 @@ describe("safe to spend", () => {
     const input = { ...empty, balance, income: [income], bills: [bill, { ...bill, id: "overdue", due_date: "2026-02-26" },
       { ...bill, id: "on-payday", due_date: "2026-03-02" }], transactions: [payment(200)], subscriptions: [sub], debts: [debt] };
     const safe = buildSafeToSpend(input, "2026-02-27");
-    expect(safe).toMatchObject({ payday: "2026-03-02", daysUntilPayday: 3, dueOre: 3700, safeToSpendOre: 1300, perDayOre: 433 });
+    expect(safe).toMatchObject({ payday: "2026-03-02", daysUntilPayday: 3, dueOre: 3700, safeToSpendOre: 100, perDayOre: 33, sameDayDueOre:1200 });
     expect(safe.items.some((row) => row.id === "on-payday")).toBe(false);
   });
   it("payday today includes only overdue obligations and no daily allowance", () => {
     const safe = buildSafeToSpend({ ...empty, balance, income: [{ ...income, pay_day: 28 }],
       bills: [bill, { ...bill, id: "overdue", due_date: "2026-02-27" }], subscriptions: [sub], debts: [debt] }, "2026-02-28");
-    expect(safe).toMatchObject({ daysUntilPayday: 0, dueOre: 1200, safeToSpendOre: 3800, perDayOre: null });
+    expect(safe).toMatchObject({ daysUntilPayday: 0, dueOre: 1200, safeToSpendOre: 1100, perDayOre: null, sameDayDueOre:2700 });
     expect(safe.items.map((row) => row.id)).toEqual(["overdue"]);
   });
   it("does not invent a missing balance; preserves signed shortfall and zero daily allowance", () => {

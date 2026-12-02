@@ -32,7 +32,7 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
   const money = (value: number | null) => value === null ? "—" : formatSek(value);
   return <>
     <section className="overview-panel">
-      <div className="section-heading"><div><h3>Safe to spend</h3><p className="muted">Until next expected income</p></div>
+      <div className="section-heading"><div><h3>Safe to spend</h3><p className="muted">Until next certain income</p></div>
         <button disabled={busy || paymentOpen} onClick={() => { setAmount(snapshot.balance ? balanceInput(snapshot.balance.amount_ore) : ""); setEditing(true); setError(""); }}>Set current balance</button></div>
       {editing && <form className="finance-form" onSubmit={(event) => void save(event)}>
         <label>Available balance (SEK)<input required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} disabled={busy || paymentOpen} /></label>
@@ -43,7 +43,10 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
       {safe.balance && <p className="muted">As of {new Date(safe.balance.bank_balance_at ?? safe.balance.as_of).toLocaleString("en-GB", { timeZone: "Europe/Stockholm" })} (Stockholm)</p>}
       {safe.balanceNeedsReview && <p className="negative" role="status">Balance may be outdated. Confirm the current amount before spending.</p>}
       <p className="muted">{safe.balance?.balance_source === "bank" ? "Bank snapshot. Sync again after money moves; pending activity may not be reflected." : "Manual snapshot. Link your bank for automatic balance updates."}</p>
-      {!safe.payday && <p>Add an active income source to calculate payday.</p>}
+      {safe.warnings.map(w=><p className="muted" key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</p>)}
+      {safe.assumptions.map(a=><p className="muted" key={a.assumption_id}>{a.expected_date} · {a.name} · {a.direction} · {a.confidence} · {formatSek(a.min_amount_ore)} – {formatSek(a.max_amount_ore)}</p>)}
+      {safe.assumptionScenarios.map(a=><p key={a.confidence}>{a.confidence} scenario, projected cash: {money(a.minProjectedOre)} – {money(a.maxProjectedOre)}</p>)}
+      {!safe.payday && <p>Known 30-day commitments: {money(safe.fallbackDueOre??null)}</p>}
       {safe.payday && <>
         <p>Next payday: {safe.payday} · {safe.daysUntilPayday === 0 ? "Today" : safe.daysUntilPayday + " days away"}</p>
         <div className="summary-grid"><div><p>Reserved for due items</p><strong>{money(safe.dueOre)}</strong></div>
@@ -51,12 +54,14 @@ export default function PaydayCard({ snapshot, repository, today, busy, run, onP
           <div><p>Per day</p><strong>{money(safe.perDayOre)}</strong></div></div>
         {safe.safeToSpendOre !== null && safe.safeToSpendOre < 0 && <p className="negative">Shortfall — no discretionary spending available.</p>}
         {safe.daysUntilPayday === 0 && <p className="muted">Payday is today. No daily allowance; confirm your deposit and update the balance.</p>}
+        <p>Due on payday (reserved separately): {money(safe.sameDayDueOre)}</p>
         <h4>Due before payday (including overdue)</h4>
         <DueRows items={safe.items} busy={busy || paymentOpen || editing} onPay={onPay} />
       </>}
     </section>
     <section className="overview-panel">
       <h3>Due soon & overdue</h3><p className="muted">Through {due.through} · {formatSek(due.totalOre)} total</p>
+      {due.warnings.map(w=><p className="muted" key={w.code+":"+(w.obligationId??w.periodEnd??"")}>{w.message}</p>)}
       <DueRows items={due.items} busy={busy || paymentOpen || editing} onPay={onPay} />
       <p className="muted">Subscriptions and debts are planned commitments. Maintain renewal dates/debt balances after paying. Check bank imports before recording any expense to avoid duplicate transactions.</p>
     </section>
