@@ -545,3 +545,69 @@ mm --author "Example accountant" spend classify --bulk --file /private/spend-jud
 Precedence: global --author LABEL, MONEY_MONKEYS_AUTHOR, author in the existing private config.json, then accountant. Labels are printable ASCII, trimmed, 1–80 characters. The CLI passes the label on owner-authenticated requests, including document and obligation endpoints. Author_label is the human-readable provenance on new judgements and stamped finance writes. Legacy grok/user/auto fields remain machine-role provenance for compatibility; no author label grants authentication or privileges. Previous history is not relabelled. The version command uses the CLI package manifest and works without sign-in; the mobile footer reads the Expo version.
 
 Apply `20261203010000_v2_7_accurate_spend.sql` before updating clients and redeploying bank-sync, bank-callback, documents-import, documents-completeness and obligations-upsert. No deployed migration is edited. Run the full PostgreSQL regression suite first.
+
+## v2.8.0 — Four-page workspace presentation
+
+The desktop/web workspace consumes the same owner-authenticated finance snapshot as the CLI, plus existing plans, notes and masked account names. No production values are bundled. Do not copy the prototype's example values into code, fixtures or public commits. The app does not infer a debt relationship, decide whether a collector claim is valid, or turn a possible income into available cash.
+
+### Supply the workspace's accountant decisions
+
+Use a new owner-scoped plan with period `workspace` and an explanatory body for each revision. The newest plan by updated_at (then version) is selected. Keep previous plan records for history; the app does not rewrite them. The payload is optional. Example structure using fictitious identifiers:
+
+```json
+{
+  "title": "Workspace presentation and evidence",
+  "period": "workspace",
+  "author": "grok",
+  "body": "Reviewed source evidence. These are explicit presentation and commitment relationships, not new transactions.",
+  "payload": {
+    "commitments": {
+      "debt:SYNTHETIC-DEBT-ID": {
+        "status": "firm",
+        "label": "Synthetic collector",
+        "detail": "Verified payment plan",
+        "rationale": "Reviewed current statement"
+      },
+      "obligation:SYNTHETIC-OBLIGATION-ID": {
+        "status": "duplicate",
+        "duplicateOf": "debt:SYNTHETIC-DEBT-ID",
+        "rationale": "Same claim as the recorded collector balance; count the surviving debt only"
+      },
+      "debt:SYNTHETIC-FAMILY-ID": {
+        "status": "family",
+        "noDueDate": true,
+        "rationale": "Family loan with no agreed payment schedule"
+      },
+      "bill:SYNTHETIC-BILL-ID": {
+        "status": "firm",
+        "scenario": "rent",
+        "rationale": "Accountant wants the scheduled line and optional immediate-rent case shown separately"
+      }
+    },
+    "assumptions": {
+      "SYNTHETIC-ASSUMPTION-ID": {
+        "scenario": "csn",
+        "rationale": "The stored inflow range is uncertain and must remain off the baseline chart"
+      }
+    },
+    "groups": {
+      "rent": "Housing & bills",
+      "subscriptions": "Subscriptions",
+      "groceries": "Everyday"
+    }
+  }
+}
+```
+
+Save with `mm create plans --data JSON --json` using real owned record IDs locally; never send private records to the public repository. Commitments accept `firm`, `family`, `disputed`, `unknown`, or `duplicate`. The latter requires an active firm target; invalid relationships are not silently removed. The keys are `bill:UUID`, `debt:UUID`, `obligation:UUID`, or `subscription:UUID`. A duplicate applies to the whole record; do not use it to suppress a recurring schedule if only a single occurrence duplicates another claim. Record split/conditional payments with actual dated assumptions or bills, not free-text amounts. No due date means no fabricated instalment; if payment now is agreed, store a dated commitment or assumption. The core assumptions model provides amount ranges, confidence and history; the plan only chooses their presentation. Tags for scenarios are `rent`, `csn` and `small`. The CSN label also recognises explicitly named uncertain CSN inflow assumptions. Subscriptions are optional on the scheduled line by default but included in due totals; small bills are optional only if explicitly labelled. All omitted estimates are disclosed. Unknown liability amounts cannot be invented from recurring repayment amounts.
+
+For notes, create a separate plan using period `workspace:home`, `workspace:forecast`, `workspace:debts`, `workspace:spending`, or `workspace:spending:YYYY-MM` and put the note in its body. The latest stored note is rendered as text; Home also accepts the latest global accountant note. Use the existing notes/plans management screen for editing.
+
+### Interpretation
+
+- Home shows recorded commitments and range reserve through the next certain income date (or the current month if none). Scheduled line uses actual dated commitments and conservative endpoints for selected assumption ranges. Same-day outflows precede income.
+- Forecast CSN range remains off the chart scale; the full-catch-up result is a conditional calculation, not confirmed income. Unknown bills and expired assumptions produce warnings. The next-month line includes stored commitments only.
+- Spending's money-out view is net economic spending plus explicitly classified principal/collector repayments, not a raw bank withdrawal total. It excludes transfers and obligation settlements; true spend is separately displayed. Dated obligation lines are economic purchases, not duplicate payment rows. Negative refunds reduce their category. Monthly charts use rolling six months; partial-month and cross-month linked payment caveats are shown.
+- Debt totals use active outstanding obligations, catalog balances, overdue bills and recorded one-off current-month bills. Future recurring bills are cash commitments rather than existing debts. Only explicit valid duplicate/family/disputed/unknown decisions change which records are counted. The payoff planner is a read-only selection calculator, never a payment initiation.
+
+No new migration. Apply v2.7.0 first. Desktop/web are redesigned; the native mobile UI is unchanged.
