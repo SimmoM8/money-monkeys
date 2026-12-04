@@ -73,3 +73,6 @@
 .rd-plan-result progress::-webkit-progress-value{background:#1f2f8f;border-radius:99px;}
 @media(max-width:1250px){.rd-stat strong{font-size:18px;}.rd-hero>div:first-child{flex-basis:100%;}}
 @media(max-width:620px){.rd-view h1{font-size:24px;}.rd-stat strong{white-space:normal;}}
+
+.rd-note-preview{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;}
+.rd-note .rd-link{margin-top:5px;}
