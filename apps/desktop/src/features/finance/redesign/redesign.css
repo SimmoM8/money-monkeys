@@ -53,3 +53,23 @@
 
 /* Management screens use light tokens within the white workspace, even in OS dark mode. */
 .rd-management{--bg:#fff;--panel:#fff;--subtle:#f5f6f8;--line:#ebedf1;--text:#0f1115;--muted:#4b5160;--green:#17684f;--positive:#17684f;--danger:#a42635;--accent-soft:#eef1fd;--on-accent:#fff;--warning:#805512;--warning-soft:#fff4d9;--focus:#2f4bd8;}
+
+/* Keep the collapsed rows as quiet and compact as the approved prototype. */
+.rd-view h1{font-weight:400;text-wrap:balance;font-size:29px;}
+.rd-hero>div:first-child{min-width:0;flex:1;}
+.rd-nowrap{white-space:nowrap;}
+.rd-what small,.rd-owe small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;}
+.rd-what small:empty,.rd-owe small:empty{display:none;}
+.rd-owe-detail p:last-of-type{display:block;white-space:pre-wrap;overflow-wrap:anywhere;}
+.rd-view .rd-row{padding:12px 0;}
+.rd-stat strong{font-size:21px;white-space:nowrap;}
+.rd-stat small{font-size:12px;line-height:1.35;}
+.rd-stat:nth-child(2) strong,.rd-stat:nth-child(4) strong{font-size:clamp(16px,1.4vw,21px);}
+.rd-view .rd-planner-row input{appearance:none;display:grid;place-content:center;border:1px solid #c5cbd6;border-radius:5px;width:17px;height:17px;padding:0;background:#fff;}
+.rd-view .rd-planner-row input:checked{background:#1f2f8f;border-color:#1f2f8f;}
+.rd-view .rd-planner-row input:checked::after{content:"";width:8px;height:5px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg) translateY(-1px);}
+.rd-plan-result progress{appearance:none;border:0;border-radius:99px;background:#dfe2e8;overflow:hidden;}
+.rd-plan-result progress::-webkit-progress-bar{background:#dfe2e8;border-radius:99px;}
+.rd-plan-result progress::-webkit-progress-value{background:#1f2f8f;border-radius:99px;}
+@media(max-width:1250px){.rd-stat strong{font-size:18px;}.rd-hero>div:first-child{flex-basis:100%;}}
+@media(max-width:620px){.rd-view h1{font-size:24px;}.rd-stat strong{white-space:normal;}}
