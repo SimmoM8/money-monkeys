@@ -61,3 +61,5 @@ export * from "./assumptions";
 
 export { suggestTransfers } from "./reconciliation";
 export type { SpendJudgement, TransferDecision } from "./database";
+
+export * from "./redesign-model";
