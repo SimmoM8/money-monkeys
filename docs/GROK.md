@@ -545,3 +545,94 @@ mm --author "Example accountant" spend classify --bulk --file /private/spend-jud
 Precedence: global --author LABEL, MONEY_MONKEYS_AUTHOR, author in the existing private config.json, then accountant. Labels are printable ASCII, trimmed, 1–80 characters. The CLI passes the label on owner-authenticated requests, including document and obligation endpoints. Author_label is the human-readable provenance on new judgements and stamped finance writes. Legacy grok/user/auto fields remain machine-role provenance for compatibility; no author label grants authentication or privileges. Previous history is not relabelled. The version command uses the CLI package manifest and works without sign-in; the mobile footer reads the Expo version.
 
 Apply `20261203010000_v2_7_accurate_spend.sql` before updating clients and redeploying bank-sync, bank-callback, documents-import, documents-completeness and obligations-upsert. No deployed migration is edited. Run the full PostgreSQL regression suite first.
+
+## v2.8.0 — Four-page workspace: decisions are accountant-owned
+
+The redesign is a read-only projection of existing owner-scoped records. The accountant interprets evidence, decides whether commitments overlap, classifies transactions, chooses forecast scenarios and supplies concise display labels. The app validates these explicit decisions, retains source records and performs integer-öre arithmetic. It must not infer decisions from names, categories, invoice references or free-text notes. An unreviewed item is visible as needing review, not silently reclassified.
+
+### Store decisions in revisioned plans
+
+Create a new owner-scoped plan (period `workspace`, author `grok` or `user`) with an explanatory body and structured payload. The newest saved plan is selected; keep older plan records for history rather than overwriting them. The original source documents and catalog records are not modified by the workspace. All example IDs below are fictitious.
+
+```json
+{
+  "title": "Reviewed workspace decisions",
+  "period": "workspace",
+  "author": "grok",
+  "body": "Evidence reviewed by the accountant.",
+  "payload": {
+    "commitments": {
+      "debt:SYNTHETIC-DEBT-ID": {
+        "status": "firm",
+        "label": "Synthetic collector",
+        "subtitle": "Verified payment plan",
+        "tag": "collector",
+        "rationale": "Reviewed source statement"
+      },
+      "obligation:SYNTHETIC-OBLIGATION-ID": {
+        "status": "duplicate",
+        "duplicateOf": "debt:SYNTHETIC-DEBT-ID",
+        "rationale": "Reviewed evidence confirms the same underlying claim"
+      },
+      "bill:SYNTHETIC-BILL-ID": {
+        "status": "firm",
+        "label": "Synthetic rent, part 1",
+        "scenario": "rent",
+        "noDueDate": true,
+        "payoffEligible": true,
+        "timingLabel": "Now",
+        "groupId": "synthetic-rent",
+        "groupLabel": "Synthetic rent",
+        "rationale": "Reviewed agreement; optional payment now, not a fixed due date"
+      }
+    },
+    "assumptions": {
+      "SYNTHETIC-ASSUMPTION-ID": {
+        "scenario": "csn",
+        "rationale": "Accountant designated the recorded inflow range as a conditional scenario"
+      }
+    },
+    "groups": {
+      "groceries": {
+        "group": "Everyday",
+        "rationale": "Reviewed grocery category"
+      }
+    },
+    "cashAccounts": {
+      "SYNTHETIC-ACCOUNT-ID": {
+        "include": true,
+        "rationale": "Reviewed account belongs in the cash movement report"
+      }
+    },
+    "labels": {
+      "income:SYNTHETIC-INCOME-ID": {
+        "label": "Payday · Synthetic employer",
+        "rationale": "Short presentation label"
+      }
+    },
+    "offCatalogDebts": [
+      {
+        "id": "synthetic-off-catalog",
+        "name": "Synthetic family lender",
+        "remainingOre": 25000,
+        "status": "family",
+        "rationale": "Verified family loan; no scheduled payment"
+      }
+    ]
+  }
+}
+```
+
+Save with the existing `mm create plans --data JSON --json` command, using actual owned IDs locally. Do not copy private records into the public repo. Commitment keys are `bill:UUID`, `debt:UUID`, `obligation:UUID`, `subscription:UUID`. Explicit statuses: firm, family, disputed, unknown, duplicate. A duplicate requires an active explicitly firm target; no note parsing, fuzzy matching, same-name merging or amount matching. Unreviewed commitments are excluded from the firm-debt total and shown separately; their recorded dates remain in the provisional forecast until resolved. An explicit noDueDate omits the scheduled date. The rent scenario is an explicit pay-now what-if, not an inferred date; its recorded amount remains in the due reserve. Use an evidenced assumption for an otherwise undated amount. The payoff planner excludes records explicitly marked payoffEligible:false. Grouping by groupId is presentation only; it retains all source amounts. groupLabel, subtitle, tag and timingLabel are optional display fields, not accounting rules.
+
+Assumption scenarios use explicit logical assumption IDs and rationale. The underlying v2.6 assumptions store date, range, confidence, rationale and evidence. The `rent`, `csn` and `small` scenario selectors never discover membership by merchant, title, size, or type. Certain point assumptions and actual recorded schedules form the baseline. Unplaced ranges and uncertain assumptions are flagged; recorded outflow ranges contribute to the due reserve without silently becoming scheduled payments. The CSN range remains off the chart scale. Subscriptions are not optional by default.
+
+Cash movement reporting uses recorded accounting roles and spend judgements; confirmed transfers and invoice mirrors are excluded. Missing roles or pending reconciliation are review items, even if a category is called transfers. Cash-account membership must be recorded explicitly in cashAccounts; include_balance only controls balance reporting. Missing account decisions are flagged, not inferred. Explicit principal/collector allocations are split arithmetically; a settlement is a cash-side movement and is not automatically classified as a debt repayment. The separately displayed economic spend uses dated obligation lines and confirmed economic transactions, never counts settlement payments again. Cash out does not add obligation lines to bank payments. Cash categories use the four explicit group labels (Debt repayments, Housing & bills, Subscriptions, Everyday); unknown mappings are displayed in Needs review, not assigned to Everyday. Group mappings without rationale are invalid. No category names trigger a classification.
+
+Off-catalog balances can also be loaded from the latest monthly accountant plan (payload.offCatalogDebts) if the workspace plan has not supplied them. Use the exact schema shown above: unique id, name, remainingOre (integer öre), status and rationale. Unknown balances may use null; legacy fields with ambiguous meanings or units are not interpreted. Duplicate IDs are flagged for review. Entries missing a balance or classification are flagged; text mentioning a family loan or a disputed claim is not a classification. No implied repayment amount or schedule is invented. Keep a single explicit record for each claim; duplicated names are not automatically merged.
+
+Labels can be stored in commitment rules, in labels keyed by `transaction:UUID`, `income:UUID`, or `assumption:UUID`, or in existing short_label/display_name metadata. The UI may compact raw labels solely for display, keeping source evidence accessible. It never uses the resulting labels to make financial decisions. For notes, use `workspace:home`, `workspace:forecast`, `workspace:debts`, `workspace:spending`, or `workspace:spending:YYYY-MM` plan periods, with the note in body. A relevant monthly plan note/body or global accountant note is a fallback. Notes are rendered, never interpreted.
+
+### Verification and use
+
+Review the flagged records, write the accountant's explicit decisions and refresh. Until then, the UI intentionally reports incomplete reviewed totals and a provisional forecast, not the values of the design mockup. No fixed personal amounts, names or dates are embedded in the code. No new database migration; apply v2.7.0 first. Desktop/web only; native mobile layout remains unchanged.

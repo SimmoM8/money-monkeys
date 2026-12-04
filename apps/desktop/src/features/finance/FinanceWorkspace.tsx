@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createFinanceRepository, swedenToday, type FinanceSnapshot, type MoneyMonkeysClient } from "@money-monkeys/core";
+import { createFinanceRepository, createDataAccess, swedenToday, EMPTY_WORKSPACE_EXTRAS, type WorkspaceExtras, type FinanceSnapshot, type MoneyMonkeysClient } from "@money-monkeys/core";
 const BillsScreen = lazy(() => import("./BillsScreen"));
 const OverviewScreen = lazy(() => import("./OverviewScreen"));
 const CashFlowScreen = lazy(() => import("./CashFlowScreen"));
@@ -9,14 +9,12 @@ const BankScreen = lazy(() => import("./BankScreen"));
 const PlanningScreen = lazy(() => import("./PlanningScreen"));
 const ReviewScreen = lazy(() => import("./ReviewScreen"));
 
-type Screen = "overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review";
-const NAV: {label:string; items:{id:Screen;label:string;icon:string}[]}[] = [
- {label:"Workspace",items:[{id:"overview",label:"Overview",icon:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},{id:"cash-flow",label:"Transactions",icon:"M4 6h16M4 12h16M4 18h16M17 3l3 3-3 3M7 15l-3 3 3 3"},{id:"bank",label:"Banks & accounts",icon:"M3 9l9-6 9 6M4 10h16M6 10v8M12 10v8M18 10v8M3 21h18"},{id:"review",label:"Review",icon:"M5 3h14v18H5z M8 8h8M8 12h8M8 16h5"}]},
- {label:"Commitments",items:[{id:"bills",label:"Bills",icon:"M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8M8 12h8"},{id:"subscriptions",label:"Subscriptions",icon:"M20 7H6l3-3M4 17h14l-3 3M20 7l-3 3M4 17l3-3"},{id:"debts",label:"Debts",icon:"M3 5h18v14H3z M3 10h18M7 15h4"},{id:"income",label:"Income sources",icon:"M12 3v15M6 12l6 6 6-6M4 21h16"}]},
- {label:"Planning",items:[{id:"forecast",label:"Forecast",icon:"M4 4v16h16M7 15l5-5 4 2 4-6"},{id:"planning",label:"Plans & goals",icon:"M4 4h16v16H4z M8 8h8M8 12h8M8 16h4"},{id:"categories",label:"Categories",icon:"M3 3h8l10 10-8 8L3 11z M7 7h.01"}]},
-];
-function NavIcon({path}:{path:string}){return <svg aria-hidden="true" className="nav-icon" viewBox="0 0 24 24"><path d={path}/></svg>;}
-
+import RedesignPages from "./redesign/RedesignPages";
+import type { Page } from "./redesign/parts";
+type ManagementScreen = "overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review";
+const TABS:readonly {id:Page;label:string}[]=[{id:"home",label:"Home"},{id:"spending",label:"Spending"},{id:"forecast",label:"Forecast"},{id:"debts",label:"Debts"}];
+const MANAGEMENT:readonly {id:ManagementScreen;label:string}[]=[{id:"bank",label:"Banks & accounts"},{id:"review",label:"Review"},{id:"bills",label:"Bills & payments"},{id:"cash-flow",label:"Transactions & editing"},{id:"subscriptions",label:"Subscriptions"},{id:"debts",label:"Manage debts"},{id:"income",label:"Income sources"},{id:"planning",label:"Plans, notes & goals"},{id:"categories",label:"Categories"},{id:"forecast",label:"12-month forecast"},{id:"overview",label:"Detailed overview"}];
+function pageFromHash():Page{const page=new URLSearchParams(location.hash.slice(1)).get("page");return TABS.find(t=>t.id===page)?.id??"home";}
 type Props = {
   client: MoneyMonkeysClient;
   userId: string;
@@ -28,7 +26,22 @@ type Props = {
 
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
-  const [screen, setScreen] = useState<Screen>("overview");
+  const [page,setPage]=useState<Page>(pageFromHash);
+  const [screen,setScreen]=useState<ManagementScreen|null>(null);
+  const [extras,setExtras]=useState<WorkspaceExtras>(EMPTY_WORKSPACE_EXTRAS);
+  const menu=useRef<HTMLDetailsElement>(null);
+  function navigate(next:Page){
+    setScreen(null);setPage(next);if(menu.current)menu.current.open=false;
+    const url=new URL(location.href);url.hash="page="+next;history.replaceState(null,"",url);window.scrollTo(0,0);
+  }
+  function manage(next:ManagementScreen){setScreen(next);if(menu.current)menu.current.open=false;window.scrollTo(0,0);}
+  const load=useCallback(async()=>{
+    const result=await repository.load();
+    const access=createDataAccess(client,userId);
+    // Secondary data is owner-scoped. Failure is explicit and does not erase the main snapshot.
+    const extra=await Promise.all([access.read("bank_accounts",{select:["id","name","iban_masked"]}),access.read("plans"),access.read("notes")]).then(([accounts,plans,notes])=>({accounts:accounts.map(a=>({id:String(a.id),name:String(a.name),iban_masked:typeof a.iban_masked==="string"?a.iban_masked:null})),plans,notes})).catch(()=>null);
+    return {result,extra};
+  },[repository,client,userId]);
   const [snapshot, setSnapshot] = useState<FinanceSnapshot | null>(null);
   const [busy, setBusy] = useState(true);
   const [stale, setStale] = useState(false);
@@ -45,9 +58,11 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
     setBusy(true);
     setError("");
     try {
-      const result = await repository.load();
+      const {result,extra} = await load();
       if (active.current && request === version.current) {
         setSnapshot(result);
+        setExtras(extra??EMPTY_WORKSPACE_EXTRAS);
+        if(!extra)setError("Could not load accountant notes and workspace judgements. Debt totals may be incomplete; refresh before relying on them.");
         setToday(swedenToday());
         setStale(false);
       }
@@ -62,7 +77,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         if (active.current) setBusy(false);
       }
     }
-  }, [repository]);
+  }, [load]);
 
   useEffect(() => {
     active.current = true;
@@ -88,9 +103,11 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
       if (active.current) setError(reason instanceof Error ? reason.message : "Could not save your change.");
     }
     try {
-      const result = await repository.load();
+      const {result,extra} = await load();
       if (active.current) {
         setSnapshot(result);
+        setExtras(extra??EMPTY_WORKSPACE_EXTRAS);
+        if(!extra)setError("Could not load accountant notes and workspace judgements. Debt totals may be incomplete; refresh before relying on them.");
         setToday(swedenToday());
         setStale(false);
       }
@@ -108,27 +125,29 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
   }
 
   const disabled = busy || stale || signingOut;
-  return (
-    <div className="finance-shell">
-      <aside className="finance-sidebar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">M</span><div><h1>Money Monkeys</h1><p className="muted">Personal finance</p></div></div>
-        <nav className="finance-nav" aria-label="Finance navigation">{NAV.map(group=><div className="nav-group" key={group.label}><span className="nav-label">{group.label}</span>{group.items.map(item=><button key={item.id} aria-current={screen===item.id?"page":undefined} disabled={signingOut} onClick={()=>setScreen(item.id)}><NavIcon path={item.icon}/>{item.label}</button>)}</div>)}</nav>
-        <div className="sidebar-bottom"><span className="muted">{email}</span><button className="secondary" disabled={busy||signingOut} onClick={onSignOut}>{signingOut?"Signing out…":"Sign out"}</button></div>
-      </aside>
-      <main className="finance-main" aria-busy={busy}>
-      <header className="finance-header"><div><p className="eyebrow">PERSONAL WORKSPACE</p><p className="muted">SEK · {new Intl.DateTimeFormat("sv-SE",{dateStyle:"long",timeZone:"UTC"}).format(new Date(today+"T00:00:00Z"))}</p></div><div className="header-actions"><button className="secondary" disabled={busy||signingOut} onClick={()=>void refresh()}>{busy?"Refreshing…":"Refresh"}</button></div></header>
-      {signOutError && <p className="notice error" role="alert">{signOutError}</p>}
-      {error && <p className="notice error" role="alert">{error}</p>}
-      {busy && <p className="muted" role="status">{snapshot ? "Updating finances…" : "Loading finances…"}</p>}
-      {!snapshot && !busy && <p className="empty">Refresh to load your finances.</p>}
-      <Suspense fallback={<p className="muted" role="status">Loading screen…</p>}>{snapshot && (screen === "overview"
+  const synced=snapshot?.balance?.bank_balance_at;
+  const syncText=synced&&Number.isFinite(Date.parse(synced))?"Bank balance "+new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Stockholm"}).format(new Date(synced)):"Bank balance unavailable";
+  return <div className="rd-shell">
+    <header className="rd-top">
+      <div className="rd-brand"><i aria-hidden="true">M</i>Money Monkeys</div>
+      <nav className="rd-tabs" aria-label="Finance navigation">{TABS.map(tab=><button key={tab.id} aria-current={screen===null&&page===tab.id?"page":undefined} disabled={signingOut} onClick={()=>navigate(tab.id)}>{tab.label}</button>)}</nav>
+      <div className="rd-top-right"><span className={"rd-sync"+(!synced||stale||snapshot?.balance?.bank_balance_stale?" stale":"")}><i/>{syncText}</span><span>{new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(today+"T00:00:00Z"))}</span>
+      <details className="rd-menu" ref={menu}><summary aria-label="Manage finances">Manage ▾</summary><div className="rd-menu-panel">{MANAGEMENT.map(item=><button key={item.id} aria-current={screen===item.id?"page":undefined} disabled={signingOut} onClick={()=>manage(item.id)}>{item.label}</button>)}<button disabled={busy||signingOut} onClick={()=>{if(menu.current)menu.current.open=false;void refresh();}}>Refresh</button><small>{email}</small><button disabled={busy||signingOut} onClick={onSignOut}>{signingOut?"Signing out…":"Sign out"}</button></div></details></div>
+    </header>
+    {signOutError&&<p className="rd-status" role="alert">{signOutError}</p>}
+    {error&&<p className="rd-status" role="alert">{error}</p>}
+    {busy&&<p className="rd-status" role="status">{snapshot?"Updating finances…":"Loading finances…"}</p>}
+    {!snapshot&&!busy&&<p className="rd-status">Use Manage → Refresh to load your finances.</p>}
+    <main className={screen===null?"":"finance-main rd-management"} aria-busy={busy}>
+      {screen!==null&&<div className="finance-header"><button className="secondary" onClick={()=>navigate(page)}>← Back to {TABS.find(t=>t.id===page)?.label}</button><button className="secondary" disabled={busy||signingOut} onClick={()=>void refresh()}>Refresh</button></div>}
+      <Suspense fallback={<p className="muted" role="status">Loading screen…</p>}>{snapshot && (screen===null ? <RedesignPages snapshot={snapshot} today={today} extras={extras} page={page} onNavigate={navigate} onManage={manage}/> : screen === "overview"
         ? <OverviewScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "bills"
         ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "cash-flow"
         ? <CashFlowScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "forecast"
-        ? <ForecastScreen snapshot={snapshot} today={today} onManageIncome={() => setScreen("income")} />
+        ? <ForecastScreen snapshot={snapshot} today={today} onManageIncome={() => manage("income")} />
         : screen === "bank"
         ? <BankScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
         : screen === "planning"
@@ -136,7 +155,6 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         : screen === "review"
         ? <ReviewScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
         : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}</Suspense>
-      </main>
-    </div>
-  );
+    </main>
+  </div>;
 }

@@ -97,7 +97,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     const [bills, accounting, managed, balance, assumptions] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance(), createDataAccess(client,userId).read("forecast_assumptions")]);
     if(!accounting.planning_evidence)throw new Error("Runway evidence unavailable. Apply the v2.6.0 migration.");
     const planning:PlanningEvidence|undefined=accounting.planning_evidence?{...accounting.planning_evidence,obligations:accounting.obligations,settlements:accounting.obligation_settlements}:undefined;
-    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...managed, balance, ...({planning,assumptions:assumptions as unknown as ForecastAssumption[]} as {planning?:PlanningEvidence;assumptions?:ForecastAssumption[]}) };
+    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...({obligationRecords:{lines:accounting.obligation_lines,obligations:accounting.obligations}} as {obligationRecords?:{lines:typeof accounting.obligation_lines;obligations:typeof accounting.obligations}}), ...({undatedObligationLines:accounting.undated_lines??[]} as {undatedObligationLines?:NonNullable<typeof accounting.undated_lines>}), ...managed, balance, ...({planning,assumptions:assumptions as unknown as ForecastAssumption[]} as {planning?:PlanningEvidence;assumptions?:ForecastAssumption[]}) };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {
