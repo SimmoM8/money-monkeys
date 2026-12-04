@@ -14,10 +14,10 @@ export type PreparedDocument = {
   body_html:string|null; body_text:string|null; ingested_by:"grok"|"user";
 };
 export type SourceDocument = PreparedDocument & {
-  id:string; user_id:string; provider:typeof DOCUMENT_PROVIDER; ingested_at:string; created_at:string; updated_at:string;
+  id:string; user_id:string; author_label?:string|null; provider:typeof DOCUMENT_PROVIDER; ingested_at:string; created_at:string; updated_at:string;
 };
 export type DocumentMetadata = Omit<SourceDocument,"body_html"|"body_text">;
-export const DOCUMENT_METADATA_FIELDS = "id,user_id,provider,provider_message_id,content_hash,sender,received_at,subject,ingested_by,ingested_at,created_at,updated_at";
+export const DOCUMENT_METADATA_FIELDS = "author_label,id,user_id,provider,provider_message_id,content_hash,sender,received_at,subject,ingested_by,ingested_at,created_at,updated_at";
 export type DocumentConflict = {message_id:string;id:string;content_hash:string};
 export type DocumentImportResult = {results:(DocumentConflict & {inserted:boolean})[]};
 export type DocumentImportOutcome = DocumentImportResult | {error:typeof DOCUMENT_CONFLICT;conflicts:DocumentConflict[]};
@@ -111,6 +111,7 @@ export type CompletenessObligations={
  obligations:readonly {id:string;kind:string;status:string;period_start:string|null;period_end:string|null;total_ore:number}[];
  sources:readonly {obligation_id:string;source_document_id:string}[];
  settlements:readonly {obligation_id:string;transaction_id:string;amount_ore:number}[];
+ undated_lines?:readonly {id:string;obligation_id:string;amount_ore:number}[];
 };
 export type CompletenessDocument=Pick<DocumentMetadata,"id"|"provider_message_id"|"content_hash"|"sender"|"subject"|"received_at">;
 export function buildDocumentCompleteness(documents:readonly CompletenessDocument[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={},structured?:CompletenessObligations){
@@ -159,5 +160,6 @@ export function buildDocumentCompleteness(documents:readonly CompletenessDocumen
     ...refunds.filter(inRange).map(p=>({item_key:"klarna_refund_unmodelled:"+p.id,type:"klarna_refund_unmodelled" as const,transaction_ids:[p.id],question:"Possible Klarna bank refund. Income-direction settlements are not modelled yet.",suggestion:{transaction_id:p.id},blocking:true})),
     ...possibles.map(p=>({item_key:"klarna_possible_settlement:"+p.id,type:"klarna_possible_settlement" as const,transaction_ids:[p.id],question:"Possible Klarna instalment payment. Verify the source before assigning a settlement.",suggestion:{transaction_id:p.id},blocking:false})),
   ];
-  return {report:{phase:structured?"obligations" as const:"raw_ingest" as const,from,to,ingested_message_ids:ingested.map(d=>d.provider_message_id),ingested_documents:ingested,expected_invoice_periods:periods,unexplained_bank_payments:unexplained,possible_klarna_settlements:possibles,uninterpreted_documents:uninterpreted,open_obligations,counts:{ingested:ingested.length,interpreted:ingested.filter(d=>cited.has(d.id)&&!ignored.has(cited.get(d.id)!)).length,ignored:ingested.filter(d=>ignored.has(cited.get(d.id)??"")).length,uninterpreted:uninterpreted.length,missing_periods:missing.length,unexplained_primary_payments:unexplained.length,possible_klarna_payments:possibles.length}},reviews};
+  const undated_lines=(structured?.undated_lines??[]).map(l=>({id:l.id,obligation_id:l.obligation_id,amount_ore:l.amount_ore}));
+  return {report:{undated_obligation_lines:undated_lines,undated_obligation_line_count:undated_lines.length,phase:structured?"obligations" as const:"raw_ingest" as const,from,to,ingested_message_ids:ingested.map(d=>d.provider_message_id),ingested_documents:ingested,expected_invoice_periods:periods,unexplained_bank_payments:unexplained,possible_klarna_settlements:possibles,uninterpreted_documents:uninterpreted,open_obligations,counts:{undated_obligation_lines:undated_lines.length,ingested:ingested.length,interpreted:ingested.filter(d=>cited.has(d.id)&&!ignored.has(cited.get(d.id)!)).length,ignored:ingested.filter(d=>ignored.has(cited.get(d.id)??"")).length,uninterpreted:uninterpreted.length,missing_periods:missing.length,unexplained_primary_payments:unexplained.length,possible_klarna_payments:possibles.length}},reviews};
 }

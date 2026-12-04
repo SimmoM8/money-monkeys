@@ -469,3 +469,79 @@ Complete allowed data fields by command:
 Each batch is atomic; a stale timestamp, invalid row or foreign record rejects the entire batch. Existing database constraints still enforce linked bill payment invariants. No settlement role, transaction amount, bank identity or payment link is writable through categorise. Each successful row returns the current record and audit ID. `accountant_changes` stores before/after, rationale, evidence reference and author. Direct owner edits through legacy commands/UI are audited as direct edits with rationale explicitly absent; use bulk for accountable agent decisions. No generic mutation of either history table is permitted. Both history tables are owner-readable via query/export.
 
 Apply `20261202010000_v2_6_obligation_aware_forecast.sql` and then `20261202020000_v2_6_accountant_judgements.sql` before deploying obligations-upsert and upgrading CLI/apps to 2.6.0. Run the existing SQL suite including both v2.6 regression files first. No additional keys or scopes are required.
+
+## v2.7.0 — Accurate spend, income and accountable authors
+
+The accountant makes the decision; the app validates the evidence and performs exact integer-öre arithmetic. No inferred debt repayments, estimated dates or automatic own-account transfer confirmations. Start by syncing the banks and reviewing the evidence; do not modify the source transaction amount or create a synthetic balancing transaction.
+
+### Own-account transfers
+
+```sh
+mm transfers suggest --json
+mm transfers confirm --bulk --file /private/confirmed-pairs.json --json
+mm transfers reject --bulk --file /private/rejected-pairs.json --json
+mm query transfer_decisions --json
+```
+
+Suggestions are read-only: equal positive amounts, opposite directions, distinct owned SEK accounts (excluding merged aliases), and same/adjacent Stockholm calendar dates. Ambiguous candidates are marked. Descriptions are supporting evidence, not proof; a matching amount alone never confirms a transfer. Existing confirmed links, linked bills, settlements, explicit spend judgements and rejected pairs are not proposed. Each write batch is atomic, 1–100 pairs, with the debit as source and credit as target. Example synthetic payload:
+
+```json
+[
+  {
+    "source_id": "00000000-0000-4000-8000-000000000201",
+    "target_id": "00000000-0000-4000-8000-000000000202",
+    "rationale": "Reviewed both account statements; this is the same own-account movement"
+  }
+]
+```
+
+SQL rechecks ownership, distinct accounts, integer amount equality, date distance and settlement/link conflicts. Confirmation uses the existing internal_transfer link and excludes both legs from spend/income. Rejection retains the evidence and suppresses future suggestions of that pair. Rejecting a previously confirmed link reverses it and leaves the existing blocking review for the accountant to reclassify; rejecting an unconfirmed candidate does not itself exclude cash. The transfer_decisions table retains decisions, rationale and author.
+
+### Klarna mirrors, debt principal and collector payments
+
+```sh
+mm export --json
+mm spend classify --bulk --file /private/spend-judgements.json --json
+mm query spend_judgements --json
+```
+
+A null-role movement on a Klarna SEK CACC account with include_balance=false defaults to non-economic. This is narrowly scoped to the specified provider/account type; it does not exclude other banks' unselected savings or cash accounts. The projected transaction includes economic_exclusion_kind, economic_excluded_ore and economic_obligation_id; unclassified Klarna movements remain visible and unresolved. Explicit classifications, existing confirmed links and settlements take precedence. An accountant can match an invoice mirror using its transaction UUID, exact amount and obligation UUID; this records the evidence relationship, never another settlement or purchase. The invoice must belong to the same owner, be a nonignored monthly invoice and match the full mirror amount.
+
+Example synthetic mixed loan payment:
+
+```json
+{
+  "transaction_id": "00000000-0000-4000-8000-000000000203",
+  "expected_revision": 0,
+  "classification": "loan_principal",
+  "excluded_ore": 7000,
+  "rationale": "Statement identifies 70 SEK principal; the remainder is interest"
+}
+```
+
+Valid classifications are loan_principal, debt_collector, klarna_invoice_mirror (requires obligation_id and full amount), and consumption (excluded_ore=0, explicitly restores ordinary economic treatment). For partial principal or collector payments, supply only the amount not to count as consumption; any remainder stays economic. Do not infer this from a merchant name or debt category. Use expected_revision=0 for the first judgement and the latest revision thereafter. The immutable history retains author, rationale, amount and optional obligation link. Existing confirmed settlements and transfer links cannot be overwritten by this command.
+
+### Dated obligation spend and summary
+
+```sh
+mm documents completeness --json
+mm summary --by month --json
+mm summary --by month --from 2026-09-01 --to 2026-09-30
+```
+
+Only active obligation lines contribute. Dates use order_date first, otherwise the earliest received Stockholm date of a non-settlement source. Sources with role settlement_notice and recognised payment receipt/progress subjects are excluded, even if historically marked primary. Charge dates and invoice period ends are never substituted. The accountant must correct mislabelled sources or supply an evidenced order_date through an explicit line revision; unrecognised receipt wording may still require that review. The date_basis field identifies the basis. Lines with no qualifying date appear in undated_obligation_lines and the completeness count. Dated period totals omit them; all-history totals include them in an explicit undated bucket.
+
+The summary exposes trueSpendOre (net consumption plus obligation lines, after refunds), trueIncomeOre, consumptionOre, transfersOre (debit leg only), transferCreditsOre, debtRepaymentsOre, loanPrincipalOre, debtCollectorOre, obligationSpendOre, settlementsOre, mirror and unresolved amounts. LegacyExpenseOre and legacyIncomeOre preserve the prior role-based calculation before the new economic exclusions, on the corrected dates and confirmed links. expenseOre/incomeOre now report the corrected economic figures. Raw bank amounts, settlements and superseded evidence remain exportable; the old total is not an immutable historical snapshot. A provisional report with unresolved or undated entries must not be presented as complete. Actual interest/fees count unless explicitly excluded with evidence.
+
+### Author and version
+
+```sh
+mm version
+mm version --json
+MONEY_MONKEYS_AUTHOR="Example accountant" mm assumptions list --json
+mm --author "Example accountant" spend classify --bulk --file /private/spend-judgements.json --json
+```
+
+Precedence: global --author LABEL, MONEY_MONKEYS_AUTHOR, author in the existing private config.json, then accountant. Labels are printable ASCII, trimmed, 1–80 characters. The CLI passes the label on owner-authenticated requests, including document and obligation endpoints. Author_label is the human-readable provenance on new judgements and stamped finance writes. Legacy grok/user/auto fields remain machine-role provenance for compatibility; no author label grants authentication or privileges. Previous history is not relabelled. The version command uses the CLI package manifest and works without sign-in; the mobile footer reads the Expo version.
+
+Apply `20261203010000_v2_7_accurate_spend.sql` before updating clients and redeploying bank-sync, bank-callback, documents-import, documents-completeness and obligations-upsert. No deployed migration is edited. Run the full PostgreSQL regression suite first.

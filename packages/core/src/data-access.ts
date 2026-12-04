@@ -3,35 +3,37 @@ import type { MoneyMonkeysClient } from "./supabase";
 import type { Database, Metadata } from "./database";
 import { requireDate } from "./dates";
 import { checkedAdd } from "./money";
-import { effectiveAccountingRole, type ReconciliationTransaction } from "./reconciliation";
+import { economicAmounts, type ReconciliationTransaction } from "./reconciliation";
 
 /** Explicit projections are the contract; no secrets, embedded relations or arbitrary SQL. */
 const OWNED = ["id","user_id","created_at","updated_at"] as const;
 const FIELDS = {
-  transactions: [...OWNED,"description","amount_ore","direction","transaction_date","category","notes","bill_id","occurrence_date","bank_account_id","external_id","booking_status","counterparty","raw_description","category_source","needs_review","metadata","accounting_role","accounting_role_source","reconciliation_pending","reconciliation_link_id","liability_account_id","liability_delta_ore"],
-  bills: [...OWNED,"title","amount_ore","due_date","recurrence","category","status","notes","metadata"],
-  categories: [...OWNED,"key","name","kind","metadata"],
-  subscriptions: [...OWNED,"name","amount_ore","billing_cycle","next_renewal","category","status","metadata"],
-  debts: [...OWNED,"creditor","original_amount_ore","remaining_balance_ore","instalment_amount_ore","due_day","notes","metadata"],
-  income_sources: [...OWNED,"name","amount_ore","pay_day","category","active","frequency","expected_date","uncertain","metadata"],
-  current_balances: ["user_id","amount_ore","as_of","metadata","balance_source","bank_balance_at","bank_balance_stale"],
+  transactions: ["author_label",...OWNED,"description","amount_ore","direction","transaction_date","category","notes","bill_id","occurrence_date","bank_account_id","external_id","booking_status","counterparty","raw_description","category_source","needs_review","metadata","accounting_role","accounting_role_source","reconciliation_pending","reconciliation_link_id","liability_account_id","liability_delta_ore"],
+  bills: ["author_label",...OWNED,"title","amount_ore","due_date","recurrence","category","status","notes","metadata"],
+  categories: ["author_label",...OWNED,"key","name","kind","metadata"],
+  subscriptions: ["author_label",...OWNED,"name","amount_ore","billing_cycle","next_renewal","category","status","metadata"],
+  debts: ["author_label",...OWNED,"creditor","original_amount_ore","remaining_balance_ore","instalment_amount_ore","due_day","notes","metadata"],
+  income_sources: ["author_label",...OWNED,"name","amount_ore","pay_day","category","active","frequency","expected_date","uncertain","metadata"],
+  current_balances: ["author_label","user_id","amount_ore","as_of","metadata","balance_source","bank_balance_at","bank_balance_stale"],
   bank_connections: [...OWNED,"provider","aspsp_name","aspsp_country","status","valid_until","last_synced_at","last_error","disconnected_at","consent_revision"],
   bank_accounts: [...OWNED,"connection_id","external_uid","name","iban_masked","currency","cash_account_type","active","include_balance","last_balance_ore","balance_at","reported_booked_balance_ore","booked_balance_at","merged_into_account_id","last_transaction_sync_at"],
-  categorisation_rules: [...OWNED,"match_pattern","category_id","priority","created_by"],
-  transaction_links: [...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
-  review_items: [...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
-  forecast_assumptions: [...OWNED,"assumption_id","revision","name","direction","expected_date","min_amount_ore","max_amount_ore","confidence","rationale","evidence_ref","source_document_id","invoice_period_end","review_date","expires_on","status","created_by"],
-  accountant_changes: [...OWNED,"entity_type","entity_id","before_data","after_data","rationale","evidence_ref","created_by"],
-  obligations: [...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason","revision","rounding_delta_ore","instalment_amount_ore"],
-  obligation_revisions: [...OWNED,"obligation_id","revision","mode","total_ore","rounding_delta_ore","note","evidence_document_id","source_document_ids","created_by","charge_date","instalment_amount_ore"],
-  obligation_sources: [...OWNED,"obligation_id","source_document_id","role"],
-  obligation_lines: [...OWNED,"obligation_id","kind","merchant","amount_ore","order_date","order_ref","note","introduced_revision","superseded_revision"],
-  obligation_settlements: [...OWNED,"obligation_id","transaction_id","amount_ore","kind","created_by","note"],
-  tags: [...OWNED,"name"], entity_tags: [...OWNED,"tag_id","entity_type","entity_id"],
-  notes: [...OWNED,"entity_type","entity_id","body","author"],
-  budgets: [...OWNED,"category_id","tag_id","period","amount_ore","start_date","end_date"],
-  goals: [...OWNED,"name","target_ore","target_date","progress_source","progress_ore","tag_id","status"],
-  plans: [...OWNED,"title","period","body","payload","author","version"],
+  categorisation_rules: ["author_label",...OWNED,"match_pattern","category_id","priority","created_by"],
+  transaction_links: ["author_label",...OWNED,"kind","source_ids","target_ids","mirror_ids","match_key","confidence","status","created_by","reason"],
+  review_items: ["author_label",...OWNED,"item_key","type","transaction_ids","link_id","question","suggestion","blocking","status","resolution_notes","resolved_by"],
+  spend_judgements:[...OWNED,"transaction_id","revision","classification","excluded_ore","obligation_id","rationale","author_label"],
+  transfer_decisions:[...OWNED,"link_id","action","source_id","target_id","rationale","author_label"],
+  forecast_assumptions: ["author_label",...OWNED,"assumption_id","revision","name","direction","expected_date","min_amount_ore","max_amount_ore","confidence","rationale","evidence_ref","source_document_id","invoice_period_end","review_date","expires_on","status","created_by"],
+  accountant_changes: ["author_label",...OWNED,"entity_type","entity_id","before_data","after_data","rationale","evidence_ref","created_by"],
+  obligations: ["author_label",...OWNED,"kind","status","period_start","period_end","charge_date","total_ore","currency","created_by","note","ignore_reason","revision","rounding_delta_ore","instalment_amount_ore"],
+  obligation_revisions: ["author_label",...OWNED,"obligation_id","revision","mode","total_ore","rounding_delta_ore","note","evidence_document_id","source_document_ids","created_by","charge_date","instalment_amount_ore"],
+  obligation_sources: ["author_label",...OWNED,"obligation_id","source_document_id","role"],
+  obligation_lines: ["author_label",...OWNED,"obligation_id","kind","merchant","amount_ore","order_date","order_ref","note","introduced_revision","superseded_revision"],
+  obligation_settlements: ["author_label",...OWNED,"obligation_id","transaction_id","amount_ore","kind","created_by","note"],
+  tags: ["author_label",...OWNED,"name"], entity_tags: ["author_label",...OWNED,"tag_id","entity_type","entity_id"],
+  notes: ["author_label",...OWNED,"entity_type","entity_id","body","author"],
+  budgets: ["author_label",...OWNED,"category_id","tag_id","period","amount_ore","start_date","end_date"],
+  goals: ["author_label",...OWNED,"name","target_ore","target_date","progress_source","progress_ore","tag_id","status"],
+  plans: ["author_label",...OWNED,"title","period","body","payload","author","version"],
 } as const satisfies Record<Exclude<keyof Database["public"]["Tables"], "source_documents">, readonly string[]>;
 export type DataTable = keyof typeof FIELDS;
 export const DATA_TABLES = Object.keys(FIELDS) as DataTable[];
@@ -172,13 +174,12 @@ export function summarize(rows:readonly DataRow[],by:SummaryBy,tags:readonly Dat
    const set=byEntity.get(link.entity_id)??new Set<string>();set.add(names.get(link.tag_id)!);byEntity.set(link.entity_id,set);
  }
  for(const row of rows) {
-   const role=effectiveAccountingRole(row as unknown as ReconciliationTransaction);
-   if(role!=="income"&&role!=="spend"&&role!=="refund")continue;
+   const amounts=economicAmounts(row as unknown as ReconciliationTransaction);
+   if(amounts.incomeOre===0&&amounts.expenseOre===0)continue;
    const keys=by==="tag"?[...(byEntity.get(row.id)??new Set(["Untagged"]))]:[String(by==="month"?String(row.transaction_date).slice(0,7):row[by]??"Unknown")];
    for(const key of keys){
      const total=totals.get(key)??{key,incomeOre:0,expenseOre:0,netOre:0,count:0};
-     const amount=Number(row.amount_ore);
-     if(role==="income")total.incomeOre=checkedAdd(total.incomeOre,amount);else total.expenseOre=checkedAdd(total.expenseOre,role==="refund"?-amount:amount);
+     total.incomeOre=checkedAdd(total.incomeOre,amounts.incomeOre);total.expenseOre=checkedAdd(total.expenseOre,amounts.expenseOre);
      total.netOre=checkedAdd(total.incomeOre,-total.expenseOre);total.count++;totals.set(key,total);
    }
  }

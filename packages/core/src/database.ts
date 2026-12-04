@@ -45,6 +45,7 @@ export type Transaction = OwnedRecord & {
   counterparty?: string | null;
   raw_description?: string | null;
   category_source?: "rule" | "grok" | "user" | null;
+  economic_excluded_ore?:number; economic_exclusion_kind?:import("./reconciliation").SpendExclusionKind|null; economic_judgement?:boolean; economic_obligation_id?:string|null;
   needs_review?: boolean;
   accounting_role?: AccountingRole | null;
   accounting_role_source?: "auto" | "grok" | "user" | null;
@@ -54,13 +55,14 @@ export type Transaction = OwnedRecord & {
   liability_delta_ore?: number;
 };
 
+type EconomicProjection="economic_excluded_ore"|"economic_exclusion_kind"|"economic_judgement"|"economic_obligation_id";
 type DefaultedFields = keyof OwnedRecord;
 export type BillInsert = Omit<Bill, DefaultedFields | "recurrence" | "status"> &
   Partial<Pick<Bill, DefaultedFields | "recurrence" | "status">>;
-export type TransactionInsert = Omit<Transaction, DefaultedFields | "bill_id" | "occurrence_date"> &
+export type TransactionInsert = Omit<Transaction, DefaultedFields | EconomicProjection | "bill_id" | "occurrence_date"> &
   Partial<Pick<Transaction, DefaultedFields | "bill_id" | "occurrence_date">>;
 export type BillUpdate = Partial<Omit<Bill, "id" | "user_id" | "created_at" | "updated_at">>;
-export type TransactionUpdate = Partial<Omit<Transaction, "id" | "user_id" | "created_at" | "updated_at">>;
+export type TransactionUpdate = Partial<Omit<Transaction, EconomicProjection | "id" | "user_id" | "created_at" | "updated_at">>;
 
 export type CategoryKind = "income" | "expense" | "both";
 export type BillingCycle = "monthly" | "yearly";
@@ -107,9 +109,14 @@ export type ReviewItem = Omit<CatalogOwned,"metadata"> & {item_key:string;type:s
 type ExtraTable<T extends {id:string;user_id:string;created_at:string;updated_at:string}> = { Row:T; Insert:Omit<T,"id"|"user_id"|"created_at"|"updated_at"> & Partial<Pick<T,"id"|"user_id"|"created_at"|"updated_at">>; Update:Partial<Omit<T,"id"|"user_id"|"created_at"|"updated_at">>; Relationships:[] };
 
 /** Mirrors the v1 through v2.3 source-document migrations. Regenerate/check against Supabase after applying it. */
+type DecisionOwned={id:string;user_id:string;created_at:string;updated_at:string;author_label:string;rationale:string};
+export type SpendJudgement=DecisionOwned & {transaction_id:string;revision:number;classification:"consumption"|"loan_principal"|"debt_collector"|"klarna_invoice_mirror";excluded_ore:number;obligation_id:string|null};
+export type TransferDecision=DecisionOwned & {link_id:string;action:"confirm"|"reject";source_id:string;target_id:string};
 export type Database = {
   public: {
     Tables: {
+      spend_judgements:{Row:SpendJudgement;Insert:never;Update:never;Relationships:[]};
+      transfer_decisions:{Row:TransferDecision;Insert:never;Update:never;Relationships:[]};
       forecast_assumptions: {Row:ForecastAssumption;Insert:never;Update:never;Relationships:[]};
       accountant_changes: {Row:AccountantChange;Insert:never;Update:never;Relationships:[]};
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
@@ -157,6 +164,8 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      decide_transfers:{Args:{p_action:string;p_rows:Json};Returns:Json};
+      upsert_spend_judgements:{Args:{p_rows:Json};Returns:Json};
       upsert_forecast_assumptions:{Args:{p_rows:Json};Returns:Json};
       apply_accountant_changes:{Args:{p_entity:string;p_rows:Json};Returns:Json};
       upsert_obligation:{Args:{p_obligation:Json};Returns:Json};

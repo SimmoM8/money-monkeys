@@ -2,8 +2,7 @@ import { loadObligationAccounting } from "./obligation-repository";
 import type { MoneyMonkeysClient } from "./supabase";
 import type { BankAccount, BankConnection, Json, ReviewItem, Transaction, TransactionLink } from "./database";
 import { createDataAccess, requireId } from "./data-access";
-import { buildReconciliationPlan, reconciliationReport, type AccountingRole, type LinkKind, type ReconciliationPlan, type ReviewDraft } from "./reconciliation";
-import { recurringSuggestions } from "./bank";
+import { buildReconciliationPlan, reconciliationReport, type AccountingRole, type LinkKind, type ReconciliationPlan } from "./reconciliation";
 
 export type ReconciliationDecision = {
   action:"confirm"|"reject"|"relink"|"create"; note:string; author:"grok"|"user";
@@ -19,18 +18,9 @@ export function createReconciliationRepository(client:MoneyMonkeysClient,userId:
     return {transactions:accounting.transactions,obligationLines:accounting.lines,accounts:accounts as unknown as BankAccount[],
       connections:connections as unknown as BankConnection[],links:links as unknown as TransactionLink[],reviews:reviews as unknown as ReviewItem[]};
   }
-  async function plan(today:string):Promise<ReconciliationPlan> {
+  async function plan(_today:string):Promise<ReconciliationPlan> {
     const snapshot=await load();
     const result=buildReconciliationPlan(snapshot.transactions,snapshot.accounts,snapshot.connections,snapshot.links);
-    const [subscriptions,income]=await Promise.all([data.read("subscriptions"),data.read("income_sources")]);
-    const covered=new Set([...result.pending_ids,...result.links.flatMap(l=>[...l.target_ids,...l.mirror_ids])]);
-    const candidates=recurringSuggestions(snapshot.transactions.filter(row=>!covered.has(row.id)&&!row.reconciliation_pending&&(!row.accounting_role||["spend","income"].includes(row.accounting_role))),today);
-    for(const idea of candidates){
-      const existing=idea.kind==="income"?income:subscriptions;
-      if(existing.some(row=>String(row.name).trim().toLowerCase()===idea.name.trim().toLowerCase()))continue;
-      const review:ReviewDraft={item_key:"new_recurring:"+idea.id,type:"new_recurring",transaction_ids:idea.evidence,question:"Does this recurring pattern represent a real commitment or expected income?",suggestion:idea,blocking:false};
-      result.reviews.push(review);
-    }
     return result;
   }
   async function run(today:string,dryRun=false){

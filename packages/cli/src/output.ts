@@ -20,7 +20,18 @@ function occurrenceTable(rows: readonly BillOccurrence[]): string {
 }
 
 export function renderResult(result: Result, json: boolean): string {
-  if (result.kind === "extended") return json ? JSON.stringify({ ok: true, command: result.data.command, data: result.data.result }) : JSON.stringify(result.data.result, null, 2);
+  if (result.kind === "extended") {
+    if(json)return JSON.stringify({ ok: true, command: result.data.command, data: result.data.result });
+    if(result.data.command==="summary"){
+      const report=result.data.result as {rows:{key:string;incomeOre:number;expenseOre:number;netOre:number}[];accounting:{trueSpendOre:number;trueIncomeOre:number;legacyExpenseOre:number;consumptionOre:number;transfersOre:number;debtRepaymentsOre:number;obligationSpendOre:number;settlementsOre:number;unresolvedCount:number};undated_obligation_lines?:unknown[]};
+      const a=report.accounting;
+      return ["True spend: "+formatSek(a.trueSpendOre)+" | True income: "+formatSek(a.trueIncomeOre)+" | Legacy expense: "+formatSek(a.legacyExpenseOre),
+        "Consumption: "+formatSek(a.consumptionOre)+" | Transfers: "+formatSek(a.transfersOre)+" | Debt repayments: "+formatSek(a.debtRepaymentsOre)+" | Obligation lines: "+formatSek(a.obligationSpendOre)+" | Settlements: "+formatSek(a.settlementsOre),
+        "Unresolved transactions: "+a.unresolvedCount+" | Undated obligation lines: "+(report.undated_obligation_lines?.length??0),
+        table(["Group","Income","True spend","Net"],report.rows.map(row=>[row.key,formatSek(row.incomeOre),formatSek(row.expenseOre),formatSek(row.netOre)]))].join("\n");
+    }
+    return JSON.stringify(result.data.result,null,2);
+  }
   if (json) return JSON.stringify({ ok: true, command: "section" in result.data ? result.kind.replace("catalog", result.data.section) : result.kind==="forecast-runway"?"forecast":result.kind, data: result.kind==="forecast-runway"?{until:"next-income",...result.data}:result.data });
   switch (result.kind) {
     case "balance-show": case "balance-set": return result.data.balance

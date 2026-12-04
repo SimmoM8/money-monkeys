@@ -1,9 +1,11 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
 import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
- createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
+ suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | {kind:"transfers-suggest"}
+ | {kind:"transfers-confirm"|"transfers-reject"|"spend-classify";file?:string;payload?:unknown}
  | {kind:"assumptions-list";history:boolean}
  | {kind:"assumptions-upsert"|"accountant-bulk";entity?:"transactions"|"categories"|"bills"|"subscriptions";file?:string;payload?:unknown}
  | {kind:"obligations-upsert";note:string;file?:string;payload?:unknown;replace?:boolean;expectedRevision?:number}
@@ -30,6 +32,9 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
+ "version [--json]; global --author LABEL (env MONEY_MONKEYS_AUTHOR; config author; default accountant)",
+ "transfers suggest | transfers confirm --bulk --file PATH | transfers reject --bulk --file PATH",
+ "spend classify --bulk --file PATH (principal, collector, invoice mirror or consumption; rationale and expected revision)",
  "assumptions upsert --file PATH | --data JSON; assumptions list [--history]",
  "categorise bulk | categories bulk | bills bulk | subscriptions bulk --file PATH | --data JSON (atomic, rationale per row)",
  "obligations upsert --file PATH | --data JSON --note TEXT [--replace --expected-revision N]",
@@ -57,7 +62,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
  if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk")return null;
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -96,6 +101,15 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ if(top==="transfers"||top==="spend"){
+   if(top==="transfers"&&action==="suggest"){options([]);return {kind:"transfers-suggest"};}
+   if(top==="transfers"?action!=="confirm"&&action!=="reject":action!=="classify")throw new Error("Unknown command.");
+   const flags=options(["bulk","file","data"],["bulk"]),file=flags.get("file"),raw=flags.get("data");
+   if(flags.get("bulk")!=="true"||(file===undefined)===(raw===undefined))throw new Error("Provide --bulk and exactly one of --file or --data.");
+   let payload:unknown;if(raw!==undefined){try{payload=JSON.parse(raw);}catch{throw new Error("Invalid spend decision.");}}
+   const kind=top==="spend"?"spend-classify":action==="confirm"?"transfers-confirm":"transfers-reject";
+   return {kind,...(file!==undefined?{file}:{payload})};
+ }
  if(top==="assumptions"||["categorise","categories","bills","subscriptions"].includes(top)){
    if(top==="assumptions"&&action==="list"){const flags=options(["history"],["history"]);return {kind:"assumptions-list",history:flags.get("history")==="true"};}
    if(top==="assumptions"?action!=="upsert":action!=="bulk")throw new Error("Unknown command.");
@@ -195,6 +209,22 @@ export function parseV2(argv:readonly string[]):V2Command|null {
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
  const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId),obligations=createObligationRepository(client,userId);
  switch(command.kind){
+ case "transfers-suggest":{
+   const snapshot=await reconcile.load();
+   return {rows:suggestTransfers(snapshot.transactions,snapshot.accounts,snapshot.links)};
+ }
+ case "transfers-confirm":case "transfers-reject":case "spend-classify":{
+   let input=command.payload;
+   if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
+   const rows=Array.isArray(input)?input:[input];
+   if(!rows.length||rows.length>100||rows.some(row=>!row||typeof row!=="object"||Array.isArray(row))||JSON.stringify(rows).length>500000)throw new Error("Invalid spend decision.");
+   const result=command.kind==="spend-classify"?await client.rpc("upsert_spend_judgements",{p_rows:rows as Json}):await client.rpc("decide_transfers",{p_action:command.kind==="transfers-confirm"?"confirm":"reject",p_rows:rows as Json});
+   if(result.error||result.data===null){
+     const allowed=["Invalid spend decision.","Invalid transfer pair.","Transaction already has a confirmed link.","Invalid Klarna invoice mirror.","Accountant revision changed. Reload and retry.","Amounts must be integer öre.","Invalid author label."];
+     throw new Error(result.error&&allowed.includes(result.error.message)?result.error.message:"Spend decision failed. Check values, permissions and migration.");
+   }
+   return {rows:result.data};
+ }
  case "assumptions-list":{
    const rows=await data.read("forecast_assumptions");
    if(command.history)return {rows};
@@ -243,14 +273,17 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
    const included={transactions:tx,obligations:snapshot.obligations,obligation_sources:snapshot.obligation_sources,obligation_lines:snapshot.obligation_lines,obligation_line_history:snapshot.obligation_line_history??[],obligation_revisions:snapshot.obligation_revisions??[],obligation_settlements:snapshot.obligation_settlements};
    const rest=Object.fromEntries(await Promise.all(DATA_TABLES.filter(table=>!Object.hasOwn(included,table)).map(async table=>[table,await data.read(table)])));
-   return {...rest,...included,obligation_spend:lines,accounting:transactionAccountingTotals(tx,lines)};
+   return {...rest,...included,obligation_spend:lines,undated_obligation_lines:snapshot.undated_lines??[],accounting:transactionAccountingTotals(tx,lines,!command.from&&!command.to?snapshot.undated_lines??[]:[])};
  }
  case "summary":{
    const snapshot=await obligations.accounting();
    const inRange=(date:string)=>(!command.from||date>=command.from)&&(!command.to||date<=command.to);
    const tx=snapshot.transactions.filter(row=>inRange(row.transaction_date)),lines=snapshot.lines.filter(row=>inRange(row.spend_date));
    const [tags,links]=command.by==="tag"?await Promise.all([data.read("tags"),data.read("entity_tags")]):[[],[]];
-   return {by:command.by,rows:summarize(tx as unknown as DataRow[],command.by,tags,links,lines),accounting:transactionAccountingTotals(tx,lines)};
+   const rows=summarize(tx as unknown as DataRow[],command.by,tags,links,lines);
+   const undated=!command.from&&!command.to?snapshot.undated_lines??[]:[];
+   if(undated.length){const value=transactionAccountingTotals([],[],undated).obligationSpendOre;rows.push({key:"Undated obligations",incomeOre:0,expenseOre:value,netOre:-value,count:undated.length});}
+   return {by:command.by,rows,undated_obligation_lines:snapshot.undated_lines??[],accounting:transactionAccountingTotals(tx,lines,!command.from&&!command.to?snapshot.undated_lines??[]:[])};
  }
  case "create":case "update":return {table:command.table,row:await data.write(command.table,command.payload,command.id)};
  case "remove":await data.remove(command.table,command.id);return {table:command.table,id:command.id};

@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { extractAuthor, resolveAuthor } from "./author";
 import { OBLIGATION_ERRORS, createFinanceRepository, swedenToday, DocumentConflictError, DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR } from "@money-monkeys/core";
 import { parseArgs, HELP } from "./args";
 import { parseV2, executeV2, V2_HELP, type V2Command } from "./v2";
@@ -8,6 +10,7 @@ import { configDirectory, readConfig, withSessionLock } from "./session-store";
 
 // Never emit raw SDK, filesystem or network errors: they can contain credentials.
 const SAFE_ERRORS = new Set<string>([
+  "Invalid spend decision.", "Invalid transfer pair.", "Transaction already has a confirmed link.", "Invalid Klarna invoice mirror.", "Invalid author label.", "Spend decision failed. Check values, permissions and migration.",
   "Accountant assumptions or bulk changes are required.", "Invalid accountant batch.", "Accountant revision changed. Reload and retry.", "Invoice assumption already exists. Revise or withdraw it.", "Category keys are immutable.", "Accountant write failed. Check values, permissions and migration.",
   ...OBLIGATION_ERRORS,
   DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR, "Authentication required.", "Could not read document JSON file.",
@@ -69,7 +72,15 @@ export async function main(argv: string[]): Promise<void> {
   };
   let parsed;
   let extended: V2Command | null;
-  try { extended = parseV2(argv); parsed = extended ? null : parseArgs(argv); }
+  let authorFlag:string|undefined;
+  try {
+    const extracted=extractAuthor(argv);argv=extracted.args;authorFlag=extracted.author;
+    if(argv.filter(a=>a!=="--json").join(" ")==="version"){
+      const version=(createRequire(import.meta.url)("../package.json") as {version:string}).version;
+      process.stdout.write((json?JSON.stringify({ok:true,command:"version",data:{version}}):version)+"\n");return;
+    }
+    extended = parseV2(argv); parsed = extended ? null : parseArgs(argv);
+  }
   catch (reason) {
     // All parser errors are fixed messages with no user-provided values.
     fail(reason instanceof Error ? reason.message : "Invalid arguments.");
@@ -85,7 +96,7 @@ export async function main(argv: string[]): Promise<void> {
     const directory = configDirectory();
     const result = await withSessionLock(directory, async (): Promise<Result> => {
       const config = await readConfig(directory, process.env);
-      const client = authClient(config);
+      const client = authClient(config,resolveAuthor(authorFlag,process.env.MONEY_MONKEYS_AUTHOR,config.author));
       if (command?.kind === "login") {
         const user = await login(client, config, directory, command.refreshToken);
         return { kind: "login", data: { userId: user.id, email: user.email ?? null } };
