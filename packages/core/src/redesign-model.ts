@@ -6,7 +6,7 @@ import { buildDue } from "./payday";
 import { incomeDateForMonth, planningBalance } from "./planning";
 import { monthBounds, shiftMonth, swedenToday } from "./dates";
 import { checkedAdd } from "./money";
-import { economicAmounts, effectiveAccountingRole, transactionAccountingTotals } from "./reconciliation";
+import { effectiveAccountingRole, transactionAccountingTotals } from "./reconciliation";
 
 export const WORKSPACE_GROUPS = ["Debt repayments","Housing & bills","Subscriptions","Everyday"] as const;
 export type SpendingGroup = typeof WORKSPACE_GROUPS[number];
@@ -112,7 +112,7 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
    const id="bill:"+b.id;
    if(!rules[id]&&/\brent\b.*\bpart\s*1\b/i.test(b.title)&&/\bagreed now\b|\bno fixed date\b|\bno reminder\b/i.test(b.title+" "+(b.notes??"")))rules[id]={status:"firm",scenario:"rent",rationale:"Accountant records the first rent payment as agreed now without a fixed date."};
  }
- const warnings=[...judgements.warnings,...raw.warnings.map(w=>w.message)];
+ const warnings=[...judgements.warnings,...raw.warnings.filter(w=>!w.obligationId||rules["obligation:"+w.obligationId]?.status!=="duplicate").map(w=>w.message)];
  const ruleStatus=(id:string):CommitmentStatus=>{
    const rule=rules[id];if(!rule)return "firm";
    if(rule.status==="duplicate"){
@@ -156,7 +156,7 @@ export type WorkspacePoint=WorkspaceEvent&{afterOre:number|null};
 export type WorkspaceForecast={cashOre:number|null;balanceStale:boolean;events:WorkspaceEvent[];points:WorkspacePoint[];payday:string|null;paydayOre:number|null;afterPaydayOre:number|null;lowestBeforePaydayOre:number|null;endOre:number|null;dueMinOre:number;dueMaxOre:number;scenarios:Record<ScenarioKey,{minOre:number;maxOre:number;count:number}>;warnings:string[];commitments:ReturnType<typeof workspaceCommitments>;accounts:{name:string;amountOre:number|null}[]};
 export function runningBalance(cash:number|null,events:readonly WorkspaceEvent[]):WorkspacePoint[]{
  let afterOre=cash;
- return [...events].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.amountOre>0)-Number(b.amountOre>0)||a.id.localeCompare(b.id)).map(e=>{afterOre=afterOre===null?null:checkedAdd(afterOre,e.amountOre);return {...e,afterOre};});
+ return [...events].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.amountOre>0)-Number(b.amountOre>0)||(a.due?.dueDate??a.date).localeCompare(b.due?.dueDate??b.date)||a.id.localeCompare(b.id)).map(e=>{afterOre=afterOre===null?null:checkedAdd(afterOre,e.amountOre);return {...e,afterOre};});
 }
 export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:string,judgements:WorkspaceJudgements,extras:WorkspaceExtras,options:{rent:boolean;csn:boolean;small:boolean}):WorkspaceForecast{
  const commitments=workspaceCommitments(snapshot,today,through,judgements),plan=assumptionPlan(snapshot,today),balance=planningBalance(snapshot,today);
@@ -211,32 +211,43 @@ export type SpendingRow={id:string;date:string;name:string;category:string;label
 export function spendingGroup(category:string,judgements:WorkspaceJudgements):SpendingGroup{
  return judgements.groups[category]??(category==="debt"||category==="debt-repayment"?"Debt repayments":["rent","housing","utilities","phone","bills","electricity","internet"].includes(category)?"Housing & bills":category==="subscriptions"?"Subscriptions":"Everyday");
 }
+/** Cash activity is distinct from economic consumption. Use each cash-side movement once;
+ * credit-account mirrors and obligation purchase lines are not additional bank payments. */
 export function workspaceSpending(snapshot:FinanceSnapshot,month:string,judgements:WorkspaceJudgements){
  const rows:SpendingRow[]=[];
  const categories=new Map(snapshot.categories.map(c=>[c.key,c.name]));
  const tx=snapshot.transactions.filter(t=>t.transaction_date.slice(0,7)===month);
  const lines=snapshot.obligationLines.filter(l=>l.spend_date.slice(0,7)===month);
- function add(id:string,date:string,name:string,category:string,amountOre:number,direction:"income"|"expense",note?:string,forceGroup?:SpendingGroup){
-   if(!amountOre)return;
-   rows.push({id,date,name,category,label:categories.get(category)??(category==="obligation-lines"?"Obligation purchases":category==="debt-repayments"?"Debt repayments":category),group:forceGroup??spendingGroup(category,judgements),amountOre,direction,...(note?{note}:{})});
+ const isTransfer=(t:FinanceSnapshot["transactions"][number])=>effectiveAccountingRole(t)==="transfer"||t.category.trim().toLowerCase()==="transfers";
+ const accounts=snapshot.planning?.accounts??[];
+ const cashSide=(t:FinanceSnapshot["transactions"][number])=>{
+   if(!t.bank_account_id)return true;
+   const account=accounts.find(a=>a.id===t.bank_account_id);
+   return !account||(account.include_balance&&account.currency==="SEK"&&!account.merged_into_account_id);
+ };
+ const cashRows=tx.filter(t=>cashSide(t)&&effectiveAccountingRole(t)!=="ignored_duplicate");
+ const transfers=cashRows.filter(isTransfer);
+ for(const t of cashRows){
+   if(isTransfer(t)||t.booking_status==="PDNG")continue;
+   const role=effectiveAccountingRole(t);
+   const categoryLabel=categories.get(t.category)??t.category;
+   const repayment=t.direction==="expense"&&(role==="settlement"||role==="debt_repayment"||t.economic_exclusion_kind==="loan_principal"||t.economic_exclusion_kind==="debt_collector"||t.economic_exclusion_kind==="klarna_invoice_mirror"||/debt|loan repayment/i.test(t.category+" "+categoryLabel));
+   const category=repayment?"debt-repayments":t.category;
+   const label=repayment?"Debt repayments":categoryLabel;
+   const group=repayment?"Debt repayments":judgements.groups[category]??(/phone|internet|electric|utilities|housing|rent/i.test(category+" "+label)?"Housing & bills":/subscription/i.test(category+" "+label)?"Subscriptions":spendingGroup(category,judgements));
+   const storedLabel=string(obj(t.metadata).display_name)??string(obj(t.metadata).merchant);
+   const name=storedLabel??shortName(t.counterparty||t.description);
+   rows.push({id:t.id,date:t.transaction_date,name,category,label,group,amountOre:t.amount_ore,direction:t.direction});
  }
- for(const t of tx){
-   const role=effectiveAccountingRole(t),economic=economicAmounts(t),name=t.counterparty||t.description;
-   if(economic.incomeOre)add(t.id,t.transaction_date,name,t.category,economic.incomeOre,"income");
-   if(economic.expenseOre)add(t.id,t.transaction_date,name,t.category,economic.expenseOre,"expense",economic.expenseOre<0?"Refund":undefined);
-   const principal=t.economic_exclusion_kind==="loan_principal"||t.economic_exclusion_kind==="debt_collector"?t.economic_excluded_ore??0:0;
-   const debt=role==="debt_repayment"?t.amount_ore:role==="settlement"||role==="transfer"||role==="ignored_duplicate"?0:principal;
-   if(debt)add(t.id+":debt",t.transaction_date,name,"debt-repayments",debt,"expense","Repayment, not consumption","Debt repayments");
- }
- for(const l of lines)add("line:"+l.id,l.spend_date,l.merchant,"obligation-lines",l.amount_ore,"expense","Obligation purchase · not settlement");
  const groups=WORKSPACE_GROUPS.map(name=>({name,amountOre:sumOre(rows.filter(r=>r.direction==="expense"&&r.group===name).map(r=>r.amountOre))}));
  const cats=[...new Set(rows.filter(r=>r.direction==="expense").map(r=>r.category))].map(key=>{
    const entries=rows.filter(r=>r.direction==="expense"&&r.category===key);
    return {key,label:entries[0]!.label,group:entries[0]!.group,amountOre:sumOre(entries.map(r=>r.amountOre)),count:entries.length};
  }).sort((a,b)=>b.amountOre-a.amountOre||a.key.localeCompare(b.key));
- const accounting=transactionAccountingTotals(tx,lines);
- return {month,rows:rows.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)),groups,cats,outOre:sumOre(groups.map(g=>g.amountOre)),inOre:accounting.incomeOre,trueSpendOre:accounting.trueSpendOre,transfersOre:accounting.transfersOre,transferCount:tx.filter(t=>effectiveAccountingRole(t)==="transfer").length,settlementsOre:accounting.settlementsOre,unresolvedCount:accounting.unresolvedCount};
+ const accounting=transactionAccountingTotals(tx.filter(t=>!isTransfer(t)),lines);
+ return {month,rows:rows.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)),groups,cats,outOre:sumOre(groups.map(g=>g.amountOre)),inOre:sumOre(rows.filter(r=>r.direction==="income").map(r=>r.amountOre)),trueSpendOre:accounting.trueSpendOre,transfersOre:sumOre(transfers.filter(t=>t.direction==="expense").map(t=>t.amount_ore)),transferCount:transfers.length,settlementsOre:accounting.settlementsOre,unresolvedCount:accounting.unresolvedCount};
 }
+
 export function payoffSelection(cash:number|null,items:readonly {id:string;amountOre:number}[],picked:ReadonlySet<string>){
  const selected=sumOre(items.filter(i=>picked.has(i.id)).map(i=>i.amountOre));
  return {selectedOre:selected,leftOre:cash===null?null:checkedAdd(cash,-selected)};

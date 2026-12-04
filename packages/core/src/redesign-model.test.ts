@@ -50,12 +50,12 @@ describe("four-page workspace",()=>{
    expect(forecast.points).toEqual([]);
    expect(forecast.dueMaxOre).toBe(0);
  });
- it("separates true spending from principal and never adds transfer legs or obligation settlements",()=>{
-   const snapshot={...empty,transactions:[tx("purchase",900),tx("loan",1200,{economic_judgement:true,economic_exclusion_kind:"loan_principal",economic_excluded_ore:1000}),tx("out",10000,{accounting_role:"transfer"}),tx("in",10000,{direction:"income",accounting_role:"transfer"}),tx("settlement",500,{accounting_role:"settlement"}),tx("income",3000,{direction:"income",category:"salary"}),tx("mirror",500,{economic_exclusion_kind:"klarna_invoice_mirror",economic_excluded_ore:500,economic_judgement:true})],obligationLines:[{id:"line",obligation_id:"invoice",merchant:"Synthetic purchase",amount_ore:500,spend_date:today}]};
+ it("separates economic spending from cash repayments and never adds transfer legs or obligation lines to cash",()=>{
+   const snapshot={...empty,transactions:[tx("purchase",900),tx("loan",1200,{economic_judgement:true,economic_exclusion_kind:"loan_principal",economic_excluded_ore:1000}),tx("out",10000,{accounting_role:"transfer"}),tx("in",10000,{direction:"income",accounting_role:"transfer"}),tx("settlement",500,{accounting_role:"settlement"}),tx("income",3000,{direction:"income",category:"salary"}),tx("mirror",500,{bank_account_id:"credit",economic_exclusion_kind:"klarna_invoice_mirror",economic_excluded_ore:500,economic_judgement:true}),tx("legacy-transfer",100,{category:"transfers"}),tx("legacy-credit",150,{category:"transfers",direction:"income"})],planning:{...evidence,accounts:[{id:"credit",connection_id:"bank",active:true,include_balance:false,currency:"SEK",last_balance_ore:null,balance_at:null}]},obligationLines:[{id:"line",obligation_id:"invoice",merchant:"Synthetic purchase",amount_ore:500,spend_date:today}]};
    const data=workspaceSpending(snapshot,"2026-02",workspaceJudgements(EMPTY_WORKSPACE_EXTRAS));
-   expect(data).toMatchObject({trueSpendOre:1600,outOre:2600,inOre:3000,transfersOre:10000,transferCount:2,settlementsOre:500});
-   expect(data.groups.find(g=>g.name==="Debt repayments")?.amountOre).toBe(1000);
-   expect(data.rows.map(r=>r.id)).not.toContain("settlement");
+   expect(data).toMatchObject({trueSpendOre:1600,outOre:2600,inOre:3000,transfersOre:10100,transferCount:4,settlementsOre:500});
+   expect(data.groups.find(g=>g.name==="Debt repayments")?.amountOre).toBe(1700);
+   expect(data.rows.find(r=>r.id==="settlement")?.group).toBe("Debt repayments");
    expect(data.rows.map(r=>r.id)).not.toContain("mirror");
  });
  it("computes signed running balances in conservative same-day order and payoff selections without mutating records",()=>{
@@ -70,5 +70,25 @@ describe("four-page workspace",()=>{
    expect(workspaceJudgements(extras).groups.other).toBe("Everyday");
    expect(workspaceNote(extras,"spending","2026-02")?.body).toBe("Synthetic note");
    expect(workspaceNote(extras,"forecast")).toBeNull();
+ });
+});
+
+describe("legacy accountant records",()=>{
+ it("uses explicit legacy debt note references, not equal amounts, and keeps immediate rent optional",()=>{
+   const snapshot={...empty,bills:[{...bill,title:"December rent – part 1 (agreed now)"}],debts:[{...debt,notes:"Same underlying debt as open Klarna obligation abcdef12. Synthetic evidence."}],planning:{...evidence,obligations:[{...evidence.obligations[0]!,id:"abcdef12-0000-4000-8000-000000000001"}],settlements:[]},income:[wage],balance:cash};
+   const rules=workspaceJudgements(EMPTY_WORKSPACE_EXTRAS);
+   const base=workspaceForecast(snapshot,today,"2026-02-28",rules,EMPTY_WORKSPACE_EXTRAS,opts);
+   expect(base.commitments.excluded[0]?.id).toBe("obligation:abcdef12-0000-4000-8000-000000000001");
+   expect(base.scenarios.rent.maxOre).toBe(1200);
+   expect(base.points.some(p=>p.source==="bill")).toBe(false);
+   expect(workspaceForecast(snapshot,today,"2026-02-28",rules,EMPTY_WORKSPACE_EXTRAS,{...opts,rent:true}).points.some(p=>p.source==="bill")).toBe(true);
+ });
+ it("reads off-catalog debts from the monthly plan with explicit currency units",()=>{
+   const extras:WorkspaceExtras={...EMPTY_WORKSPACE_EXTRAS,plans:[{period:"2026-02",author:"grok",body:"Synthetic monthly note",payload:{offCatalogDebts:[{name:"Synthetic enforcement",amountOre:8100,status:"firm"},{name:"Synthetic relative",amountSek:250,status:"family"},{name:"Synthetic unknown",status:"unknown"}]}}]};
+   const result=workspaceCommitments(empty,today,"2026-02-28",workspaceJudgements(extras,"2026-02"));
+   expect(result.totalOre).toBe(8100);
+   expect(result.family[0]?.remainingOre).toBe(25000);
+   expect(result.offCatalog.find(d=>d.name==="Synthetic unknown")?.remainingOre).toBeNull();
+   expect(workspaceNote(extras,"forecast")?.body).toBe("Synthetic monthly note");
  });
 });
