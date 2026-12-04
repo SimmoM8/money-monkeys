@@ -76,3 +76,7 @@
 
 .rd-note-preview{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;}
 .rd-note .rd-link{margin-top:5px;}
+
+.rd-review-flag{font-size:12px!important;color:var(--rd-secondary);margin-top:12px!important;}
+.rd-view .rd-seg button:disabled{opacity:.48;cursor:default;}
+.rd-view .rd-seg button:disabled[aria-pressed=true]{background:none;color:var(--rd-secondary);}

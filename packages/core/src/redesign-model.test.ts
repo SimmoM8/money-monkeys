@@ -89,8 +89,8 @@ describe("legacy accountant records",()=>{
    expect(reviewed.points.some(p=>p.source==="bill"||p.source==="obligation")).toBe(false);
    expect(workspaceForecast(snapshot,today,"2026-02-28",explicit,EMPTY_WORKSPACE_EXTRAS,{...opts,rent:true}).points.find(p=>p.source==="bill")?.date).toBe(today);
  });
- it("reads off-catalog debts from the monthly plan with explicit currency units",()=>{
-   const extras:WorkspaceExtras={...EMPTY_WORKSPACE_EXTRAS,plans:[{period:"2026-02",author:"grok",body:"Synthetic monthly note",payload:{offCatalogDebts:[{name:"Synthetic enforcement",amountOre:8100,status:"firm",rationale:"Verified balance"},{name:"Synthetic relative",amountSek:250,status:"family",rationale:"Verified loan"},{name:"Synthetic unknown",status:"unknown",rationale:"No evidence"}]}}]};
+ it("reads off-catalog debts from the monthly plan using the exact structured schema",()=>{
+   const extras:WorkspaceExtras={...EMPTY_WORKSPACE_EXTRAS,plans:[{period:"2026-02",author:"grok",body:"Synthetic monthly note",payload:{offCatalogDebts:[{id:"enforcement",name:"Synthetic enforcement",remainingOre:8100,status:"firm",rationale:"Verified balance"},{id:"relative",name:"Synthetic relative",remainingOre:25000,status:"family",rationale:"Verified loan"},{id:"unknown",name:"Synthetic unknown",status:"unknown",rationale:"No evidence"}]}}]};
    const result=workspaceCommitments(empty,today,"2026-02-28",workspaceJudgements(extras,"2026-02"));
    expect(result.totalOre).toBe(8100);
    expect(result.family[0]?.remainingOre).toBe(25000);
@@ -120,9 +120,11 @@ describe("explicit decisions only",()=>{
    expect(reviewed.unresolvedCount).toBe(1);
  });
  it("does not infer scenario or off-catalog status from keywords or a range",()=>{
-   const extra=plan({offCatalogDebts:[{name:"Family loan",notes:"family, firm debt",amountOre:5000}],groups:{rent:"Housing & bills"}});
+   const extra=plan({offCatalogDebts:[{id:"loan",name:"Family loan",notes:"family, firm debt",remainingOre:5000}],groups:{rent:"Housing & bills"}});
    const rules=workspaceJudgements(extra);
    expect(rules.offCatalog[0]?.status).toBe("unreviewed");
+   expect(workspaceJudgements(plan({offCatalogDebts:[{id:"legacy",name:"Legacy",amountSek:5000,status:"firm",rationale:"Not a remainingOre field"}]})).offCatalog[0]?.remainingOre).toBeNull();
+   expect(workspaceJudgements(plan({offCatalogDebts:[{id:"same",name:"A",remainingOre:100,status:"firm",rationale:"Evidence"},{id:"same",name:"B",remainingOre:200,status:"firm",rationale:"Evidence"}]})).offCatalog.every(d=>d.status==="unreviewed")).toBe(true);
    expect(rules.groups.rent).toBeUndefined();
    const snapshot={...empty,balance:cash,assumptions:[assumption("csn",{name:"CSN synthetic",direction:"inflow",confidence:"uncertain",min_amount_ore:0,max_amount_ore:8000}),assumption("small",{name:"Small bills",confidence:"certain",min_amount_ore:300,max_amount_ore:500})]};
    const result=workspaceForecast(snapshot,today,"2026-02-28",rules,extra,opts);

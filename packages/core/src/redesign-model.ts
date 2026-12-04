@@ -38,27 +38,24 @@ function latestPlan(plans:readonly DataRow[],period:string){
 function monthlyPlan(extras:WorkspaceExtras,month?:string){
  return extras.plans.filter(p=>typeof p.period==="string"&&/^\d{4}-\d{2}$/.test(p.period)&&(p.author==="grok"||p.author==="user")&&(!month||p.period<=month)).sort((a,b)=>String(b.period).localeCompare(String(a.period))||String(b.updated_at).localeCompare(String(a.updated_at))||Number(b.version??0)-Number(a.version??0))[0];
 }
+/** Exact structured fields only. Legacy payloads are visible for review, not interpreted. */
 function readOffCatalog(value:unknown,warnings:string[]):OffCatalogDebt[]{
- const entries=Array.isArray(value)?value.map((v,i)=>[String(i),v] as const):Object.entries(obj(value));
- const result:OffCatalogDebt[]=[];
- for(const [key,value] of entries){
-   const row=obj(value),name=string(row.name)??string(row.creditor)??string(row.label)??string(row.lender)??string(row.title)??(!/^\d+$/.test(key)?key:undefined);
-   if(!name){warnings.push("An off-catalog debt has no readable name; review the stored plan.");continue;}
-   const detail=string(row.notes)??string(row.note)??string(row.detail)??string(row.rationale)??string(row.description)??"";
-   const rationale=string(row.rationale);
-   let remainingOre:number|null=null;
-   for(const k of ["remaining_ore","remainingOre","remainingBalanceOre","remaining_balance_ore","balance_ore","balanceOre","amount_ore","amountOre","total_ore","totalOre","owedOre","principalOre","outstandingOre","outstanding_ore","balanceRemainingOre"]){const v=row[k];if(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0){remainingOre=v;break;}}
-   if(remainingOre===null)for(const k of ["remainingSek","remaining_sek","balanceSek","balance_sek","amountSek","amount_sek","totalSek","total_sek","owedSek","principalSek","outstandingSek","outstanding_sek","remainingBalanceSek","amount","balance","remaining","total"]){
-     const v=row[k];if((["amount","balance","remaining","total"].includes(k))&&!(row.currency==="SEK"||row.unit==="SEK"||typeof v==="string"&&/kr|SEK/i.test(v)))continue;
-     const clean=String(v??"").replace(/\s|kr|SEK/gi,"").replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(clean))continue;
-     const [whole,fraction=""]=clean.split("."),n=BigInt(whole!)*100n+BigInt(fraction.padEnd(2,"0"));if(n<=BigInt(Number.MAX_SAFE_INTEGER)){remainingOre=Number(n);break;}
-   }
-   const state=remainingOre===null?"unknown":rationale&&(row.status==="firm"||row.status==="family"||row.status==="disputed"||row.status==="unknown")?row.status:"unreviewed";
-   if(remainingOre===null)warnings.push("Off-catalog balance unavailable for "+name+". Supply an explicit integer öre or SEK amount.");
-   if(state==="unreviewed")warnings.push("Off-catalog classification needs an accountant decision: "+name+".");
-   result.push({id:"off:"+String(row.id??key),name:string(row.label)??shortName(name),detail,remainingOre,status:state,...(rationale?{rationale}:{})});
- }
- return result;
+ if(value==null)return [];
+ if(!Array.isArray(value)){warnings.push("Off-catalog commitments must be an array of explicit accountant decisions. Review the stored plan.");}
+ const entries=Array.isArray(value)?value:Object.values(obj(value));
+ const records=entries.map(obj);
+ const counts=new Map<string,number>();
+ for(const row of records){const id=string(row.id);if(id)counts.set(id,(counts.get(id)??0)+1);}
+ return records.map((row,index)=>{
+   const id=string(row.id),name=string(row.name)??"Off-catalog record "+(index+1),rationale=string(row.rationale);
+   const detail=string(row.detail)??string(row.notes)??string(row.note)??rationale??"";
+   const remainingOre=typeof row.remainingOre==="number"&&Number.isSafeInteger(row.remainingOre)&&row.remainingOre>=0?row.remainingOre:null;
+   const unique=!!id&&counts.get(id)===1;
+   const reviewed=unique&&!!rationale&&!!string(row.name)&&(row.status==="firm"||row.status==="family"||row.status==="disputed"||row.status==="unknown");
+   const state:OffCatalogDebt["status"]=reviewed&&remainingOre!==null?row.status as "firm"|"family"|"disputed"|"unknown":remainingOre===null?"unknown":"unreviewed";
+   if(!reviewed||remainingOre===null)warnings.push("Off-catalog record needs review: "+name+". Supply a unique id, name, explicit status, remainingOre (integer öre) and rationale.");
+   return {id:unique?"off:"+id:"off:review:"+index,name,detail,remainingOre,status:state,...(rationale?{rationale}:{})};
+ });
 }
 export function workspaceJudgements(extras:WorkspaceExtras,month?:string):WorkspaceJudgements{
  const monthly=obj(monthlyPlan(extras,month)?.payload);
@@ -70,7 +67,7 @@ export function workspaceJudgements(extras:WorkspaceExtras,month?:string):Worksp
    commitments[key]={status:r.status,rationale,...(label?{label}:{}),...(detail?{detail}:{}),...(duplicateOf?{duplicateOf}:{}),...(r.noDueDate===true?{noDueDate:true}:{}),...(scenario(r.scenario)?{scenario:r.scenario}:{}),...(typeof r.payoffEligible==="boolean"?{payoffEligible:r.payoffEligible}:{}),...Object.fromEntries(["groupId","groupLabel","tag","subtitle","timingLabel"].flatMap(k=>string(r[k])?[[k,r[k]]]:[]))};
  }
  for(const [key,value] of Object.entries(obj(payload.assumptions))){
-   const r=obj(value),rationale=string(r.rationale);if(scenario(r.scenario)&&rationale)assumptions[key]={scenario:r.scenario,rationale};
+   const r=obj(value),rationale=string(r.rationale);if(scenario(r.scenario)&&rationale)assumptions[key]={scenario:r.scenario,rationale};else warnings.push("Assumption scenario needs an explicit rationale: "+key+".");
  }
  for(const [key,value] of Object.entries(obj(payload.groups))){const row=obj(value),rationale=string(row.rationale);if(rationale&&WORKSPACE_GROUPS.includes(row.group as SpendingGroup)&&row.group!=="Needs review")groups[key]={group:row.group as SpendingGroup,rationale};else warnings.push("Category group needs an explicit rationale: "+key+".");}
  for(const [key,value] of Object.entries(obj(payload.labels))){const row=obj(value),label=string(row.label),rationale=string(row.rationale);if(label&&rationale)labels[key]={label,rationale};}
@@ -115,6 +112,7 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  };
  const items=raw.items;
  const retained=items.filter(i=>{const id=commitmentId(i),kind=ruleStatus(id),rule=rules[id];return i.dueDate<=through&&(kind==="firm"||kind==="unreviewed")&&(!rule?.noDueDate||rule.scenario==="rent");});
+ for(const i of items.filter(i=>i.dueDate<=through&&rules[commitmentId(i)]?.noDueDate&&rules[commitmentId(i)]?.scenario!=="rent"))warnings.push("Undated commitment "+commitmentId(i)+" is not scheduled. Record an explicit dated assumption if a reserve is required.");
  const debtRows:WorkspaceDebt[]=[];
  const add=(id:string,source:WorkspaceDebt["source"],name:string,detail:string,remainingOre:number,paidOre:number,related:DueItem[])=>{
    if(remainingOre<=0)return;
@@ -158,7 +156,9 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  const warnings=[...commitments.warnings,...plan.warnings.map(w=>w.message)];
  function add(e:WorkspaceEvent){if(e.scenario)optional.push(e);else events.push(e);}
  for(const i of commitments.items){
-   const rule=commitments.rules[commitmentId(i)],scenario=rule?.scenario;
+   const rule=commitments.rules[commitmentId(i)];
+   const scenario=rule?.scenario==="csn"?undefined:rule?.scenario;
+   if(rule?.scenario==="csn")warnings.push("Outflow "+commitmentId(i)+" cannot enter an inflow scenario. Recorded payment remains on the provisional scheduled line.");
    const debt=commitments.firm.find(d=>d.id===commitmentId(i));
    add({id:commitmentId(i)+":"+i.dueDate,date:scenario==="rent"?today:i.dueDate<today?today:i.dueDate,name:rule?.label??debt?.name??shortName(i.name),detail:rule?.detail??(i.source==="bill"?[i.name,i.occurrence.bill.notes].filter(Boolean).join(" · "):[i.name,debt?.detail].filter(Boolean).join(" · ")),tag:rule?.tag??"",...(rule?.subtitle?{subtitle:rule.subtitle}:{}),...(rule?.groupId?{groupId:rule.groupId}:{}),source:i.source,amountOre:-i.amountOre,minOre:i.amountOre,maxOre:i.amountOre,due:i,...(scenario?{scenario}:{})});
  }
