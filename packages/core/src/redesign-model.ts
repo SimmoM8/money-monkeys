@@ -23,12 +23,13 @@ const obj=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"
 const string=(value:unknown)=>typeof value==="string"&&value.trim()?value:undefined;
 const scenario=(value:unknown):value is ScenarioKey=>value==="rent"||value==="csn"||value==="small";
 export function shortName(raw:string):string{
- const clean=raw.replace(/\s*\([^)]*\)/g," ").replace(/\s+/g," ").trim();
+ const clean=raw.replace(/\s*\([^)]*\)/g," ").replace(/\s+/g," ").trim().replace(/^Payday\s*[·:–-]\s*/i,"");
  const rent=clean.match(/(?:^|\s)((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+rent)(?:\s*[-–·]?\s*(part\s*\d+))?/i);
  if(rent)return rent[1]!+(rent[2]?", "+rent[2].toLowerCase():"");
  const creditor=clean.match(/^(.+?)\s+(?:inkasso|invoice|faktura|ärende|collection)\b/i);
  if(creditor){const label=creditor[1]!.trim();return label[0]!.toUpperCase()+label.slice(1);}
- return clean.replace(/\s*[-–·]\s*(?:invoice|faktura|ärende|hours|estimate|estimated|salary|wages)\b.*$/i,"").replace(/\s+\d{7,}\b/g,"").trim()||raw;
+ const label=clean.replace(/\s*[-–·:]\s*(?:invoice|faktura|ärende|hours|estimate|estimated|salary|wages|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:hours|salary|wages))\b.*$/i,"").replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:hours|salary|wages)\b.*$/i,"").replace(/\s+\d{7,}\b/g,"").trim()||raw;
+ return label;
 }
 export function shortDetail(raw:string):string {
  const text=raw.trim();return text.length<=68&&!/\b(?:bankgiro|ärende|reference number)\b/i.test(text)?text:"";
@@ -48,15 +49,16 @@ function readOffCatalog(value:unknown,warnings:string[]):OffCatalogDebt[]{
    const row=obj(value),name=string(row.name)??string(row.creditor)??string(row.label)??string(row.lender)??string(row.title)??(!/^\d+$/.test(key)?key:undefined);
    if(!name){warnings.push("An off-catalog debt has no readable name; review the stored plan.");continue;}
    const detail=string(row.notes)??string(row.note)??string(row.detail)??string(row.rationale)??string(row.description)??"";
-   const kind=[row.status,row.kind,row.type,row.category,row.classification,row.confidence,detail].filter(v=>typeof v==="string").join(" ").toLowerCase();
+   const kind=[row.status,row.kind,row.type,row.category,row.classification,row.confidence].filter(v=>typeof v==="string").join(" ").toLowerCase();
+   const context=kind+" "+detail.toLowerCase();
    let remainingOre:number|null=null;
-   for(const k of ["remaining_ore","remainingOre","remainingBalanceOre","remaining_balance_ore","balance_ore","balanceOre","amount_ore","amountOre","total_ore","totalOre","owedOre","principalOre"]){const v=row[k];if(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0){remainingOre=v;break;}}
-   if(remainingOre===null)for(const k of ["remainingSek","remaining_sek","balanceSek","balance_sek","amountSek","amount_sek","totalSek","total_sek","owedSek","principalSek","amount","balance"]){
-     const v=row[k];if((k==="amount"||k==="balance")&&!(row.currency==="SEK"||typeof v==="string"&&/kr|SEK/i.test(v)))continue;
+   for(const k of ["remaining_ore","remainingOre","remainingBalanceOre","remaining_balance_ore","balance_ore","balanceOre","amount_ore","amountOre","total_ore","totalOre","owedOre","principalOre","outstandingOre","outstanding_ore","balanceRemainingOre"]){const v=row[k];if(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0){remainingOre=v;break;}}
+   if(remainingOre===null)for(const k of ["remainingSek","remaining_sek","balanceSek","balance_sek","amountSek","amount_sek","totalSek","total_sek","owedSek","principalSek","outstandingSek","outstanding_sek","remainingBalanceSek","amount","balance","remaining","total"]){
+     const v=row[k];if((["amount","balance","remaining","total"].includes(k))&&!(row.currency==="SEK"||row.unit==="SEK"||typeof v==="string"&&/kr|SEK/i.test(v)))continue;
      const clean=String(v??"").replace(/\s|kr|SEK/gi,"").replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(clean))continue;
      const [whole,fraction=""]=clean.split("."),n=BigInt(whole!)*100n+BigInt(fraction.padEnd(2,"0"));if(n<=BigInt(Number.MAX_SAFE_INTEGER)){remainingOre=Number(n);break;}
    }
-   const state=row.family===true||row.isFamily===true||/\bfamily\b|\bprivate loan\b/.test(kind)?"family":/disput|on hold|contested/.test(kind)?"disputed":remainingOre===null||/unknown|estimated|uncertain/.test(kind)?"unknown":"firm";
+   const state=row.family===true||row.isFamily===true||/\bfamily\b|\bprivate loan\b/.test(context)?"family":/disput|on hold|contested/.test(kind)||row.disputed===true?"disputed":remainingOre===null||/unknown|estimated|uncertain/.test(kind)?"unknown":"firm";
    if(remainingOre===null)warnings.push("Off-catalog balance unavailable for "+shortName(name)+". Supply an explicit integer öre or SEK amount.");
    result.push({id:"off:"+String(row.id??key),name:shortName(name),detail,remainingOre,status:state});
  }
@@ -82,17 +84,20 @@ export function workspaceNote(extras:WorkspaceExtras,page:string,month?:string){
  const plan=latestPlan(extras.plans,"workspace:"+page+(month?":"+month:""))??latestPlan(extras.plans,"workspace:"+page);
  const note=extras.notes.filter(n=>n.author==="grok"&&n.entity_id===null&&n.entity_type===null).sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];
  const relevant=monthlyPlan(extras,month);
- const pageNote=obj(obj(relevant?.payload).notes)[page]??obj(relevant?.payload)[page+"Note"];
+ const pageNote=obj(obj(relevant?.payload).notes)[page]??obj(relevant?.payload)[page+"Note"]??obj(obj(relevant?.payload).accountantNotes)[page];
  if(!plan&&typeof pageNote==="string"&&pageNote.trim())return {body:pageNote,updatedAt:String(relevant?.updated_at)};
- const row=plan??note??relevant;
+ const row=plan??relevant??note;
  return row&&typeof row.body==="string"&&row.body.trim()?{body:row.body,updatedAt:String(row.updated_at)}:null;
 }
 export type WorkspaceDebt={id:string;name:string;detail:string;remainingOre:number;paidOre:number;dueOre:number;date:string|null;status:CommitmentStatus;source:"bill"|"debt"|"obligation"|"off";items:DueItem[];rationale?:string};
 const commitmentId=(item:DueItem)=>item.source+":"+item.id;
 function obligationName(snapshot:FinanceSnapshot,id:string,kind:string,period:string|null){
- const purchases=snapshot.obligationRecords?.lines.filter(l=>l.obligation_id===id&&l.kind==="purchase"&&l.amount_ore>0)??[];
+ const purchases=snapshot.obligationRecords?.lines?.filter(l=>l.obligation_id===id&&l.kind==="purchase"&&l.amount_ore>0)??[];
  const candidates=purchases.length?purchases:snapshot.obligationLines.filter(l=>l.obligation_id===id&&l.amount_ore>0);
  const merchants=[...new Set(candidates.map(l=>shortName(l.merchant)).filter(n=>n&&!/^klarna$/i.test(n)))];
+ const record=snapshot.obligationRecords?.obligations?.find(o=>o.id===id);
+ const noteMerchant=record?.note.match(/(?:merchant|retailer|store|purchase from)\s*[:=]?\s*([^.;\n,()]+)/i)?.[1]?.trim();
+ if(kind==="klarna_payment_plan"&&merchants.length===0&&noteMerchant)return shortName(noteMerchant)+" payment plan";
  return kind==="klarna_monthly_invoice"?"Klarna invoice "+(period??"").slice(0,7):merchants.length===1?merchants[0]!+(kind==="klarna_payment_plan"?" payment plan":""):kind==="klarna_payment_plan"?(merchants.length?merchants.join(" / ")+" plan":"Klarna plan · "+id.slice(0,6)):"Klarna purchase";
 }
 export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,through:string,judgements:WorkspaceJudgements){
@@ -127,19 +132,20 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  const add=(id:string,source:WorkspaceDebt["source"],name:string,detail:string,remainingOre:number,paidOre:number,related:DueItem[])=>{
    if(remainingOre<=0)return;
    const rule=rules[id],kind=ruleStatus(id),scheduled=rule?.noDueDate||kind!=="firm"?[]:related;
-   debtRows.push({id,source,name:rule?.label??shortName(name),detail:rule?.detail??detail,remainingOre,paidOre,dueOre:Math.min(remainingOre,sumOre(scheduled.filter(i=>i.dueDate<=monthEnd).map(i=>i.amountOre))),date:scheduled[0]?.dueDate??null,status:kind,items:scheduled,...(rule?.rationale?{rationale:rule.rationale}:{})});
+   const conditionalRent=/rent, part 2/i.test(shortName(name))&&/when CSN pays|until CSN pays|after CSN/i.test(detail);
+   debtRows.push({id,source,name:rule?.label??shortName(name),detail:rule?.detail??detail,remainingOre,paidOre,dueOre:conditionalRent?0:Math.min(remainingOre,sumOre(scheduled.filter(i=>i.dueDate<=monthEnd).map(i=>i.amountOre))),date:scheduled[0]?.dueDate??null,status:kind,items:scheduled,...(rule?.rationale?{rationale:rule.rationale}:{})});
  };
- for(const d of snapshot.debts)add("debt:"+d.id,"debt",d.creditor,d.notes??"Recorded debt",d.remaining_balance_ore,Math.max(0,d.original_amount_ore-d.remaining_balance_ore),items.filter(i=>i.source==="debt"&&i.id===d.id));
+ for(const d of snapshot.debts)add("debt:"+d.id,"debt",string(obj(d.metadata).short_label)??string(obj(d.metadata).display_name)??d.creditor,d.notes??"Recorded debt",d.remaining_balance_ore,Math.max(0,d.original_amount_ore-d.remaining_balance_ore),items.filter(i=>i.source==="debt"&&i.id===d.id));
  for(const o of obligations){
    const paid=sumOre((snapshot.planning?.settlements??[]).filter(s=>s.obligation_id===o.id).map(s=>s.amount_ore));
-   add("obligation:"+o.id,"obligation",obligationName(snapshot,o.id,o.kind,o.period_end),o.kind==="klarna_payment_plan"?"Payment plan":"Recorded obligation",Math.max(0,o.total_ore-paid),paid,items.filter(i=>i.source==="obligation"&&i.id===o.id));
+   add("obligation:"+o.id,"obligation",obligationName(snapshot,o.id,o.kind,o.period_end),snapshot.obligationRecords?.obligations?.find(row=>row.id===o.id)?.note??(o.kind==="klarna_payment_plan"?"Payment plan":"Recorded obligation"),Math.max(0,o.total_ore-paid),paid,items.filter(i=>i.source==="obligation"&&i.id===o.id));
  }
  // A future recurring bill is a forecast commitment, not an already outstanding debt.
  for(const b of snapshot.bills){
    const related=items.filter(i=>i.source==="bill"&&i.id===b.id&&i.dueDate<=today);
    const oneOff=items.filter(i=>i.source==="bill"&&i.id===b.id&&b.recurrence==="none"&&i.dueDate<=monthEnd);
    const owing=related.length?related:oneOff;
-   add("bill:"+b.id,"bill",b.title,b.notes??"Unpaid bill",sumOre(owing.map(i=>i.amountOre)),sumOre(owing.map(i=>i.source==="bill"?i.occurrence.paidOre:0)),owing);
+   add("bill:"+b.id,"bill",string(obj(b.metadata).short_label)??string(obj(b.metadata).display_name)??b.title,b.notes??"Unpaid bill",sumOre(owing.map(i=>i.amountOre)),sumOre(owing.map(i=>i.source==="bill"?i.occurrence.paidOre:0)),owing);
  }
  for(const d of judgements.offCatalog){
    if(d.remainingOre===null||d.remainingOre===0)continue;
@@ -168,7 +174,7 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  for(const i of commitments.items){
    const rule=commitments.rules[commitmentId(i)],scenario=rule?.scenario??(i.source==="subscription"?"small":undefined);
    const debt=commitments.firm.find(d=>d.id===commitmentId(i));
-   add({id:commitmentId(i)+":"+i.dueDate,date:i.dueDate<today?today:i.dueDate,name:rule?.label??debt?.name??shortName(i.name),detail:rule?.detail??(i.source==="bill"?i.occurrence.bill.notes??i.name:i.name),tag:i.source==="debt"?"collector":i.source==="obligation"&&/plan/i.test(debt?.name??"")?"plan":/rent/i.test(i.name)?"rent":"",source:i.source,amountOre:-i.amountOre,minOre:i.amountOre,maxOre:i.amountOre,due:i,...(scenario?{scenario}:{})});
+   add({id:commitmentId(i)+":"+i.dueDate,date:scenario==="rent"?today:i.dueDate<today?today:i.dueDate,name:rule?.label??debt?.name??shortName(i.name),detail:rule?.detail??(i.source==="bill"?[i.name,i.occurrence.bill.notes].filter(Boolean).join(" · "):[i.name,debt?.detail].filter(Boolean).join(" · ")),tag:i.source==="debt"?"collector":i.source==="obligation"&&/plan/i.test(debt?.name??"")?"plan":/rent/i.test(i.name)?"rent":"",source:i.source,amountOre:-i.amountOre,minOre:i.amountOre,maxOre:i.amountOre,due:i,...(scenario?{scenario}:{})});
  }
  for(let month=today.slice(0,7);month<=through.slice(0,7);month=shiftMonth(month,1)){
    for(const s of snapshot.income){
