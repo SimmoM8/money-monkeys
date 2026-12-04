@@ -3,7 +3,7 @@
 ## 2.8.0 — Four-page desktop and web workspace
 - Replace the primary navigation with Home, Spending, Forecast and Debts, with prototype-style charts, expandable timelines, scenario controls, category filtering and a local payoff planner.
 - Retain all original management screens in a quiet secondary menu. Bundle licensed Inter and Sora for offline desktop/web use.
-- Project from the existing owner snapshot, explicit accountant assumptions and stored workspace plan judgements. Separate possible income from scheduled cash; disclose missing dates and evidence. Keep transfer/settlement accounting distinct from debt repayments and true spending.
+- Project only from recorded accountant decisions and known facts. Missing classifications, cash-account scope, duplicate relationships and scenario assignments are flagged, not inferred from free text or category names. Separate cash movements from economic consumption.
 - No new database migration; depends on v2.7.0 accurate-spend. Native mobile layout unchanged.
 
 ## 2.7.0 — Accurate economic spend and income
