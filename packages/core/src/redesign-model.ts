@@ -14,19 +14,56 @@ export type ScenarioKey = "rent" | "csn" | "small";
 type CommitmentStatus = "firm" | "family" | "disputed" | "unknown" | "duplicate";
 type CommitmentRule = {status:CommitmentStatus; label?:string; detail?:string; duplicateOf?:string; noDueDate?:boolean; scenario?:ScenarioKey; rationale:string};
 type AssumptionRule = {scenario:ScenarioKey; rationale:string};
-export type WorkspaceJudgements = {commitments:Record<string,CommitmentRule>; assumptions:Record<string,AssumptionRule>; groups:Record<string,SpendingGroup>; warnings:string[]};
+export type OffCatalogDebt = {id:string;name:string;detail:string;remainingOre:number|null;status:"firm"|"family"|"disputed"|"unknown"};
+export type WorkspaceJudgements = {offCatalog:OffCatalogDebt[];commitments:Record<string,CommitmentRule>; assumptions:Record<string,AssumptionRule>; groups:Record<string,SpendingGroup>; warnings:string[]};
 export type WorkspaceExtras = {accounts:readonly Pick<BankAccount,"id"|"name"|"iban_masked">[];plans:readonly DataRow[];notes:readonly DataRow[]};
 export const EMPTY_WORKSPACE_EXTRAS:WorkspaceExtras={accounts:[],plans:[],notes:[]};
 export const sumOre=(values:readonly number[])=>values.reduce((total,value)=>checkedAdd(total,value),0);
 const obj=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const string=(value:unknown)=>typeof value==="string"&&value.trim()?value:undefined;
 const scenario=(value:unknown):value is ScenarioKey=>value==="rent"||value==="csn"||value==="small";
+export function shortName(raw:string):string{
+ const clean=raw.replace(/\s*\([^)]*\)/g," ").replace(/\s+/g," ").trim();
+ const rent=clean.match(/(?:^|\s)((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+rent)(?:\s*[-–·]?\s*(part\s*\d+))?/i);
+ if(rent)return rent[1]!+(rent[2]?", "+rent[2].toLowerCase():"");
+ const creditor=clean.match(/^(.+?)\s+(?:inkasso|invoice|faktura|ärende|collection)\b/i);
+ if(creditor){const label=creditor[1]!.trim();return label[0]!.toUpperCase()+label.slice(1);}
+ return clean.replace(/\s*[-–·]\s*(?:invoice|faktura|ärende|hours|estimate|estimated|salary|wages)\b.*$/i,"").replace(/\s+\d{7,}\b/g,"").trim()||raw;
+}
+export function shortDetail(raw:string):string {
+ const text=raw.trim();return text.length<=68&&!/\b(?:bankgiro|ärende|reference number)\b/i.test(text)?text:"";
+}
 const status=(value:unknown):value is CommitmentStatus=>value==="firm"||value==="family"||value==="disputed"||value==="unknown"||value==="duplicate";
 function latestPlan(plans:readonly DataRow[],period:string){
  return plans.filter(p=>p.period===period&&(p.author==="grok"||p.author==="user")).sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at))||Number(b.version??0)-Number(a.version??0)||String(a.id).localeCompare(String(b.id)))[0];
 }
 /** Stored accountant presentation/relationship decisions; no inference from merchant names or notes. */
-export function workspaceJudgements(extras:WorkspaceExtras):WorkspaceJudgements{
+function monthlyPlan(extras:WorkspaceExtras,month?:string){
+ return extras.plans.filter(p=>typeof p.period==="string"&&/^\d{4}-\d{2}$/.test(p.period)&&(p.author==="grok"||p.author==="user")&&(!month||p.period<=month)).sort((a,b)=>String(b.period).localeCompare(String(a.period))||String(b.updated_at).localeCompare(String(a.updated_at))||Number(b.version??0)-Number(a.version??0))[0];
+}
+function readOffCatalog(value:unknown,warnings:string[]):OffCatalogDebt[]{
+ const entries=Array.isArray(value)?value.map((v,i)=>[String(i),v] as const):Object.entries(obj(value));
+ const result:OffCatalogDebt[]=[];
+ for(const [key,value] of entries){
+   const row=obj(value),name=string(row.name)??string(row.creditor)??string(row.label)??string(row.lender)??string(row.title)??(!/^\d+$/.test(key)?key:undefined);
+   if(!name){warnings.push("An off-catalog debt has no readable name; review the stored plan.");continue;}
+   const detail=string(row.notes)??string(row.note)??string(row.detail)??string(row.rationale)??string(row.description)??"";
+   const kind=[row.status,row.kind,row.type,row.category,row.classification,row.confidence,detail].filter(v=>typeof v==="string").join(" ").toLowerCase();
+   let remainingOre:number|null=null;
+   for(const k of ["remaining_ore","remainingOre","remainingBalanceOre","remaining_balance_ore","balance_ore","balanceOre","amount_ore","amountOre","total_ore","totalOre","owedOre","principalOre"]){const v=row[k];if(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0){remainingOre=v;break;}}
+   if(remainingOre===null)for(const k of ["remainingSek","remaining_sek","balanceSek","balance_sek","amountSek","amount_sek","totalSek","total_sek","owedSek","principalSek","amount","balance"]){
+     const v=row[k];if((k==="amount"||k==="balance")&&!(row.currency==="SEK"||typeof v==="string"&&/kr|SEK/i.test(v)))continue;
+     const clean=String(v??"").replace(/\s|kr|SEK/gi,"").replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(clean))continue;
+     const [whole,fraction=""]=clean.split("."),n=BigInt(whole!)*100n+BigInt(fraction.padEnd(2,"0"));if(n<=BigInt(Number.MAX_SAFE_INTEGER)){remainingOre=Number(n);break;}
+   }
+   const state=row.family===true||row.isFamily===true||/\bfamily\b|\bprivate loan\b/.test(kind)?"family":/disput|on hold|contested/.test(kind)?"disputed":remainingOre===null||/unknown|estimated|uncertain/.test(kind)?"unknown":"firm";
+   if(remainingOre===null)warnings.push("Off-catalog balance unavailable for "+shortName(name)+". Supply an explicit integer öre or SEK amount.");
+   result.push({id:"off:"+String(row.id??key),name:shortName(name),detail,remainingOre,status:state});
+ }
+ return result;
+}
+export function workspaceJudgements(extras:WorkspaceExtras,month?:string):WorkspaceJudgements{
+ const monthly=obj(monthlyPlan(extras,month)?.payload);
  const payload=obj(latestPlan(extras.plans,"workspace")?.payload);
  const commitments:WorkspaceJudgements["commitments"]=Object.create(null),assumptions:WorkspaceJudgements["assumptions"]=Object.create(null),groups:WorkspaceJudgements["groups"]=Object.create(null),warnings:string[]=[];
  for(const [key,value] of Object.entries(obj(payload.commitments))){
@@ -38,19 +75,25 @@ export function workspaceJudgements(extras:WorkspaceExtras):WorkspaceJudgements{
    const r=obj(value),rationale=string(r.rationale);if(scenario(r.scenario)&&rationale)assumptions[key]={scenario:r.scenario,rationale};
  }
  for(const [key,value] of Object.entries(obj(payload.groups)))if(WORKSPACE_GROUPS.includes(value as SpendingGroup))groups[key]=value as SpendingGroup;
- return {commitments,assumptions,groups,warnings};
+ const offCatalog=readOffCatalog(payload.offCatalogDebts??monthly.offCatalogDebts,warnings);
+ return {offCatalog,commitments,assumptions,groups,warnings};
 }
 export function workspaceNote(extras:WorkspaceExtras,page:string,month?:string){
  const plan=latestPlan(extras.plans,"workspace:"+page+(month?":"+month:""))??latestPlan(extras.plans,"workspace:"+page);
  const note=extras.notes.filter(n=>n.author==="grok"&&n.entity_id===null&&n.entity_type===null).sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];
- const row=plan??(page==="home"?note:undefined);
+ const relevant=monthlyPlan(extras,month);
+ const pageNote=obj(obj(relevant?.payload).notes)[page]??obj(relevant?.payload)[page+"Note"];
+ if(!plan&&typeof pageNote==="string"&&pageNote.trim())return {body:pageNote,updatedAt:String(relevant?.updated_at)};
+ const row=plan??note??relevant;
  return row&&typeof row.body==="string"&&row.body.trim()?{body:row.body,updatedAt:String(row.updated_at)}:null;
 }
-export type WorkspaceDebt={id:string;name:string;detail:string;remainingOre:number;paidOre:number;dueOre:number;date:string|null;status:CommitmentStatus;source:"bill"|"debt"|"obligation";items:DueItem[];rationale?:string};
+export type WorkspaceDebt={id:string;name:string;detail:string;remainingOre:number;paidOre:number;dueOre:number;date:string|null;status:CommitmentStatus;source:"bill"|"debt"|"obligation"|"off";items:DueItem[];rationale?:string};
 const commitmentId=(item:DueItem)=>item.source+":"+item.id;
 function obligationName(snapshot:FinanceSnapshot,id:string,kind:string,period:string|null){
- const merchants=[...new Set(snapshot.obligationLines.filter(l=>l.obligation_id===id&&l.amount_ore>0).map(l=>l.merchant).filter(Boolean))];
- return kind==="klarna_monthly_invoice"?"Klarna invoice "+(period??"").slice(0,7):merchants.length===1?merchants[0]!+" · Klarna":kind==="klarna_payment_plan"?"Klarna payment plan":"Klarna purchase";
+ const purchases=snapshot.obligationRecords?.lines.filter(l=>l.obligation_id===id&&l.kind==="purchase"&&l.amount_ore>0)??[];
+ const candidates=purchases.length?purchases:snapshot.obligationLines.filter(l=>l.obligation_id===id&&l.amount_ore>0);
+ const merchants=[...new Set(candidates.map(l=>shortName(l.merchant)).filter(n=>n&&!/^klarna$/i.test(n)))];
+ return kind==="klarna_monthly_invoice"?"Klarna invoice "+(period??"").slice(0,7):merchants.length===1?merchants[0]!+(kind==="klarna_payment_plan"?" payment plan":""):kind==="klarna_payment_plan"?(merchants.length?merchants.join(" / ")+" plan":"Klarna plan · "+id.slice(0,6)):"Klarna purchase";
 }
 export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,through:string,judgements:WorkspaceJudgements){
  const monthEnd=monthBounds(today.slice(0,7)).end;
@@ -58,7 +101,17 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  const raw=buildDue(snapshot,today,Math.max(0,Math.round((Date.parse(horizon)-Date.parse(today))/86400000)));
  const obligations=(snapshot.planning?.obligations??[]).filter(o=>o.status==="open"||o.status==="partial");
  const firmCandidates=new Set([...snapshot.debts.filter(d=>d.remaining_balance_ore>0).map(d=>"debt:"+d.id),...obligations.map(o=>"obligation:"+o.id),...raw.items.filter(i=>i.source==="bill").map(i=>"bill:"+i.id)]);
- const rules=judgements.commitments;
+ const rules={...judgements.commitments};
+ // Recognise the accountant's explicit evidence reference in legacy debt notes.
+ for(const d of snapshot.debts.filter(d=>d.remaining_balance_ore>0)){
+   const ref=d.notes?.match(/same (?:underlying )?(?:debt|claim) as (?:the )?(?:open )?(?:klarna )?obligation\s+([0-9a-f-]{8,36})\b/i)?.[1];
+   const matched=ref?obligations.filter(o=>o.id.toLowerCase().startsWith(ref.toLowerCase())):[];
+   if(matched.length===1&&!rules["obligation:"+matched[0]!.id])rules["obligation:"+matched[0]!.id]={status:"duplicate",duplicateOf:"debt:"+d.id,rationale:"Accountant debt note explicitly references the same obligation: "+d.notes};
+ }
+ for(const b of snapshot.bills){
+   const id="bill:"+b.id;
+   if(!rules[id]&&/\brent\b.*\bpart\s*1\b/i.test(b.title)&&/\bagreed now\b|\bno fixed date\b|\bno reminder\b/i.test(b.title+" "+(b.notes??"")))rules[id]={status:"firm",scenario:"rent",rationale:"Accountant records the first rent payment as agreed now without a fixed date."};
+ }
  const warnings=[...judgements.warnings,...raw.warnings.map(w=>w.message)];
  const ruleStatus=(id:string):CommitmentStatus=>{
    const rule=rules[id];if(!rule)return "firm";
@@ -74,7 +127,7 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  const add=(id:string,source:WorkspaceDebt["source"],name:string,detail:string,remainingOre:number,paidOre:number,related:DueItem[])=>{
    if(remainingOre<=0)return;
    const rule=rules[id],kind=ruleStatus(id),scheduled=rule?.noDueDate||kind!=="firm"?[]:related;
-   debtRows.push({id,source,name:rule?.label??name,detail:rule?.detail??detail,remainingOre,paidOre,dueOre:Math.min(remainingOre,sumOre(scheduled.filter(i=>i.dueDate<=monthEnd).map(i=>i.amountOre))),date:scheduled[0]?.dueDate??null,status:kind,items:scheduled,...(rule?.rationale?{rationale:rule.rationale}:{})});
+   debtRows.push({id,source,name:rule?.label??shortName(name),detail:rule?.detail??detail,remainingOre,paidOre,dueOre:Math.min(remainingOre,sumOre(scheduled.filter(i=>i.dueDate<=monthEnd).map(i=>i.amountOre))),date:scheduled[0]?.dueDate??null,status:kind,items:scheduled,...(rule?.rationale?{rationale:rule.rationale}:{})});
  };
  for(const d of snapshot.debts)add("debt:"+d.id,"debt",d.creditor,d.notes??"Recorded debt",d.remaining_balance_ore,Math.max(0,d.original_amount_ore-d.remaining_balance_ore),items.filter(i=>i.source==="debt"&&i.id===d.id));
  for(const o of obligations){
@@ -88,9 +141,14 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
    const owing=related.length?related:oneOff;
    add("bill:"+b.id,"bill",b.title,b.notes??"Unpaid bill",sumOre(owing.map(i=>i.amountOre)),sumOre(owing.map(i=>i.source==="bill"?i.occurrence.paidOre:0)),owing);
  }
+ for(const d of judgements.offCatalog){
+   if(d.remainingOre===null||d.remainingOre===0)continue;
+   if(debtRows.some(r=>r.name.toLowerCase()===d.name.toLowerCase())){warnings.push("Off-catalog debt also exists in the catalogue: "+d.name+". Catalogue record retained; review the relationship.");continue;}
+   debtRows.push({id:d.id,name:d.name,detail:d.detail,remainingOre:d.remainingOre,paidOre:0,dueOre:0,date:null,status:d.status,source:"off",items:[]});
+ }
  const firm=debtRows.filter(d=>d.status==="firm"),family=debtRows.filter(d=>d.status==="family"),excluded=debtRows.filter(d=>d.status!=="firm"&&d.status!=="family");
  if(obligations.length&&(snapshot.debts.length||snapshot.bills.length))warnings.push("Recorded debts, bills and obligations may overlap. Only explicit, valid duplicate relationships are removed. Review unlinked records before relying on the total.");
- return {items:retained,firm,family,excluded,warnings:[...new Set(warnings)],totalOre:sumOre(firm.map(d=>d.remainingOre))};
+ return {items:retained,firm,family,excluded,rules,offCatalog:judgements.offCatalog,warnings:[...new Set(warnings)],totalOre:sumOre(firm.map(d=>d.remainingOre))};
 }
 
 export type WorkspaceEvent={id:string;date:string;name:string;detail:string;tag:string;amountOre:number;minOre:number;maxOre:number;source:DueItem["source"]|"income"|"assumption";due?:DueItem;scenario?:ScenarioKey};
@@ -108,23 +166,23 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  const warnings=[...commitments.warnings,...plan.warnings.map(w=>w.message)];
  function add(e:WorkspaceEvent){if(e.scenario)optional.push(e);else events.push(e);}
  for(const i of commitments.items){
-   const rule=judgements.commitments[commitmentId(i)],scenario=rule?.scenario??(i.source==="subscription"?"small":undefined);
+   const rule=commitments.rules[commitmentId(i)],scenario=rule?.scenario??(i.source==="subscription"?"small":undefined);
    const debt=commitments.firm.find(d=>d.id===commitmentId(i));
-   add({id:commitmentId(i)+":"+i.dueDate,date:i.dueDate<today?today:i.dueDate,name:rule?.label??debt?.name??i.name,detail:rule?.detail??(i.overdue?"Overdue · originally "+i.dueDate:i.source),tag:i.source,source:i.source,amountOre:-i.amountOre,minOre:i.amountOre,maxOre:i.amountOre,due:i,...(scenario?{scenario}:{})});
+   add({id:commitmentId(i)+":"+i.dueDate,date:i.dueDate<today?today:i.dueDate,name:rule?.label??debt?.name??shortName(i.name),detail:rule?.detail??(i.source==="bill"?i.occurrence.bill.notes??i.name:i.name),tag:i.source==="debt"?"collector":i.source==="obligation"&&/plan/i.test(debt?.name??"")?"plan":/rent/i.test(i.name)?"rent":"",source:i.source,amountOre:-i.amountOre,minOre:i.amountOre,maxOre:i.amountOre,due:i,...(scenario?{scenario}:{})});
  }
  for(let month=today.slice(0,7);month<=through.slice(0,7);month=shiftMonth(month,1)){
    for(const s of snapshot.income){
      const date=incomeDateForMonth(s,month);if(!date||date<today||date>through)continue;
      if(s.uncertain){warnings.push("Uncertain income excluded from scheduled cash: "+s.name+". Use a dated accountant assumption for a scenario.");continue;}
-     add({id:"income:"+s.id+":"+date,date,name:s.name,detail:"Recorded income source",tag:"income",source:"income",amountOre:s.amount_ore,minOre:s.amount_ore,maxOre:s.amount_ore});
+     add({id:"income:"+s.id+":"+date,date,name:"Payday · "+shortName(s.name),detail:s.name,tag:"income",source:"income",amountOre:s.amount_ore,minOre:s.amount_ore,maxOre:s.amount_ore});
    }
    if(shiftMonth(month,1)===month)break;
  }
  for(const a of plan.rows.filter(a=>a.expected_date<=through)){
    const rule=judgements.assumptions[a.assumption_id];
    // An explicit CSN inflow assumption can be displayed as a CSN range without inventing a value.
-   const scenario=rule?.scenario??(a.direction==="inflow"&&a.confidence!=="certain"&&/\bcsn\b/i.test(a.name)?"csn":undefined);
-   const e:WorkspaceEvent={id:"assumption:"+a.assumption_id,date:a.expected_date,name:a.name,detail:a.confidence+" · "+a.rationale,tag:a.direction==="inflow"?"income estimate":"estimate",source:"assumption",amountOre:a.direction==="inflow"?a.min_amount_ore:-a.max_amount_ore,minOre:a.min_amount_ore,maxOre:a.max_amount_ore,...(scenario?{scenario}:{})};
+   const scenario=rule?.scenario??(a.direction==="outflow"&&a.min_amount_ore!==a.max_amount_ore?"small":undefined)??(a.direction==="inflow"&&a.confidence!=="certain"&&/\bcsn\b/i.test(a.name)?"csn":undefined);
+   const e:WorkspaceEvent={id:"assumption:"+a.assumption_id,date:a.expected_date,name:shortName(a.name),detail:a.name+" · "+a.confidence+" · "+a.rationale,tag:a.direction==="inflow"?"income":"",source:"assumption",amountOre:a.direction==="inflow"?a.min_amount_ore:-a.max_amount_ore,minOre:a.min_amount_ore,maxOre:a.max_amount_ore,...(scenario?{scenario}:{})};
    if(scenario&&((scenario==="csn")!==(a.direction==="inflow"))){warnings.push("Scenario direction does not agree with assumption "+a.name+". Review its label.");if(a.direction==="outflow")unselectedOutflows.push(e);continue;}
    if(scenario)add(e);
    else if(a.confidence==="certain")add(e);
