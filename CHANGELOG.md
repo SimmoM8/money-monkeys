@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.0 — In-app updater and automatic macOS releases
+- Check for signed desktop updates on launch and every six hours; offer one-click download, verification, installation and restart, with progress, retry and Later.
+- Add manual update checks and the installed version to Manage; web and development builds do not run the updater.
+- Publish universal macOS app and DMG releases automatically on new versions merged to main, including signed updater archives and both Mac architectures in latest.json. Commit generated pnpm and Cargo lockfiles.
+- No database migration or native mobile UI change.
+
 ## 2.8.0 — Four-page desktop and web workspace
 - Replace the primary navigation with Home, Spending, Forecast and Debts, with prototype-style charts, expandable timelines, scenario controls, category filtering and a local payoff planner.
 - Retain all original management screens in a quiet secondary menu. Bundle licensed Inter and Sora for offline desktop/web use.

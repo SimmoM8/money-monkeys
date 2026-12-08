@@ -28,6 +28,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: node --test scripts/release-macos.test.mjs
       - name: Test Edge helpers
         run: node --experimental-transform-types --test supabase/functions/_shared/*.test.mjs
       - run: pnpm typecheck
