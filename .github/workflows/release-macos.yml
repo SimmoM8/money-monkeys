@@ -128,6 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           folder=$(mktemp -d)
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets > "$folder/release.json"
+          # REST returns numeric asset IDs (gh release view may return GraphQL IDs).
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{isDraft: .draft, isPrerelease: .prerelease, tagName: .tag_name, assets: [.assets[] | {id, name}]}' > "$folder/release.json"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$folder" --pattern latest.json --pattern '*.app.tar.gz.sig'
           node scripts/release-macos.mjs verify "$folder" "$TAG" "$GITHUB_REPOSITORY"

@@ -45,11 +45,27 @@ export function verifyReleaseManifest(release, manifest, tag, repository, readSi
       throw Error("Missing signed updater for " + platform);
     }
     const url = new URL(entry.url);
+    if (!/^https:\/\/(?:github\.com|api\.github\.com)\//i.test(entry.url) ||
+        /[\s\\?#]/.test(entry.url) || url.username || url.password) throw Error("Unexpected updater URL");
+
     const prefix = "/" + repository + "/releases/download/" + tag + "/";
-    if (url.origin !== "https://github.com" || url.username || url.password || url.search || url.hash ||
-        !url.pathname.toLowerCase().startsWith(prefix.toLowerCase())) throw Error("Unexpected updater URL");
-    const archive = decodeURIComponent(url.pathname.slice(prefix.length));
-    if (archive !== basename(archive) || !archive.endsWith(".app.tar.gz") || !names.has(archive) || !names.has(archive + ".sig")) {
+    const apiPrefix = "/repos/" + repository + "/releases/assets/";
+    let archive;
+    if (url.origin === "https://github.com" &&
+        url.pathname.toLowerCase().startsWith(prefix.toLowerCase())) {
+      archive = decodeURIComponent(url.pathname.slice(prefix.length));
+    } else if (url.origin === "https://api.github.com" &&
+        url.pathname.toLowerCase().startsWith(apiPrefix.toLowerCase())) {
+      const id = url.pathname.slice(apiPrefix.length);
+      if (!/^[1-9]\d*$/.test(id)) throw Error("Unexpected updater URL");
+      // Resolve only against this tag's release assets, never an arbitrary repository asset.
+      const matches = release.assets.filter(asset => String(asset.id) === id);
+      if (matches.length !== 1) throw Error("Unknown or ambiguous updater asset ID: " + id);
+      archive = matches[0].name;
+    } else {
+      throw Error("Unexpected updater URL");
+    }
+    if (typeof archive !== "string" || archive !== basename(archive) || !archive.endsWith(".app.tar.gz") || !names.has(archive) || !names.has(archive + ".sig")) {
       throw Error("Missing archive or signature asset");
     }
     if (readSignature(archive + ".sig").trim() !== entry.signature.trim()) throw Error("Updater signature does not match uploaded signature");

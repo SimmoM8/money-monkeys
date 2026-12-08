@@ -36,3 +36,57 @@ test("verify both platform entries, matching signatures and published assets", (
   const other = "Other.app.tar.gz";
   assert.throws(() => verify({ ...release, assets: [...release.assets, { name: other }, { name: other + ".sig" }] }, { ...manifest, platforms: { ...manifest.platforms, "darwin-x86_64": { ...entry, url: entry.url.replace(archive, other) } } }), /same signed universal archive/);
 });
+
+test("verify API asset URLs against the assets of this published release", () => {
+  const repository = "Example/test";
+  const tag = "v2.9.0";
+  const archive = "Example_universal.app.tar.gz";
+  const base = "https://api.github.com/repos/" + repository + "/releases/assets/";
+  const signature = "synthetic-signature";
+  const release = {
+    tagName: tag, isDraft: false, isPrerelease: false,
+    assets: [
+      { id: 101, name: archive },
+      { id: 102, name: archive + ".sig" },
+      { id: 103, name: "Example.dmg" },
+      { id: 104, name: "latest.json" },
+    ],
+  };
+  const manifest = (arm = base + "101", intel = arm, intelSignature = signature) => ({
+    version: tag.slice(1),
+    platforms: {
+      "darwin-aarch64": { url: arm, signature },
+      "darwin-x86_64": { url: intel, signature: intelSignature },
+    },
+  });
+  const verify = (m = manifest(), r = release, uploaded = signature) =>
+    verifyReleaseManifest(r, m, tag, repository, name => {
+      assert.ok(name.endsWith(".app.tar.gz.sig"));
+      return uploaded;
+    });
+  assert.equal(verify(), archive);
+  assert.equal(verify(manifest(base + "101", "https://github.com/" + repository + "/releases/download/" + tag + "/" + archive)), archive);
+  for (const id of ["102", "103", "104"]) {
+    assert.throws(() => verify(manifest(base + id)), /Missing archive or signature asset/);
+  }
+  assert.throws(() => verify(manifest(base + "999")), /Unknown or ambiguous updater asset ID/);
+  assert.throws(() => verify(manifest(), { ...release, assets: release.assets.filter(a => a.id !== 102) }), /Missing archive or signature asset/);
+  assert.throws(() => verify(manifest(), release, "wrong-signature"), /signature does not match/);
+  assert.throws(() => verify(manifest(base + "101", base + "101", "different-signature")), /signature does not match/);
+  const other = "Other.app.tar.gz";
+  assert.throws(() => verify(manifest(base + "101", base + "105"), {
+    ...release, assets: [...release.assets, { id: 105, name: other }, { id: 106, name: other + ".sig" }],
+  }), /same signed universal archive/);
+  for (const url of [
+    base + "101?download=1", base + "101?", base + "101#fragment",
+    base + "101/extra", base + "not-a-number", base + "101.0",
+    base.replace("Example/test", "Other/test") + "101",
+    base.replace("https:", "http:") + "101",
+    base.replace("api.github.com", "evil.example") + "101",
+    base.replace("api.github.com", "user:pass@api.github.com") + "101",
+    base.replace("api.github.com", "api.github.com:444") + "101",
+  ]) {
+    assert.throws(() => verify(manifest(url)), /Unexpected updater URL/, url);
+  }
+  assert.throws(() => verify(manifest(), { ...release, isPrerelease: true }), /published stable/);
+});
