@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+          package-manager-cache: false # Preflight uses Node only; pnpm is not installed here.
       - name: Validate release version and extract changelog
         id: version
         run: node scripts/release-macos.mjs prepare
