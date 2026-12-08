@@ -2,20 +2,69 @@ name: Release macOS
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Serialize main pushes, tag pushes and manual dispatches together.
 concurrency:
-  group: release-macos-${{ github.ref }}
+  group: release-macos
   cancel-in-progress: false
 
 jobs:
-  build:
-    # Dispatch from main or an existing version tag only.
+  preflight:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      body: ${{ steps.version.outputs.body }}
+      build: ${{ steps.existing.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Validate release version and extract changelog
+        id: version
+        run: node scripts/release-macos.mjs prepare
+      - name: Skip an existing release; validate any existing tag
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Include drafts, which the release-by-tag endpoint does not return.
+          releases=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          exists=$(jq -r --arg tag "$TAG" 'any(.[][]; .tag_name == $tag)' <<< "$releases")
+          if [[ "$exists" == true ]]; then
+            echo "Release $TAG already exists; skipping build."
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          if [[ -n "$refs" ]]; then
+            target=$(awk -v ref="refs/tags/$TAG^{}" '$2 == ref { print $1 }' <<< "$refs")
+            if [[ -z "$target" ]]; then
+              target=$(awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }' <<< "$refs")
+            fi
+            if [[ "$target" != "$(git rev-parse HEAD)" ]]; then
+              echo "Existing tag $TAG points to another commit." >&2
+              exit 1
+            fi
+          fi
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -32,18 +81,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Validate release version
-        id: version
-        shell: bash
-        run: |
-          version=$(node -p "require('./package.json').version")
-          node -e 'const fs=require("node:fs");const version=require("./package.json").version; if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid release version"); for (const p of ["packages/core/package.json","packages/cli/package.json","apps/desktop/package.json","apps/mobile/package.json","apps/desktop/src-tauri/tauri.conf.json"]) {if(require("./"+p).version!==version) throw Error("Version mismatch: "+p)} if(require("./apps/mobile/app.json").expo.version!==version) throw Error("Expo version mismatch"); if(!fs.readFileSync("apps/desktop/src-tauri/Cargo.toml","utf8").includes("version = \""+version+"\"")) throw Error("Cargo version mismatch");'
-          tag="v$version"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
-            echo "Tag does not match app version." >&2
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Validate public Supabase configuration
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
@@ -53,23 +90,40 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm typecheck
+      - run: pnpm --filter @money-monkeys/desktop build:web
+      - run: node --test scripts/release-macos.test.mjs
       - name: Generate Tauri icons
         run: pnpm --filter @money-monkeys/desktop icons
-      - name: Build universal macOS DMG and upload to draft release
+      - name: Test native application with locked dependencies
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Build signed universal app and DMG; publish release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          args: --target universal-apple-darwin --bundles dmg
-          tagName: ${{ steps.version.outputs.tag }}
+          args: --target universal-apple-darwin --bundles app,dmg
+          tagName: ${{ needs.preflight.outputs.tag }}
           releaseCommitish: ${{ github.sha }}
-          releaseName: Money Monkeys ${{ steps.version.outputs.tag }}
-          releaseBody: 'Unsigned and unnotarized personal macOS build. Review CHANGELOG.md and docs/RELEASE.md before installing or publishing.'
-          releaseDraft: true
+          releaseName: Money Monkeys ${{ needs.preflight.outputs.tag }}
+          releaseBody: ${{ needs.preflight.outputs.body }}
+          releaseDraft: false
           prerelease: false
-          uploadUpdaterJson: false
-          uploadUpdaterSignatures: false
+          uploadUpdaterJson: true
+          uploadUpdaterSignatures: true
+      - name: Verify published updater assets for both Mac architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          folder=$(mktemp -d)
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets > "$folder/release.json"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$folder" --pattern latest.json --pattern '*.app.tar.gz.sig'
+          node scripts/release-macos.mjs verify "$folder" "$TAG" "$GITHUB_REPOSITORY"
