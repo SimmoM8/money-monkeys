@@ -11,6 +11,9 @@ const ReviewScreen = lazy(() => import("./ReviewScreen"));
 
 import RedesignPages from "./redesign/RedesignPages";
 import type { Page } from "./redesign/parts";
+import UpdateBanner from "../updater/UpdateBanner";
+import { updateInProgress } from "../updater/updater-controller";
+import type { AppUpdater } from "../updater/use-app-updater";
 type ManagementScreen = "overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review";
 const TABS:readonly {id:Page;label:string}[]=[{id:"home",label:"Home"},{id:"spending",label:"Spending"},{id:"forecast",label:"Forecast"},{id:"debts",label:"Debts"}];
 const MANAGEMENT:readonly {id:ManagementScreen;label:string}[]=[{id:"bank",label:"Banks & accounts"},{id:"review",label:"Review"},{id:"bills",label:"Bills & payments"},{id:"cash-flow",label:"Transactions & editing"},{id:"subscriptions",label:"Subscriptions"},{id:"debts",label:"Manage debts"},{id:"income",label:"Income sources"},{id:"planning",label:"Plans, notes & goals"},{id:"categories",label:"Categories"},{id:"forecast",label:"12-month forecast"},{id:"overview",label:"Detailed overview"}];
@@ -22,9 +25,10 @@ type Props = {
   signingOut: boolean;
   signOutError: string;
   onSignOut: () => void;
+  updater: AppUpdater;
 };
 
-export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut }: Props) {
+export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut, updater }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
   const [page,setPage]=useState<Page>(pageFromHash);
   const [screen,setScreen]=useState<ManagementScreen|null>(null);
@@ -91,7 +95,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
   }, []);
 
   async function run(operation: () => Promise<void>): Promise<boolean> {
-    if (locked.current || stale || signingOut) return false;
+    if (locked.current || stale || signingOut || updateInProgress(updater.state)) return false;
     locked.current = true;
     setBusy(true);
     setError("");
@@ -124,7 +128,8 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
     return saved;
   }
 
-  const disabled = busy || stale || signingOut;
+  const updating = updateInProgress(updater.state) || updater.state.retry === "restart";
+  const disabled = busy || stale || signingOut || updating;
   const synced=snapshot?.balance?.bank_balance_at;
   const syncText=synced&&Number.isFinite(Date.parse(synced))?"Bank balance "+new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Stockholm"}).format(new Date(synced)):"Bank balance unavailable";
   return <div className="rd-shell">
@@ -132,8 +137,9 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
       <div className="rd-brand"><i aria-hidden="true">M</i>Money Monkeys</div>
       <nav className="rd-tabs" aria-label="Finance navigation">{TABS.map(tab=><button key={tab.id} aria-current={screen===null&&page===tab.id?"page":undefined} disabled={signingOut} onClick={()=>navigate(tab.id)}>{tab.label}</button>)}</nav>
       <div className="rd-top-right"><span className={"rd-sync"+(!synced||stale||snapshot?.balance?.bank_balance_stale?" stale":"")}><i/>{syncText}</span><span>{new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(today+"T00:00:00Z"))}</span>
-      <details className="rd-menu" ref={menu}><summary aria-label="Manage finances">Manage ▾</summary><div className="rd-menu-panel">{MANAGEMENT.map(item=><button key={item.id} aria-current={screen===item.id?"page":undefined} disabled={signingOut} onClick={()=>manage(item.id)}>{item.label}</button>)}<button disabled={busy||signingOut} onClick={()=>{if(menu.current)menu.current.open=false;void refresh();}}>Refresh</button><small>{email}</small><button disabled={busy||signingOut} onClick={onSignOut}>{signingOut?"Signing out…":"Sign out"}</button></div></details></div>
+      <details className="rd-menu" ref={menu}><summary aria-label="Manage finances">Manage ▾</summary><div className="rd-menu-panel">{MANAGEMENT.map(item=><button key={item.id} aria-current={screen===item.id?"page":undefined} disabled={signingOut} onClick={()=>manage(item.id)}>{item.label}</button>)}<button disabled={busy||signingOut} onClick={()=>{if(menu.current)menu.current.open=false;void refresh();}}>Refresh</button>{updater.state.enabled&&<button disabled={updating||updater.state.phase==="checking"} onClick={()=>{if(menu.current)menu.current.open=false;void updater.controller.checkForUpdates(true);}}>Check for updates</button>}<small>Version {updater.state.currentVersion}</small><small>{email}</small><button disabled={busy||signingOut||updating} onClick={onSignOut}>{signingOut?"Signing out…":"Sign out"}</button></div></details></div>
     </header>
+    <UpdateBanner updater={updater} blocked={busy||signingOut}/>
     {signOutError&&<p className="rd-status" role="alert">{signOutError}</p>}
     {error&&<p className="rd-status" role="alert">{error}</p>}
     {busy&&<p className="rd-status" role="status">{snapshot?"Updating finances…":"Loading finances…"}</p>}

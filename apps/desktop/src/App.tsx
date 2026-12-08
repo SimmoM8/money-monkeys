@@ -4,6 +4,7 @@ import { supabase } from "./lib/supabase";
 import { useAuth } from "./features/auth/use-auth";
 import SignIn from "./features/auth/SignIn";
 import FinanceWorkspace from "./features/finance/FinanceWorkspace";
+import { useAppUpdater, type AppUpdater } from "./features/updater/use-app-updater";
 
 function Welcome({ children }: { children: ReactNode }) {
   return (
@@ -17,7 +18,7 @@ function Welcome({ children }: { children: ReactNode }) {
   );
 }
 
-function AuthGate({ client }: { client: MoneyMonkeysClient }) {
+function AuthGate({ client, updater }: { client: MoneyMonkeysClient; updater: AppUpdater }) {
   const { session, loading, callbackError } = useAuth(client);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -40,11 +41,12 @@ function AuthGate({ client }: { client: MoneyMonkeysClient }) {
 
   return <FinanceWorkspace key={session.user.id} client={client} userId={session.user.id}
     email={session.user.email} signingOut={signingOut} signOutError={signOutError}
-    onSignOut={() => void signOut()} />;
+    onSignOut={() => void signOut()} updater={updater} />;
 }
 
 export default function App() {
-  if (supabase) return <AuthGate client={supabase} />;
+  const updater = useAppUpdater();
+  if (supabase) return <AuthGate client={supabase} updater={updater} />;
   return <Welcome><p role="alert">
     Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in
     apps/desktop/.env, then restart Money Monkeys.

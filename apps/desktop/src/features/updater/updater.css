@@ -1,0 +1,19 @@
+.rd-shell .update-banner {
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:11px clamp(20px,3.9vw,56px); background:#f5f7ff;
+  color:#0f1115; border-bottom:1px solid #e1e6f5;
+  font:13px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+.update-copy { display:flex; flex:1; min-width:0; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+.update-copy strong { font-family:Sora,Inter,sans-serif; font-weight:500; }
+.update-copy span { color:#4b5160; }
+.update-copy progress { width:130px; height:7px; accent-color:#2f4bd8; }
+.update-actions { display:flex; gap:10px; align-items:center; flex-shrink:0; }
+.rd-shell .update-actions button { min-height:32px; border-radius:7px; font-size:12px; font-weight:500; padding:6px 12px; }
+.rd-shell .update-primary { background:#2f4bd8; color:white; border:1px solid #2f4bd8; }
+.rd-shell .update-primary:disabled { opacity:.5; cursor:default; }
+.rd-shell .update-later { color:#4b5160; border:1px solid transparent; background:transparent; }
+@media(max-width:620px) {
+  .rd-shell .update-banner { flex-wrap:wrap; gap:8px; }
+  .update-copy { flex-basis:100%; }
+}
