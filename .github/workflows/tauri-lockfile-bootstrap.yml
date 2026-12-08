@@ -1,0 +1,27 @@
+name: Regenerate Tauri npm lockfile (temporary)
+on:
+  push:
+    branches: [fix/tauri-version-mismatch]
+    paths:
+      - apps/desktop/package.json
+      - .github/workflows/tauri-lockfile-bootstrap.yml
+permissions:
+  contents: write
+jobs:
+  regenerate:
+    if: github.repository == 'SimmoM8/money-monkeys' && github.ref == 'refs/heads/fix/tauri-version-mismatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: pnpm install --lockfile-only --ignore-scripts
+      - name: Commit generated lockfile only
+        run: |
+          git add pnpm-lock.yaml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: regenerate pnpm lockfile for Tauri 2.13'
+          git push origin HEAD:refs/heads/fix/tauri-version-mismatch
