@@ -89,6 +89,9 @@ jobs:
         run: |
           node -e 'const url=process.env.VITE_SUPABASE_URL;const key=process.env.VITE_SUPABASE_PUBLISHABLE_KEY; if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url||"") || url.includes("your-project") || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key||"") || key.includes("placeholder")) { console.error("Set the two public Supabase Actions variables before building."); process.exit(1); }'
       - run: pnpm install --frozen-lockfile
+      - name: Check Tauri npm/Rust version alignment
+        run: node scripts/check-tauri-versions.mjs
+      - run: node --test scripts/check-tauri-versions.test.mjs
       - run: pnpm test
       - run: pnpm typecheck
       - run: pnpm --filter @money-monkeys/desktop build:web
