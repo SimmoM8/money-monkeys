@@ -7,6 +7,8 @@
   ],
   "permissions": [
     "core:default",
-    "deep-link:allow-get-current"
+    "deep-link:allow-get-current",
+    "updater:default",
+    "process:allow-restart"
   ]
 }
