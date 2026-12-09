@@ -13,6 +13,7 @@ export type DebtLedgerItem = {
  finishMonth:string|null; monthlyOre:number|null; itemisation:{itemisedOre:number;claimOre:number|null;matches:boolean}|null;
  notes:string; rationale:string|null; evidenceRef:string|null; caseRef:string|null; flags:string[];
  payments:DebtPayment[]; debtItems:DebtItem[];
+ history:{id:string;date:string|null;amountOre:number;linkedToBank:boolean;kind:string;note:string}[];
 };
 const active=(status:DebtStatus)=>status==="active"||status==="in_plan"||status==="with_collector";
 export function monthsRemaining(debt:Debt,paidCount:number):{months:number|null;reason:string|null}{
@@ -53,7 +54,7 @@ function fromDebt(d:Debt,payments:DebtPayment[],debtItems:DebtItem[],judgements:
  plan:{total:d.plan_instalments_total??null,paid:paidCount,left:d.plan_instalments_total==null?null:Math.max(0,d.plan_instalments_total-paidCount)},interestRateBps:d.interest_rate_bps??null,monthsLeft:months,monthsLeftReason:reason,
  finishMonth:months!==null&&(months===0||shiftMonth(today.slice(0,7),months)!==today.slice(0,7))?shiftMonth(today.slice(0,7),months):null,monthlyOre:d.instalment_amount_ore,
  itemisation:debtItems.length?{itemisedOre,claimOre:claim.totalClaimOre,matches:itemisedOre===claim.totalClaimOre}:null,
- notes:d.notes??"",rationale:audit?.rationale??rule?.rationale??null,evidenceRef:d.evidence_ref??audit?.evidence_ref??null,caseRef:d.case_ref??null,flags,payments,debtItems};
+ notes:d.notes??"",rationale:audit?.rationale??rule?.rationale??null,evidenceRef:d.evidence_ref??audit?.evidence_ref??null,caseRef:d.case_ref??null,flags,payments,debtItems,history:payments.map(p=>({id:p.id,date:p.paid_on,amountOre:p.amount_ore,linkedToBank:p.transaction_id!==null,kind:p.kind,note:p.note??""}))};
 }
 function legacy(id:string,source:DebtLedgerItem["source"],label:string,creditor:string,remainingOre:number|null,paidOre:number,kind:DebtKind|null,status:DebtStatus,date:string|null,amountOre:number|null,today:string,notes:string,rationale:string|null):DebtLedgerItem{
  const flags:string[]=[];
@@ -63,7 +64,7 @@ function legacy(id:string,source:DebtLedgerItem["source"],label:string,creditor:
  return {id,source,label,creditor,kind,status:remainingOre===0?"settled":status,remainingOre,paidOre,...progress(paidOre,remainingOre),
  principalOre:null,feesOre:null,interestOre:null,nextPayment:{state:date?"scheduled":remainingOre===0?"none_due":null,date,amountOre,overdue:!!date&&date<today&&(remainingOre??0)>0,noticeExpectedBy:null},
  plan:{total:null,paid:0,left:null},interestRateBps:null,monthsLeft:null,monthsLeftReason:"needs review",finishMonth:null,monthlyOre:null,itemisation:null,
- notes,rationale,evidenceRef:null,caseRef:null,flags,payments:[],debtItems:[]};
+ notes,rationale,evidenceRef:null,caseRef:null,flags,payments:[],debtItems:[],history:[]};
 }
 export function buildDebtLedger(snapshot:FinanceSnapshot,judgements:WorkspaceJudgements,today:string){
  const ws=workspaceCommitments(snapshot,today,addDays(today,30),judgements,true);
@@ -94,6 +95,20 @@ export function buildDebtLedger(snapshot:FinanceSnapshot,judgements:WorkspaceJud
    const paid=sumOre((snapshot.planning?.settlements??[]).filter(p=>p.obligation_id===o.id).map(p=>p.amount_ore));
    entries.push(legacy(id,"obligation",judgements.commitments[id]?.label??"Recorded obligation",judgements.commitments[id]?.label??"Recorded obligation",0,paid,o.kind==="klarna_payment_plan"?"instalment_plan":null,"settled",null,null,today,"",judgements.commitments[id]?.rationale??null));
  }
+ // Expose existing payment evidence for every supported source without synthesising ledger rows.
+ for(const item of entries){
+   const sourceId=item.id.slice(item.source.length+1);
+   if(item.source==="bill"){
+     const bill=snapshot.bills.find(b=>b.id===sourceId);
+     item.history=snapshot.transactions.filter(t=>t.bill_id===sourceId&&t.occurrence_date===bill?.due_date&&t.direction==="expense").map(t=>({id:t.id,date:t.transaction_date,amountOre:t.amount_ore,linkedToBank:!!t.bank_account_id,kind:"Bill payment",note:t.notes??""}));
+   }else if(item.source==="obligation"){
+     item.history=(snapshot.planning?.settlements??[]).filter(s=>s.obligation_id===sourceId).map(s=>{
+       const tx=snapshot.transactions.find(t=>t.id===s.transaction_id);
+       return {id:s.transaction_id,date:tx?.transaction_date??null,amountOre:s.amount_ore,linkedToBank:true,kind:"Obligation settlement",note:tx?.notes??""};
+     });
+   }
+   item.history.sort((a,b)=>(b.date??"").localeCompare(a.date??"")||a.id.localeCompare(b.id));
+ }
  const settled=entries.filter(d=>d.status==="settled"||d.remainingOre===0);
  const items=entries.filter(d=>!settled.includes(d)).sort((a,b)=>Number(b.nextPayment.overdue)-Number(a.nextPayment.overdue)||(a.nextPayment.date??"9999").localeCompare(b.nextPayment.date??"9999")||(b.remainingOre??0)-(a.remainingOre??0)||a.id.localeCompare(b.id));
  const owed=items.filter(d=>active(d.status)&&d.remainingOre!==null);
@@ -101,7 +116,7 @@ export function buildDebtLedger(snapshot:FinanceSnapshot,judgements:WorkspaceJud
  const split=owed.filter(d=>d.principalOre!==null&&d.feesOre!==null&&d.interestOre!==null);
  const totals={owedOre:total(owed),familyOre:total(owed.filter(d=>d.kind==="family")),disputedOre:total(items.filter(d=>d.status==="disputed")),unreviewedOre:total(items.filter(d=>d.status==="needs_review")),unknownBalanceCount:items.filter(d=>d.remainingOre===null).length,
  capitalOre:sumOre(split.map(d=>d.principalOre!)),feesOre:sumOre(split.map(d=>d.feesOre!)),interestOre:sumOre(split.map(d=>d.interestOre!)),unsplitOre:total(owed.filter(d=>!split.includes(d))),
- paidOre:sumOre(entries.map(d=>d.paidOre)),settledPaidOre:sumOre(settled.map(d=>d.paidOre)),nextThirtyDaysOre:sumOre(owed.filter(d=>d.nextPayment.date&&d.nextPayment.date<=addDays(today,30)).map(d=>d.nextPayment.amountOre??0)),monthlyPlanOre:sumOre(owed.filter(d=>d.status==="in_plan").map(d=>d.monthlyOre??0))};
+ paidOre:sumOre(entries.map(d=>d.paidOre)),settledPaidOre:sumOre(settled.map(d=>d.paidOre)),nextThirtyDaysOre:sumOre(owed.filter(d=>d.nextPayment.date&&d.nextPayment.date>=today&&d.nextPayment.date<=addDays(today,30)).map(d=>d.nextPayment.amountOre??0)),monthlyPlanOre:sumOre(owed.filter(d=>d.status==="in_plan").map(d=>d.monthlyOre??0))};
  const warnings=[...ws.warnings,...items.flatMap(d=>d.flags.map(flag=>d.label+": "+flag))];
  return {items,settled,totals,warnings:[...new Set(warnings)]};
 }

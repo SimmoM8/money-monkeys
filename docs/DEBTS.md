@@ -22,3 +22,5 @@ Use the reviewed bulk RPC and settlement commands in GROK.md for auditable write
 ## Release
 
 Apply the additive migration before merging/upgrading. Legacy clients retain their original columns and schedules; after recording a component split, later balance edits must keep it consistent or explicitly clear it. New ledger tables are read-only under owner RLS, and RPCs validate owned links and record audit rationale.
+
+The next-30-days figure sums recorded next payments dated from today through today + 30 days, inclusive. Overdue payments remain visible separately and in the payoff planner. Payment history uses existing payment or transaction references; a missing booking date stays unknown.

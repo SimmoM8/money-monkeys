@@ -42,6 +42,17 @@ describe("debt ledger",()=>{
   expect(buildForecast({...empty,debts:[debt()]},today,2)[0]?.items.some(i=>i.date==="2026-01-31")).toBe(true);
   expect(debtSchedule(debt({next_payment_state:null,next_payment_date:null,due_day:31}),"2026-03-31",today).map(i=>i.dueDate)).toEqual(["2026-02-28","2026-03-31"]);
  });
+ it("keeps overdue payments outside the forward-looking thirty-day metric",()=>{
+  const snapshot={...empty,debts:[debt(),debt({id:"next",next_payment_date:"2026-02-20"})],debtPayments:[payment]};
+  const ledger=buildDebtLedger(snapshot,workspaceJudgements(EMPTY_WORKSPACE_EXTRAS),today);
+  expect(ledger.totals.nextThirtyDaysOre).toBe(3000);
+  expect(ledger.items[0]?.nextPayment.overdue).toBe(true);
+  expect(ledger.items[0]?.history).toMatchObject([{date:"2025-12-30",amountOre:2000,linkedToBank:false}]);
+ });
+ it("shows original settlement references without inventing a missing transaction date",()=>{
+  const snapshot:FinanceSnapshot={...empty,planning:{documents:[],accounts:[],connections:[],settlements:[{obligation_id:"plan",transaction_id:"example-missing",amount_ore:3000}],obligations:[{id:"plan",kind:"klarna_payment_plan",status:"settled",period_start:null,period_end:null,charge_date:null,total_ore:3000,instalment_amount_ore:1000}]}};
+  expect(buildDebtLedger(snapshot,rules,today).settled.find(i=>i.id==="obligation:plan")?.history).toMatchObject([{id:"example-missing",date:null,amountOre:3000,linkedToBank:true}]);
+ });
  it("uses explicit counts or amortisation, never an unknown rate",()=>{
   expect(monthsRemaining(debt({plan_instalments_total:5}),2).months).toBe(3);
   expect(monthsRemaining(debt(),0).months).toBe(4);
