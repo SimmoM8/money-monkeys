@@ -65,3 +65,5 @@ export type { SpendJudgement, TransferDecision } from "./database";
 export * from "./redesign-model";
 
 export * from "./debt-schedule";
+
+export * from "./debt-ledger";
