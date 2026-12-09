@@ -2,7 +2,7 @@ begin;
 
 -- Keep the total outstanding authoritative, even if a claim has grown.
 alter table public.debts
- drop constraint debts_remaining_balance_ore_check,
+ drop constraint debts_check,
  add constraint debts_remaining_balance_ore_check check(remaining_balance_ore between 0 and 9007199254740991),
  alter column instalment_amount_ore drop not null,
  alter column due_day drop not null,

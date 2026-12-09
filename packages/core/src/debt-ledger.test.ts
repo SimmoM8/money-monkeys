@@ -26,7 +26,7 @@ describe("debt ledger",()=>{
   expect(buildDebtLedger({...snapshot,debts:snapshot.debts.map(d=>d.id==="claim"?{...d,workspace_ref:"relative"}:d)},rules,today).totals.owedOre).toBe(18000);
  });
  it("does not interpret identical titles or notes",()=>{
-  const list=buildDebtLedger({...empty,debts:[debt({id:"a"}),debt({id:"b",status:"disputed"})]},rules,today);
+  const list=buildDebtLedger({...empty,debts:[debt({id:"a"}),debt({id:"b",status:"disputed"})]},workspaceJudgements(EMPTY_WORKSPACE_EXTRAS),today);
   expect(list.items.map(i=>i.status)).toContain("disputed");
   expect(list.totals.owedOre).toBe(11000);
  });
