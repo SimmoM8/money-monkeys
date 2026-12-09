@@ -9,7 +9,7 @@ export type ForecastAssumption={
  evidence_ref:string;source_document_id:string|null;invoice_period_end:string|null;review_date:string;expires_on:string;
  status:"active"|"withdrawn";created_by:"grok"|"user";created_at:string;updated_at:string;
 };
-export type AccountantChange={id:string;user_id:string;entity_type:"transactions"|"categories"|"bills"|"subscriptions";entity_id:string;before_data:Json;after_data:Json;rationale:string;evidence_ref:string|null;created_by:"grok"|"user";created_at:string;updated_at:string};
+export type AccountantChange={id:string;user_id:string;entity_type:"transactions"|"categories"|"bills"|"subscriptions"|"debts";entity_id:string;before_data:Json;after_data:Json;rationale:string;evidence_ref:string|null;created_by:"grok"|"user";created_at:string;updated_at:string};
 export type AssumptionItem=Omit<ForecastAssumption,"user_id"|"created_at"|"updated_at">;
 export type Scenario={confidence:Confidence;minInflowOre:number;maxInflowOre:number;minOutflowOre:number;maxOutflowOre:number;minNetOre:number;maxNetOre:number};
 export function latestAssumptions(rows:readonly ForecastAssumption[]):ForecastAssumption[]{

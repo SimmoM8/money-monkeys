@@ -54,12 +54,12 @@ describe("subscriptions", () => {
 });
 
 describe("debts", () => {
-  it("accepts paid-off zero balance but not negative or excessive balances", () => {
+  it("accepts zero and growing balances but not negative balances", () => {
     const draft = { ...catalogDraft("debts", "2026-11-28", debt), remaining: "0,00" };
     expect(parseCatalog("debts", draft)).toMatchObject({ input: { remaining_balance_ore: 0 } });
     expect(parseBalance("0.0")).toBe(0);
     expect(() => parseBalance("-1")).toThrow();
-    expect(() => parseCatalog("debts", { ...draft, remaining: "121" })).toThrow();
+    expect(parseCatalog("debts", { ...draft, remaining: "121" })).toMatchObject({input:{remaining_balance_ore:12100}});
     expect(() => parseCatalog("debts", { ...draft, instalment: "0" })).toThrow();
     expect(() => parseCatalog("debts", { ...draft, "due-day": "32" })).toThrow();
     expect(() => parseCatalog("debts", { ...draft, "due-day": "1.5" })).toThrow();

@@ -42,9 +42,7 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
           billing_cycle: input.billing_cycle, next_renewal: input.next_renewal, category: input.category, status: input.status })
           .eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
           : client.from("subscriptions").insert({ ...input, user_id: userId }).select("id")
-        : target ? client.from("debts").update({ creditor: input.creditor, original_amount_ore: input.original_amount_ore,
-          remaining_balance_ore: input.remaining_balance_ore, instalment_amount_ore: input.instalment_amount_ore,
-          due_day: input.due_day, notes: input.notes }).eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
+        : target ? client.from("debts").update(input).eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
           : client.from("debts").insert({ ...input, user_id: userId }).select("id"));
     if (result.error) throw new Error("Could not save catalog record. Check category keys and values.");
     if (result.data?.length !== 1 || !result.data[0]) throw new Error("Catalog record changed elsewhere. Refresh and retry.");

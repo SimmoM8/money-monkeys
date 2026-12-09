@@ -3,7 +3,7 @@ import type { Bill, Subscription, Debt, IncomeSource } from "./database";
 import { occurrenceDates } from "./bills";
 import { requireDate, monthBounds, occurrenceInMonth, shiftMonth } from "./dates";
 import { checkedAdd } from "./money";
-import { debtDueDate } from "./catalog";
+import { debtSchedule,debtScheduleWarnings } from "./debt-schedule";
 import { incomeDateForMonth, missingInvoiceWarnings, plannedObligations, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
 export const DEFAULT_FORECAST_MONTHS = 12;
@@ -59,9 +59,9 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
   if(months>1&&finalMonth===start)throw new Error("Forecast exceeds the supported calendar range.");
   const commitments=plannedObligations(input,today,monthBounds(finalMonth).end);
   const plan=assumptionPlan(input,today);
-  const missing=[...missingInvoiceWarnings(input,today),...plan.warnings];
+  const missing=[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plan.warnings];
   const undatedIncome=uncertainIncomeSources(input.income,today).filter(row=>!row.expectedDate);
-  const balances = input.debts.map((debt) => debt.remaining_balance_ore);
+  const scheduled=input.debts.flatMap(debt=>debtSchedule(debt,monthBounds(finalMonth).end,today,input.debtPayments??[],true));
   const result: ForecastMonth[] = [];
   let cumulative = 0;
   let month = start;
@@ -97,15 +97,14 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
       subscriptionsOre = checkedAdd(subscriptionsOre, sub.amount_ore);
       items.push({ source: "subscription", id: sub.id, name: sub.name, date: occurrenceInMonth(renewal, month), amountOre: sub.amount_ore });
     }
-    input.debts.forEach((debt, debtIndex) => {
-      const balance = balances[debtIndex]!;
-      if (balance <= 0) return;
-      const amountOre = Math.min(balance, debt.instalment_amount_ore);
-      debtsOre = checkedAdd(debtsOre, amountOre);
-      balances[debtIndex] = balance - amountOre;
-      items.push({ source: "debt", id: debt.id, name: debt.creditor, date: debtDueDate(debt, month), amountOre });
-    });
+    for(const item of scheduled){
+      const bucket=item.dueDate<monthBounds(start).start?start:item.dueDate.slice(0,7);
+      if(bucket!==month)continue;
+      debtsOre=checkedAdd(debtsOre,item.amountOre);
+      items.push({source:"debt",id:item.id,name:item.name,date:item.dueDate,amountOre:item.amountOre});
+    }
     for(const item of commitments.items){
+      if(input.debtItems?.some(i=>i.obligation_id===item.id))continue;
       const bucket=item.overdue?start:item.dueDate.slice(0,7);
       if(bucket!==month)continue;
       obligationsOre=checkedAdd(obligationsOre,item.amountOre);

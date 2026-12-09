@@ -75,7 +75,27 @@ export type Subscription = CatalogOwned & {
 };
 export type Debt = CatalogOwned & {
   creditor: string; original_amount_ore: AmountOre; remaining_balance_ore: AmountOre;
-  instalment_amount_ore: AmountOre; due_day: number; notes: string | null;
+  instalment_amount_ore: AmountOre | null; due_day: number | null; notes: string | null;
+  label?: string | null; case_ref?: string | null; evidence_ref?: string | null;
+  kind?: DebtKind | null; status?: DebtStatus;
+  remaining_principal_ore?: AmountOre | null; remaining_fees_ore?: AmountOre | null; remaining_interest_ore?: AmountOre | null;
+  plan_instalments_total?: number | null; plan_frequency?: "monthly" | null; interest_rate_bps?: number | null;
+  next_payment_state?: DebtNextState | null; next_payment_date?: string | null; next_payment_ore?: AmountOre | null;
+  notice_expected_by?: string | null; workspace_ref?: string | null;
+};
+export type DebtKind = "collector_case" | "instalment_plan" | "loan" | "family" | "other";
+export type DebtStatus = "active" | "in_plan" | "with_collector" | "disputed" | "settled" | "needs_review";
+export type DebtNextState = "scheduled" | "awaiting_notice" | "none_due";
+export type DebtPaymentKind = "instalment" | "partial" | "final" | "fee" | "other";
+export type DebtPayment = Omit<CatalogOwned,"metadata"> & {
+  debt_id:string; transaction_id:string|null; paid_on:string; amount_ore:AmountOre;
+  applied_principal_ore:AmountOre|null; applied_fees_ore:AmountOre|null; applied_interest_ore:AmountOre|null;
+  kind:DebtPaymentKind; note:string; created_by:"grok"|"user"; author_label?:string|null;
+};
+export type DebtItem = Omit<CatalogOwned,"metadata"> & {
+  debt_id:string; kind:"invoice"|"collection_fee"|"interest"|"reminder_fee"|"other"; label:string;
+  invoice_ref:string|null; amount_ore:AmountOre; due_date:string|null; bill_id:string|null; obligation_id:string|null;
+  note:string|null; author_label?:string|null;
 };
 export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean; frequency?: "monthly" | "once"; expected_date?: string | null; uncertain?: boolean };
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
@@ -142,6 +162,8 @@ export type Database = {
       categories: { Row: Category; Insert: CategoryInsert; Update: CategoryUpdate; Relationships: [] };
       subscriptions: { Row: Subscription; Insert: SubscriptionInsert; Update: SubscriptionUpdate;
         Relationships: [{ foreignKeyName: "subscriptions_user_id_category_fkey"; columns: ["user_id", "category"]; isOneToOne: false; referencedRelation: "categories"; referencedColumns: ["user_id", "key"] }] };
+      debt_payments: {Row:DebtPayment;Insert:never;Update:never;Relationships:[]};
+      debt_items: {Row:DebtItem;Insert:never;Update:never;Relationships:[]};
       debts: { Row: Debt; Insert: DebtInsert; Update: DebtUpdate; Relationships: [] };
       bills: {
         Row: Bill;
@@ -164,6 +186,9 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      apply_debt_changes:{Args:{p_rows:Json};Returns:Json};
+      settle_debt_with_transaction:{Args:{p_debt_id:string;p_transaction_id:string;p_kind:string;p_rationale:string;p_applied?:Json};Returns:Json};
+      settle_bill_with_transaction:{Args:{p_bill_id:string;p_transaction_id:string;p_rationale:string};Returns:Json};
       decide_transfers:{Args:{p_action:string;p_rows:Json};Returns:Json};
       upsert_spend_judgements:{Args:{p_rows:Json};Returns:Json};
       upsert_forecast_assumptions:{Args:{p_rows:Json};Returns:Json};
