@@ -100,16 +100,22 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  const linked=new Set((snapshot.debtItems??[]).flatMap(i=>[...(i.bill_id?["bill:"+i.bill_id]:[]),...(i.obligation_id?["obligation:"+i.obligation_id]:[])]));
  const replaced=new Set(snapshot.debts.flatMap(d=>d.workspace_ref?[d.workspace_ref,d.workspace_ref.startsWith("off:")?d.workspace_ref:"off:"+d.workspace_ref]:[]));
  const obligations=(snapshot.planning?.obligations??[]).filter(o=>(o.status==="open"||o.status==="partial")&&!linked.has("obligation:"+o.id)&&!replaced.has("obligation:"+o.id));
- const firmCandidates=new Set([...snapshot.debts.filter(d=>d.remaining_balance_ore>0).map(d=>"debt:"+d.id),...obligations.map(o=>"obligation:"+o.id),...raw.items.filter(i=>i.source==="bill").map(i=>"bill:"+i.id),...(ledgerMode?snapshot.bills.filter(b=>b.recurrence==="none"&&b.status==="pending").map(b=>"bill:"+b.id):[])]);
+ const firmCandidates=new Set([...snapshot.debts.filter(d=>d.remaining_balance_ore>0&&d.status!=="settled"&&d.status!=="disputed"&&d.status!=="needs_review"&&!replaced.has("debt:"+d.id)).map(d=>"debt:"+d.id),...obligations.map(o=>"obligation:"+o.id),...raw.items.filter(i=>i.source==="bill").map(i=>"bill:"+i.id),...(ledgerMode?snapshot.bills.filter(b=>b.recurrence==="none"&&b.status==="pending").map(b=>"bill:"+b.id):[])]);
  const rules=judgements.commitments;
  const warnings=[...judgements.warnings,...raw.warnings.map(w=>w.message)];
  const reviewIds=new Set<string>();
  const ruleStatus=(id:string):CommitmentStatus=>{
    const rule=rules[id];
+   const debt=snapshot.debts.find(d=>"debt:"+d.id===id);
+   if(debt?.status&&rule?.status!=="duplicate"){
+     if(debt.status==="disputed")return "disputed";
+     if(debt.status==="needs_review"||debt.status==="settled")return "unreviewed";
+     return debt.kind==="family"?"family":"firm";
+   }
    if(!rule){reviewIds.add(id);return "unreviewed";}
    if(rule.status==="duplicate"){
      const target=rule.duplicateOf??"",targetRule=rules[target];
-     if(id===target||!firmCandidates.has(target)||targetRule?.status!=="firm"){warnings.push("A duplicate relationship has no active explicitly firm target. Both records remain visible until reviewed.");reviewIds.add(id);return "unreviewed";}
+     if(id===target||!firmCandidates.has(target)||(targetRule?.status!=="firm"&&!(snapshot.debts.some(d=>"debt:"+d.id===target&&d.status&&d.kind!=="family"&&targetRule?.status!=="duplicate")))){warnings.push("A duplicate relationship has no active explicitly firm target. Both records remain visible until reviewed.");reviewIds.add(id);return "unreviewed";}
    }
    return rule.status;
  };

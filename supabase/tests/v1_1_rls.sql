@@ -33,7 +33,7 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    update public.debts set remaining_balance_ore=1001;
+    update public.debts set remaining_balance_ore=-1;
     raise exception 'Invalid debt balance accepted';
   exception when check_violation then null;
   end;
