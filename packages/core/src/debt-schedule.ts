@@ -31,3 +31,9 @@ export function debtScheduleWarnings(debts:readonly Debt[]):PlanningWarning[]{
  return debts.filter(d=>d.remaining_balance_ore>0&&d.status!=="settled"&&d.status!=="disputed"&&d.status!=="needs_review"&&(d.next_payment_state==="awaiting_notice"||(d.next_payment_state==null&&(d.due_day==null||d.instalment_amount_ore==null))))
  .map(d=>({code:"unknown_debt_date",message:(d.label??d.creditor)+": payment date unknown; not scheduled.",unknownAmountDue:true,remainingOre:d.remaining_balance_ore}));
 }
+
+/** Only explicit links replace another liability; never match creditors or descriptions. */
+export function debtSourceReplaced(input:{debts:readonly Debt[];debtItems?:readonly import("./database").DebtItem[]} ,source:"debt"|"bill"|"obligation",id:string){
+ return input.debts.some(d=>d.id!==id&&d.workspace_ref===source+":"+id)||
+  (input.debtItems??[]).some(i=>source==="bill"?i.bill_id===id:source==="obligation"?i.obligation_id===id:false);
+}

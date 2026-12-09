@@ -100,7 +100,27 @@ jobs:
           fi
           for file in "${migrations[@]}"; do
             echo "::group::Migration: $file"
+            if [[ "$file" == *20261210010000_v2_10_debts_ledger.sql ]]; then
+              # Seed pre-upgrade rows in the disposable database, not production.
+              sql <<'SQL'
+          INSERT INTO auth.users(id) VALUES ('00000000-0000-4000-8000-000000002100');
+          INSERT INTO public.debts(user_id,creditor,original_amount_ore,remaining_balance_ore,instalment_amount_ore,due_day)
+          VALUES ('00000000-0000-4000-8000-000000002100','Synthetic zero',10000,0,1000,15),
+                 ('00000000-0000-4000-8000-000000002100','Synthetic open',10000,5000,1000,15);
+          SQL
+            fi
             sql < "$file"
+            if [[ "$file" == *20261210010000_v2_10_debts_ledger.sql ]]; then
+              sql <<'SQL'
+          DO $backfill$
+          BEGIN
+            IF (SELECT count(*) FROM public.debts WHERE user_id='00000000-0000-4000-8000-000000002100' AND ((remaining_balance_ore=0 AND status='settled') OR (remaining_balance_ore=5000 AND status='active')) AND kind IS NULL AND interest_rate_bps IS NULL AND next_payment_state IS NULL AND plan_instalments_total IS NULL AND plan_frequency IS NULL AND due_day=15 AND instalment_amount_ore=1000) <> 2 THEN
+              RAISE EXCEPTION 'Debt backfill inferred a field or lost a legacy schedule';
+            END IF;
+          END $backfill$;
+          DELETE FROM auth.users WHERE id='00000000-0000-4000-8000-000000002100';
+          SQL
+            fi
             echo "::endgroup::"
           done
           for file in "${tests[@]}"; do

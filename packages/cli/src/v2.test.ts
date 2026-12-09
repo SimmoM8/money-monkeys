@@ -179,3 +179,24 @@ describe("debt commands",()=>{
   await expect(executeV2(command,client,id,"2026-01-01")).rejects.toThrow("Invalid bill settlement:");
  });
 });
+
+describe("debt batch and pipe regressions",()=>{
+ it("passes the exact batch and split to the owned RPC",async()=>{
+   const rpc=vi.fn().mockResolvedValue({data:{idempotent:false},error:null});
+   const client={rpc} as unknown as MoneyMonkeysClient;
+   const rows=[{id,expected_updated_at:null,rationale:"Synthetic evidence",data:{creditor:"Example claim",original_amount_ore:10000,remaining_balance_ore:12000},items:[]}];
+   await executeV2(parseV2(["debts","upsert","--bulk","--data",JSON.stringify(rows)])!,client,id,"2026-01-01");
+   expect(rpc).toHaveBeenLastCalledWith("apply_debt_changes",{p_rows:rows});
+   await executeV2(parseV2(["debts","settle","--id",id,"--transaction","00000000-0000-4000-8000-000000000002","--kind","partial","--principal","10","--fees","0","--interest","0","--note","Example evidence"])!,client,id,"2026-01-01");
+   expect(rpc).toHaveBeenLastCalledWith("settle_debt_with_transaction",{p_debt_id:id,p_transaction_id:"00000000-0000-4000-8000-000000000002",p_kind:"partial",p_rationale:"Example evidence",p_applied:{principal_ore:1000,fees_ore:0,interest_ore:0}});
+ });
+ it("handles a closed pipe quietly and does not suppress other errors",async()=>{
+   const {EventEmitter}=await import("node:events");
+   const {installPipeHandler}=await import("./output");
+   const stream=new EventEmitter() as unknown as NodeJS.WriteStream;
+   const exit=vi.fn();installPipeHandler(stream,exit);installPipeHandler(stream,exit);
+   stream.emit("error",Object.assign(new Error("closed"),{code:"EPIPE"}));
+   expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+   expect(()=>stream.emit("error",Object.assign(new Error("failed"),{code:"EIO"}))).toThrow("failed");
+ });
+});

@@ -120,10 +120,12 @@ export function renderError(message: string, json: boolean): string {
 }
 
 /** A consumer such as head may close stdout before the write completes. */
-export function installPipeHandler(stream:NodeJS.WriteStream){
- if(stream.listenerCount("error")>0)return;
+const pipeHandlers=new WeakSet<NodeJS.WriteStream>();
+export function installPipeHandler(stream:NodeJS.WriteStream,exit:(code:number)=>void=process.exit){
+ if(pipeHandlers.has(stream))return;
+ pipeHandlers.add(stream);
  stream.on("error",(error:NodeJS.ErrnoException)=>{
-   if(error.code==="EPIPE"){process.exit(0);}
+   if(error.code==="EPIPE")exit(0);
    else throw error;
  });
 }

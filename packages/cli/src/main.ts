@@ -53,6 +53,7 @@ const SAFE_ERRORS = new Set<string>([
   "Could not edit bill. A schedule with payments cannot change its due date or recurrence.",
   "Bill changed elsewhere. Refresh and retry.",
   "Could not delete bill. Cancel a schedule with linked payments instead.",
+  "Could not load debt payments. Apply the v2.10.0 migration.", "Could not load debt items. Apply the v2.10.0 migration.",
   "Could not add transaction.", "Could not delete transaction.", "Transaction changed elsewhere. Refresh and retry.",
   "Bill or payments changed elsewhere. Refresh and retry.",
   "Payment must be positive and no greater than the outstanding amount.",

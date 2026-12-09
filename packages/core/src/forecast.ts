@@ -3,7 +3,7 @@ import type { Bill, Subscription, Debt, IncomeSource } from "./database";
 import { occurrenceDates } from "./bills";
 import { requireDate, monthBounds, occurrenceInMonth, shiftMonth } from "./dates";
 import { checkedAdd } from "./money";
-import { debtSchedule,debtScheduleWarnings } from "./debt-schedule";
+import { debtSchedule,debtScheduleWarnings,debtSourceReplaced } from "./debt-schedule";
 import { incomeDateForMonth, missingInvoiceWarnings, plannedObligations, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
 export const DEFAULT_FORECAST_MONTHS = 12;
@@ -61,7 +61,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
   const plan=assumptionPlan(input,today);
   const missing=[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plan.warnings];
   const undatedIncome=uncertainIncomeSources(input.income,today).filter(row=>!row.expectedDate);
-  const scheduled=input.debts.flatMap(debt=>debtSchedule(debt,monthBounds(finalMonth).end,today,input.debtPayments??[],true));
+  const scheduled=input.debts.filter(d=>!debtSourceReplaced(input,"debt",d.id)).flatMap(debt=>debtSchedule(debt,monthBounds(finalMonth).end,today,input.debtPayments??[],true));
   const result: ForecastMonth[] = [];
   let cumulative = 0;
   let month = start;
@@ -82,7 +82,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
       items.push({source:"income",id:source.id,name:source.name,date,amountOre:source.amount_ore,...(source.uncertain?{uncertain:true}:{})});
     }
     for (const bill of input.bills) {
-      if (bill.status === "cancelled" || bill.recurrence !== "monthly") continue;
+      if (bill.status === "cancelled" || bill.recurrence !== "monthly" || debtSourceReplaced(input,"bill",bill.id)) continue;
       for (const date of occurrenceDates(bill, bounds.start, bounds.end)) {
         billsOre = checkedAdd(billsOre, bill.amount_ore);
         items.push({ source: "bill", id: bill.id, name: bill.title, date, amountOre: bill.amount_ore });
@@ -104,7 +104,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
       items.push({source:"debt",id:item.id,name:item.name,date:item.dueDate,amountOre:item.amountOre});
     }
     for(const item of commitments.items){
-      if(input.debtItems?.some(i=>i.obligation_id===item.id))continue;
+      if(debtSourceReplaced(input,"obligation",item.id))continue;
       const bucket=item.overdue?start:item.dueDate.slice(0,7);
       if(bucket!==month)continue;
       obligationsOre=checkedAdd(obligationsOre,item.amountOre);

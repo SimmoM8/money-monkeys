@@ -6,7 +6,7 @@ The ledger is a read-only projection of explicit owner/accountant records. No cr
 
 - Debt rows store original claim, current remaining balance, explicit components, status, kind, plan and payment state.
 - Unreplaced off-catalog workspace entries, reviewed one-off bills and open obligations use the existing workspace decision format. Recurring bills and subscriptions are not outstanding debts.
-- Explicit debt_items links supersede linked bills/obligations; workspace_ref replaces the specified legacy workspace entry. Existing valid duplicateOf relationships still apply. Item amounts describe lineage, not extra outstanding debt.
+- Explicit debt_items links supersede linked bills/obligations; workspace_ref replaces the specified legacy workspace entry. Existing valid duplicateOf relationships still apply. For debt rows the explicit new status and kind take precedence over legacy non-duplicate workspace classifications; the latest recorded debt audit supplies the rationale. Item amounts describe lineage, not extra outstanding debt.
 - Owed includes active, in_plan and with_collector items, including family. Disputed, needs_review and unknown balances are listed separately. Settled status or zero remaining is settled. Capital + fees + interest + unsplit equals owed; unsplit is not assumed to be capital.
 
 ## Payments and plans

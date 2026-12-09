@@ -3,7 +3,7 @@ import type { CurrentBalance, IncomeSource, Transaction, Subscription, Debt, Bil
 import { buildOccurrences, type BillOccurrence } from "./bills";
 import { addDays, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
 import { parseBalance } from "./catalog";
-import { debtSchedule,debtScheduleWarnings } from "./debt-schedule";
+import { debtSchedule,debtScheduleWarnings,debtSourceReplaced } from "./debt-schedule";
 import { checkedAdd, sekInput } from "./money";
 import { missingInvoiceWarnings, nextIncomeDate, plannedObligations, planningBalance, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
@@ -54,14 +54,14 @@ export function nextPayday(income: readonly IncomeSource[], today: string): stri
 
 /** All unsettled bill occurrences, plus planned subscription and debt commitments.
  * The stored subscription renewal is the next unpaid renewal; include it once if overdue.
- * Debt has no settlement dates, so only project instalments from today onward.
+ * Explicit debt payment dates can be overdue; legacy schedules start today.
  */
 export function dueThrough(input: PaydayInput, today: string, through: string): DueItem[] {
   requireDate(today); requireDate(through);
   const items: DueItem[] = [];
   const start = input.bills.reduce((first, bill) => bill.due_date < first ? bill.due_date : first, today);
   for (const occurrence of buildOccurrences(input.bills, input.transactions, start, through)) {
-    if (occurrence.remainingOre > 0 && !input.debtItems?.some(i=>i.bill_id===occurrence.bill.id)) items.push({ source: "bill", id: occurrence.bill.id,
+    if (occurrence.remainingOre > 0 && !debtSourceReplaced(input,"bill",occurrence.bill.id)) items.push({ source: "bill", id: occurrence.bill.id,
       name: occurrence.bill.title, dueDate: occurrence.dueDate, amountOre: occurrence.remainingOre,
       overdue: occurrence.dueDate < today, occurrence });
   }
@@ -80,8 +80,8 @@ export function dueThrough(input: PaydayInput, today: string, through: string): 
       month = next;
     }
   }
-  for (const debt of input.debts) items.push(...debtSchedule(debt,through,today,input.debtPayments??[]));
-  items.push(...plannedObligations(input,today,through).items.filter(o=>!input.debtItems?.some(i=>i.obligation_id===o.id)));
+  for (const debt of input.debts) if(!debtSourceReplaced(input,"debt",debt.id))items.push(...debtSchedule(debt,through,today,input.debtPayments??[]));
+  items.push(...plannedObligations(input,today,through).items.filter(o=>!debtSourceReplaced(input,"obligation",o.id)));
   return items.sort((a,b) => a.dueDate.localeCompare(b.dueDate) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
 }
 

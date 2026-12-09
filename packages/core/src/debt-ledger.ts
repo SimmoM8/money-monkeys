@@ -1,9 +1,8 @@
 import type { Debt,DebtItem,DebtPayment,DebtKind,DebtStatus,DebtNextState } from "./database";
-import type { FinanceSnapshot } from "./finance-repository";
+import type { DebtAudit, FinanceSnapshot } from "./finance-repository";
 import { checkedAdd } from "./money";
 import { addDays,shiftMonth } from "./dates";
 import { workspaceCommitments,sumOre,type WorkspaceJudgements } from "./redesign-model";
-import { buildOccurrences } from "./bills";
 
 export type DebtLedgerItem = {
  id:string; source:"debt"|"bill"|"obligation"|"off"; label:string; creditor:string;
@@ -32,7 +31,7 @@ function progress(paid:number,remaining:number|null){
  const claim=remaining===null?null:checkedAdd(paid,remaining);
  return {totalClaimOre:claim,progress:claim!==null&&claim>0?paid/claim:null};
 }
-function fromDebt(d:Debt,payments:DebtPayment[],debtItems:DebtItem[],judgements:WorkspaceJudgements,today:string):DebtLedgerItem{
+function fromDebt(d:Debt,payments:DebtPayment[],debtItems:DebtItem[],judgements:WorkspaceJudgements,today:string,audit?:DebtAudit):DebtLedgerItem{
  const rule=judgements.commitments["debt:"+d.id];
  const paidOre=sumOre(payments.map(p=>p.amount_ore));
  const paidCount=payments.filter(p=>p.kind==="instalment"||p.kind==="final").length;
@@ -52,9 +51,9 @@ function fromDebt(d:Debt,payments:DebtPayment[],debtItems:DebtItem[],judgements:
  remainingOre:d.remaining_balance_ore,principalOre:d.remaining_principal_ore??null,feesOre:d.remaining_fees_ore??null,interestOre:d.remaining_interest_ore??null,paidOre,...claim,
  nextPayment:{state,date,amountOre:amount,overdue:!!date&&date<today&&d.remaining_balance_ore>0&&status!=="settled",noticeExpectedBy:d.notice_expected_by??null},
  plan:{total:d.plan_instalments_total??null,paid:paidCount,left:d.plan_instalments_total==null?null:Math.max(0,d.plan_instalments_total-paidCount)},interestRateBps:d.interest_rate_bps??null,monthsLeft:months,monthsLeftReason:reason,
- finishMonth:months!==null&&months<=1200?shiftMonth(today.slice(0,7),months):null,monthlyOre:d.instalment_amount_ore,
+ finishMonth:months!==null&&(months===0||shiftMonth(today.slice(0,7),months)!==today.slice(0,7))?shiftMonth(today.slice(0,7),months):null,monthlyOre:d.instalment_amount_ore,
  itemisation:debtItems.length?{itemisedOre,claimOre:claim.totalClaimOre,matches:itemisedOre===claim.totalClaimOre}:null,
- notes:d.notes??"",rationale:rule?.rationale??null,evidenceRef:d.evidence_ref??null,caseRef:d.case_ref??null,flags,payments,debtItems};
+ notes:d.notes??"",rationale:audit?.rationale??rule?.rationale??null,evidenceRef:d.evidence_ref??audit?.evidence_ref??null,caseRef:d.case_ref??null,flags,payments,debtItems};
 }
 function legacy(id:string,source:DebtLedgerItem["source"],label:string,creditor:string,remainingOre:number|null,paidOre:number,kind:DebtKind|null,status:DebtStatus,date:string|null,amountOre:number|null,today:string,notes:string,rationale:string|null):DebtLedgerItem{
  const flags:string[]=[];
@@ -71,7 +70,7 @@ export function buildDebtLedger(snapshot:FinanceSnapshot,judgements:WorkspaceJud
  const replaced=new Set(snapshot.debts.flatMap(d=>d.workspace_ref?[d.workspace_ref,d.workspace_ref.startsWith("off:")?d.workspace_ref:"off:"+d.workspace_ref]:[]));
  const linked=new Set((snapshot.debtItems??[]).flatMap(i=>[...(i.bill_id?["bill:"+i.bill_id]:[]),...(i.obligation_id?["obligation:"+i.obligation_id]:[])]));
  const duplicates=new Set(ws.excluded.filter(d=>d.status==="duplicate").map(d=>d.id));
- const entries=snapshot.debts.filter(d=>!duplicates.has("debt:"+d.id)&&!replaced.has("debt:"+d.id)).map(d=>fromDebt(d,(snapshot.debtPayments??[]).filter(p=>p.debt_id===d.id),(snapshot.debtItems??[]).filter(i=>i.debt_id===d.id),judgements,today));
+ const entries=snapshot.debts.filter(d=>!duplicates.has("debt:"+d.id)&&!replaced.has("debt:"+d.id)).map(d=>fromDebt(d,(snapshot.debtPayments??[]).filter(p=>p.debt_id===d.id),(snapshot.debtItems??[]).filter(i=>i.debt_id===d.id),judgements,today,[...(snapshot.debtAudits??[])].filter(a=>a.entity_id===d.id).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id))[0]));
  for(const d of [...ws.firm,...ws.family,...ws.excluded]){
    if(d.source==="debt"||d.source==="off"||duplicates.has(d.id)||linked.has(d.id)||replaced.has(d.id))continue;
    const sourceId=d.id.slice(d.source.length+1),bill=snapshot.bills.find(b=>b.id===sourceId),obligation=snapshot.planning?.obligations.find(o=>o.id===sourceId);

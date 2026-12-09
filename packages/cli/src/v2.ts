@@ -280,7 +280,7 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
      if(!existing)throw new Error("Record not found.");
      rows=[{id:command.id,expected_updated_at:existing.updated_at,rationale:command.note,data:{},items:input}];
    }else rows=Array.isArray(input)?input:[input];
-   if(!rows.length||rows.length>100||JSON.stringify(rows).length>500000||rows.some(row=>!row||typeof row!=="object"||Array.isArray(row)))throw new Error("Invalid debt batch: expected 1–100 rows.");
+   if(!rows.length||rows.length>100||Buffer.byteLength(JSON.stringify(rows),"utf8")>500000||rows.some(row=>!row||typeof row!=="object"||Array.isArray(row)))throw new Error("Invalid debt batch: expected 1–100 rows.");
    const result=await client.rpc("apply_debt_changes",{p_rows:rows as Json});
    if(result.error||result.data===null)throw new Error(debtWriteError(result.error?.message));
    return {rows:result.data};
