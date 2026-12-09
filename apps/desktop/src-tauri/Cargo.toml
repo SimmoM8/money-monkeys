@@ -1,6 +1,6 @@
 [package]
 name = "money-monkeys-desktop"
-version = "2.9.0"
+version = "2.10.0"
 description = "Money Monkeys desktop application"
 edition = "2021"
 publish = false

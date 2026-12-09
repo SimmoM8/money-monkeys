@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.0 — Debts ledger and Debts page
+- Show outstanding balances, recorded payments, capital, fees and interest, explicit status, plan, next-payment and interest terms; unknown due dates and settled history are separate.
+- Include explicit collector invoice lineage and workspace replacement references without double counting. Keep disputed, unreviewed and unknown balances separate; months left uses recorded plan counts or explicit amortisation terms.
+- Add atomic debt bulk changes and audited settlement of debts and one-off bills using existing transactions, plus ledger CLI commands.
+- Rebuild desktop Debts cards and payoff planner; show the same ledger on mobile. Preserve accounting roles and existing forecast horizons.
+- Requires migration 20261210010000_v2_10_debts_ledger.sql; additive; apply before upgrading clients.
+
 ## 2.9.0 — In-app updater and automatic macOS releases
 - Check for signed desktop updates on launch and every six hours; offer one-click download, verification, installation and restart, with progress, retry and Later.
 - Add manual update checks and the installed version to Manage; web and development builds do not run the updater.

@@ -35,6 +35,7 @@ jobs:
       - name: Test Edge helpers
         run: node --experimental-transform-types --test supabase/functions/_shared/*.test.mjs
       - run: pnpm typecheck
+      - run: pnpm typecheck:mobile
       - run: pnpm --filter @money-monkeys/desktop build:web
 
   database:
