@@ -75,7 +75,7 @@ export function renderResult(result: Result, json: boolean): string {
       if (section === "income") return table(["ID", "Name", "Expected amount", "Pay day", "Frequency", "Expected date", "Uncertain", "Category", "Active"], rows.flatMap((row) =>
         "pay_day" in row ? [[row.id, row.name, formatSek(row.amount_ore), String(row.pay_day),row.frequency??"monthly",row.expected_date??"—",String(row.uncertain??false), row.category, String(row.active)]] : []));
       if (section === "categories") return table(["ID", "Key", "Name", "Kind"], rows.flatMap((row) =>
-        "kind" in row ? [[row.id, row.key, row.name, row.kind]] : []));
+        "key" in row ? [[row.id, row.key, row.name, row.kind]] : []));
       if (section === "subscriptions") return [
         totals && "yearlyOre" in totals ? "Monthly equivalent: " + formatSek(totals.monthlyOre) + " | Annual: " + formatSek(totals.yearlyOre) : "",
         table(["ID", "Name", "Amount", "Cycle", "Next renewal", "Category", "Status"], rows.flatMap((row) =>
@@ -84,7 +84,7 @@ export function renderResult(result: Result, json: boolean): string {
       return [
         totals && "owedOre" in totals ? "Total owed: " + formatSek(totals.owedOre) + " | Monthly instalments: " + formatSek(totals.monthlyOre) + " | Payoff estimate: " + totals.payoffMonths + " months" : "",
         table(["ID", "Creditor", "Original", "Remaining", "Instalment", "Due day", "Months left", "Notes"], rows.flatMap((row) =>
-          "creditor" in row ? [[row.id, row.creditor, formatSek(row.original_amount_ore), formatSek(row.remaining_balance_ore), formatSek(row.instalment_amount_ore), String(row.due_day), String(payoffMonths(row)), row.notes ?? ""]] : [])),
+          "creditor" in row ? [[row.id, row.creditor, formatSek(row.original_amount_ore), formatSek(row.remaining_balance_ore), row.instalment_amount_ore===null?"—":formatSek(row.instalment_amount_ore), String(row.due_day), String(payoffMonths(row)), row.notes ?? ""]] : [])),
       ].join("\n");
     }
     case "help": return result.data.usage;
@@ -117,4 +117,15 @@ export function renderResult(result: Result, json: boolean): string {
 
 export function renderError(message: string, json: boolean): string {
   return json ? JSON.stringify({ ok: false, error: clean(message) }) : "Error: " + clean(message);
+}
+
+/** A consumer such as head may close stdout before the write completes. */
+const pipeHandlers=new WeakSet<NodeJS.WriteStream>();
+export function installPipeHandler(stream:NodeJS.WriteStream,exit:(code:number)=>void=process.exit){
+ if(pipeHandlers.has(stream))return;
+ pipeHandlers.add(stream);
+ stream.on("error",(error:NodeJS.ErrnoException)=>{
+   if(error.code==="EPIPE")exit(0);
+   else throw error;
+ });
 }

@@ -86,3 +86,7 @@ Apply `migrations/20261202020000_v2_6_accountant_judgements.sql` next. This adds
 
 ## v2.7.0 accurate spend
 Apply `migrations/20261203010000_v2_7_accurate_spend.sql` after v2.6.0. It adds append-only spend judgements and transfer decisions, owner-only read policies and authenticated transactional RPCs. The invoker snapshot exposes derived exclusion fields without modifying imported amounts or settlement evidence. The invoker view dates active obligation lines and isolates undated lines. Existing author/provenance enums remain unchanged; an additive author_label records the CLI caller. Redeploy bank-sync, bank-callback, documents-import, documents-completeness and obligations-upsert so shared reconciliation and author forwarding are updated. Run `tests/v2_7_accurate_spend.sql` and the previous PostgreSQL 17 tests before upgrading CLI/apps. Never run synthetic tests against production.
+
+## v2.10.0 — Debts ledger
+
+After v2.7 accurate-spend, apply `migrations/20261210010000_v2_10_debts_ledger.sql` once, before merging the client release or installing it. New debt columns are nullable or defaulted; existing zero balances are backfilled to settled, other balances remain active. New read-only ledger tables use owner RLS and authenticated RPCs. Existing migration files and accounting roles are unchanged. Verify with `tests/v2_10_debts_ledger.sql` on a disposable database, never on production. Record the migration as applied; do not reapply it. See [DEBTS.md](../docs/DEBTS.md).

@@ -3,6 +3,7 @@ import type { BankAccount, DataRow } from "./index";
 import type { DueItem } from "./payday";
 import { assumptionPlan } from "./assumptions";
 import { buildDue } from "./payday";
+import { buildOccurrences } from "./bills";
 import { incomeDateForMonth, planningBalance } from "./planning";
 import { monthBounds, shiftMonth, swedenToday } from "./dates";
 import { checkedAdd } from "./money";
@@ -92,25 +93,33 @@ function obligationName(snapshot:FinanceSnapshot,id:string,kind:string,period:st
  const merchants=[...new Set(candidates.map(l=>shortName(l.merchant)).filter(Boolean))];
  return kind==="klarna_monthly_invoice"?"Klarna invoice "+(period??"").slice(0,7):merchants.length===1?merchants[0]!+(kind==="klarna_payment_plan"?" payment plan":""):kind==="klarna_payment_plan"?(merchants.length?merchants.join(" / ")+" plan":"Klarna plan · "+id.slice(0,6)):"Klarna purchase";
 }
-export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,through:string,judgements:WorkspaceJudgements){
+export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,through:string,judgements:WorkspaceJudgements,ledgerMode=false){
  const monthEnd=monthBounds(today.slice(0,7)).end;
  const horizon=through>monthEnd?through:monthEnd;
  const raw=buildDue(snapshot,today,Math.max(0,Math.round((Date.parse(horizon)-Date.parse(today))/86400000)));
- const obligations=(snapshot.planning?.obligations??[]).filter(o=>o.status==="open"||o.status==="partial");
- const firmCandidates=new Set([...snapshot.debts.filter(d=>d.remaining_balance_ore>0).map(d=>"debt:"+d.id),...obligations.map(o=>"obligation:"+o.id),...raw.items.filter(i=>i.source==="bill").map(i=>"bill:"+i.id)]);
+ const linked=new Set((snapshot.debtItems??[]).flatMap(i=>[...(i.bill_id?["bill:"+i.bill_id]:[]),...(i.obligation_id?["obligation:"+i.obligation_id]:[])]));
+ const replaced=new Set(snapshot.debts.flatMap(d=>d.workspace_ref?[d.workspace_ref,d.workspace_ref.startsWith("off:")?d.workspace_ref:"off:"+d.workspace_ref]:[]));
+ const obligations=(snapshot.planning?.obligations??[]).filter(o=>(o.status==="open"||o.status==="partial")&&!linked.has("obligation:"+o.id)&&!replaced.has("obligation:"+o.id));
+ const firmCandidates=new Set([...snapshot.debts.filter(d=>d.remaining_balance_ore>0&&d.status!=="settled"&&d.status!=="disputed"&&d.status!=="needs_review"&&!replaced.has("debt:"+d.id)).map(d=>"debt:"+d.id),...obligations.map(o=>"obligation:"+o.id),...raw.items.filter(i=>i.source==="bill").map(i=>"bill:"+i.id),...(ledgerMode?snapshot.bills.filter(b=>b.recurrence==="none"&&b.status==="pending").map(b=>"bill:"+b.id):[])]);
  const rules=judgements.commitments;
  const warnings=[...judgements.warnings,...raw.warnings.map(w=>w.message)];
  const reviewIds=new Set<string>();
  const ruleStatus=(id:string):CommitmentStatus=>{
    const rule=rules[id];
+   const debt=snapshot.debts.find(d=>"debt:"+d.id===id);
+   if(debt?.status&&rule?.status!=="duplicate"){
+     if(debt.status==="disputed")return "disputed";
+     if(debt.status==="needs_review"||debt.status==="settled")return "unreviewed";
+     return debt.kind==="family"?"family":"firm";
+   }
    if(!rule){reviewIds.add(id);return "unreviewed";}
    if(rule.status==="duplicate"){
      const target=rule.duplicateOf??"",targetRule=rules[target];
-     if(id===target||!firmCandidates.has(target)||targetRule?.status!=="firm"){warnings.push("A duplicate relationship has no active explicitly firm target. Both records remain visible until reviewed.");reviewIds.add(id);return "unreviewed";}
+     if(id===target||!firmCandidates.has(target)||(targetRule?.status!=="firm"&&!(snapshot.debts.some(d=>"debt:"+d.id===target&&d.status&&d.kind!=="family"&&targetRule?.status!=="duplicate")))){warnings.push("A duplicate relationship has no active explicitly firm target. Both records remain visible until reviewed.");reviewIds.add(id);return "unreviewed";}
    }
    return rule.status;
  };
- const items=raw.items;
+ const items=raw.items.filter(i=>!linked.has(commitmentId(i))&&!replaced.has(commitmentId(i)));
  const retained=items.filter(i=>{const id=commitmentId(i),kind=ruleStatus(id),rule=rules[id];return i.dueDate<=through&&(kind==="firm"||kind==="unreviewed")&&(!rule?.noDueDate||rule.scenario==="rent");});
  for(const i of items.filter(i=>i.dueDate<=through&&rules[commitmentId(i)]?.noDueDate&&rules[commitmentId(i)]?.scenario!=="rent"))warnings.push("Undated commitment "+commitmentId(i)+" is not scheduled. Record an explicit dated assumption if a reserve is required.");
  const debtRows:WorkspaceDebt[]=[];
@@ -119,20 +128,27 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
    const rule=rules[id],kind=ruleStatus(id),scheduled=kind==="firm"&&(!rule?.noDueDate||rule.scenario==="rent")?related:[];
    debtRows.push({id,source,name:rule?.label??shortName(name),detail:rule?.detail??detail,remainingOre,paidOre,dueOre:rule?.noDueDate?0:Math.min(remainingOre,sumOre(scheduled.filter(i=>i.dueDate<=monthEnd).map(i=>i.amountOre))),date:rule?.noDueDate?null:scheduled[0]?.dueDate??null,status:kind,items:scheduled,...(rule?.rationale?{rationale:rule.rationale}:{}),...(rule?.groupId?{groupId:rule.groupId}:{}),...(rule?.groupLabel?{groupLabel:rule.groupLabel}:{}),...(rule?.tag?{tag:rule.tag}:{}),...(rule?.subtitle?{subtitle:rule.subtitle}:{}),...(rule?.timingLabel?{timingLabel:rule.timingLabel}:{}),...(typeof rule?.payoffEligible==="boolean"?{payoffEligible:rule.payoffEligible}:{})});
  };
- for(const d of snapshot.debts)add("debt:"+d.id,"debt",string(obj(d.metadata).short_label)??string(obj(d.metadata).display_name)??d.creditor,d.notes??"Recorded debt",d.remaining_balance_ore,Math.max(0,d.original_amount_ore-d.remaining_balance_ore),items.filter(i=>i.source==="debt"&&i.id===d.id));
+ for(const d of snapshot.debts.filter(d=>d.status!=="settled"&&!replaced.has("debt:"+d.id)))add("debt:"+d.id,"debt",string(obj(d.metadata).short_label)??string(obj(d.metadata).display_name)??d.creditor,d.notes??"Recorded debt",d.remaining_balance_ore,snapshot.debtPayments?sumOre(snapshot.debtPayments.filter(p=>p.debt_id===d.id).map(p=>p.amount_ore)):Math.max(0,d.original_amount_ore-d.remaining_balance_ore),items.filter(i=>i.source==="debt"&&i.id===d.id));
  for(const o of obligations){
    const paid=sumOre((snapshot.planning?.settlements??[]).filter(s=>s.obligation_id===o.id).map(s=>s.amount_ore));
    add("obligation:"+o.id,"obligation",obligationName(snapshot,o.id,o.kind,o.period_end),snapshot.obligationRecords?.obligations?.find(row=>row.id===o.id)?.note??(o.kind==="klarna_payment_plan"?"Payment plan":"Recorded obligation"),Math.max(0,o.total_ore-paid),paid,items.filter(i=>i.source==="obligation"&&i.id===o.id));
  }
  // A future recurring bill is a forecast commitment, not an already outstanding debt.
  for(const b of snapshot.bills){
+   if(linked.has("bill:"+b.id)||replaced.has("bill:"+b.id))continue;
+   if(ledgerMode){
+     if(b.recurrence!=="none"||b.status==="cancelled")continue;
+     const occurrence=buildOccurrences([b],snapshot.transactions,b.due_date,b.due_date)[0];
+     if(occurrence){const due:DueItem={source:"bill",id:b.id,name:b.title,dueDate:b.due_date,amountOre:occurrence.remainingOre,overdue:b.due_date<today,occurrence};add("bill:"+b.id,"bill",b.title,b.notes??"",occurrence.remainingOre,occurrence.paidOre,[due]);}
+     continue;
+   }
    const related=items.filter(i=>i.source==="bill"&&i.id===b.id&&i.dueDate<=today);
    const oneOff=items.filter(i=>i.source==="bill"&&i.id===b.id&&b.recurrence==="none"&&i.dueDate<=monthEnd);
    const owing=related.length?related:oneOff;
    add("bill:"+b.id,"bill",string(obj(b.metadata).short_label)??string(obj(b.metadata).display_name)??b.title,b.notes??"Unpaid bill",sumOre(owing.map(i=>i.amountOre)),sumOre(owing.map(i=>i.source==="bill"?i.occurrence.paidOre:0)),owing);
  }
  for(const d of judgements.offCatalog){
-   if(d.remainingOre===null||d.remainingOre===0)continue;
+   if(d.remainingOre===null||d.remainingOre===0||replaced.has(d.id))continue;
    debtRows.push({id:d.id,name:d.name,detail:d.detail,remainingOre:d.remainingOre,paidOre:0,dueOre:0,date:null,status:d.status,source:"off",items:[],...(d.rationale?{rationale:d.rationale}:{})});
  }
  const firm=debtRows.filter(d=>d.status==="firm"),family=debtRows.filter(d=>d.status==="family"),excluded=debtRows.filter(d=>d.status!=="firm"&&d.status!=="family");

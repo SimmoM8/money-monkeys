@@ -1,5 +1,5 @@
 import type { ForecastAssumption } from "./assumptions";
-import type { BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction } from "./database";
+import type { DebtPayment, DebtItem, BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction } from "./database";
 import type { Obligation, ObligationSettlement } from "./obligations";
 import { buildDocumentCompleteness, type CompletenessDocument } from "./source-documents";
 import { monthBounds, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
@@ -12,7 +12,7 @@ export type PlanningEvidence={
   accounts:readonly Pick<BankAccount,"id"|"connection_id"|"active"|"include_balance"|"currency"|"last_balance_ore"|"balance_at"|"merged_into_account_id">[];
   connections:readonly Pick<BankConnection,"id"|"aspsp_name"|"aspsp_country"|"status"|"disconnected_at"|"valid_until">[];
 };
-export type PlanningInput={planning?:PlanningEvidence;transactions?:readonly Transaction[];assumptions?:readonly ForecastAssumption[]};
+export type PlanningInput={debtPayments?:readonly DebtPayment[];debtItems?:readonly DebtItem[];planning?:PlanningEvidence;transactions?:readonly Transaction[];assumptions?:readonly ForecastAssumption[]};
 export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true;remainingOre?:number};
 export type PlannedObligationDue={source:"obligation";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean;dueDateEstimated?:true};
 

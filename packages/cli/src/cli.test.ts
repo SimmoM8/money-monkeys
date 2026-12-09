@@ -160,14 +160,16 @@ describe("v1.1 catalog commands", () => {
     expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "subscriptions-list", data: { totals: { monthlyOre: 1000, yearlyOre: 12000 } } });
     expect(renderResult(result, false)).toContain("Monthly equivalent");
   });
-  it("rejects an invalid merged debt balance before calling save", async () => {
+  it("allows a growing claim and rejects a negative balance", async () => {
     const repo = mockRepository();
     repo.loadCatalog.mockResolvedValue({ categories: [], subscriptions: [], income: [], debts: [{
       ...base, id: billId, creditor: "Synthetic", original_amount_ore: 10000, remaining_balance_ore: 5000,
       instalment_amount_ore: 1000, due_day: 31,
     }] });
-    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "101" } }, repo, "2026-11-28")).rejects.toThrow("Remaining balance");
-    expect(repo.saveCatalog).not.toHaveBeenCalled();
+    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "101" } }, repo, "2026-11-28")).resolves.toMatchObject({kind:"catalog-update"});
+    expect(repo.saveCatalog).toHaveBeenCalledTimes(1);
+    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "-1" } }, repo, "2026-11-28")).rejects.toThrow();
+    expect(repo.saveCatalog).toHaveBeenCalledTimes(1);
   });
 });
 

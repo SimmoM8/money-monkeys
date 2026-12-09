@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt } from "@money-monkeys/core";
 import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart } from "./charts";
 import { Hero, Segmented, Stat, Stack, Timeline, Note, Warnings, DebtSummary, type Page, type Navigate } from "./parts";
+import DebtsLedger from "./DebtsLedger";
 import "./redesign.css";
 
-type Props={snapshot:FinanceSnapshot;today:string;extras:WorkspaceExtras;page:Page;onNavigate:Navigate;onManage:(screen:"planning"|"bills"|"cash-flow"|"debts"|"bank"|"income"|"forecast")=>void};
+type Props={snapshot:FinanceSnapshot;today:string;extras:WorkspaceExtras;page:Page;onNavigate:Navigate;onManage:(screen:"planning"|"bills"|"cash-flow"|"debts"|"bank"|"income"|"forecast",id?:string)=>void};
 type ViewProps=Omit<Props,"page">&{judgements:WorkspaceJudgements};
 const homeOptions=[{value:"scheduled",label:"Scheduled"},{value:"rent",label:"+ Rent now"},{value:"csn",label:"If CSN pays"}] as const;
 const monthEnd=(today:string,offset=0)=>monthBounds(shiftMonth(today.slice(0,7),offset)).end;
@@ -84,42 +85,8 @@ function Forecast({snapshot,today,extras,judgements,onManage}:ViewProps){
  <div className="rd-results">{[{label:"Lowest before payday",amount:data.lowestBeforePaydayOre},{label:"After payday"+(data.payday?" · "+dateLabel(data.payday):""),amount:data.afterPaydayOre},{label:dateLabel(monthEnd(today)),amount:currentMonthEnd},...(period==="next"?[{label:dateLabel(through),amount:end}]:[]),...(options.csn&&data.scenarios.csn.count?[{label:"If full CSN catch-up arrives",amount:full}]:[])].map(r=><div key={r.label}><span>{r.label}</span><b className={r.amount!==null&&r.amount<0?"rd-negative":""}>{money(r.amount)}</b></div>)}</div>
  <Note extras={extras} page="forecast" month={today.slice(0,7)} onManage={()=>onManage("planning")}/></aside></div>;
 }
-function Debts({snapshot,today,extras,judgements,onManage}:ViewProps){
- const data=workspaceForecast(snapshot,today,monthEnd(today,1),judgements,extras,{rent:true,csn:false,small:true});
- const {firm,family,excluded,totalOre,warnings}=data.commitments;
- const [sort,setSort]=useState<"due"|"size">(()=>hash().get("view")==="size"?"size":"due");
- const [picked,setPicked]=useState<Set<string>>(()=>new Set((hash().get("pick")??"").split(",").filter(Boolean)));
- const expanded=useExpanded();
- const byCreditor=new Map<string,WorkspaceDebt>();
- for(const d of firm){
-   const key=d.groupId&&d.date&&d.date<today?"overdue:"+d.groupId:d.id;
-   const prev=byCreditor.get(key);
-   byCreditor.set(key,prev?{...prev,name:d.groupLabel??prev.name,remainingOre:sumOre([prev.remainingOre,d.remainingOre]),paidOre:sumOre([prev.paidOre,d.paidOre]),dueOre:sumOre([prev.dueOre,d.dueOre]),date:[prev.date??"9999",d.date??"9999"].sort()[0]!,detail:[prev.detail,d.detail].join("\n"),items:[...prev.items,...d.items].sort((a,b)=>a.dueDate.localeCompare(b.dueDate))}:d);
- }
- const rows=[...byCreditor.values()].sort((a,b)=>sort==="size"?b.remainingOre-a.remainingOre:(a.date??"9999").localeCompare(b.date??"9999")||a.name.localeCompare(b.name));
- const chartGroups=new Map<string,WorkspaceDebt>();
- for(const d of rows){
-   const key=d.groupId??d.id,prev=chartGroups.get(key);
-   chartGroups.set(key,prev?{...prev,name:d.groupLabel??prev.name,remainingOre:sumOre([prev.remainingOre,d.remainingOre]),paidOre:sumOre([prev.paidOre,d.paidOre]),dueOre:sumOre([prev.dueOre,d.dueOre]),items:[...prev.items,...d.items]}:{...d,name:d.groupLabel??d.name});
- }
- const chartRows=[...chartGroups.values()];
- const payable=rows.flatMap(d=>{
-   if(d.payoffEligible===false)return [];
-   const items=d.items.filter(i=>i.dueDate<=monthEnd(today)&&i.amountOre>0);
-   if(d.source==="bill"&&items.length>1&&items.every(i=>i.dueDate<today))return [{id:d.id+":overdue",name:d.name+" · "+items.length+" overdue invoices",date:items[0]!.dueDate,amountOre:sumOre(items.map(i=>i.amountOre))}];
-   return items.map(i=>({id:d.id+":"+i.id+":"+i.dueDate,name:d.name,date:i.dueDate,amountOre:i.amountOre}));
- }).sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name));
- const selected=payoffSelection(data.cashOre,payable,picked);
- const familyTotal=sumOre(family.map(d=>d.remainingOre));
- function debtRow(d:WorkspaceDebt){const open=expanded.opened.has(d.id);return <div className={"rd-item"+(open?" rd-open":"")} key={d.id} id={"rd-row-"+d.id}><button className="rd-row" aria-expanded={open} onClick={()=>expanded.toggle(d.id)}><span className={d.date&&d.date<today?"rd-negative":""}>{d.timingLabel??(d.date?d.date<today?"Overdue":d.date===today?"Today":dateLabel(d.date):"No plan")}<small>{d.date?dateLabel(d.date):"No recorded date"}</small></span><span className="rd-dot"><i/></span><span className="rd-what">{d.name} {d.source==="bill"&&d.items.length>1?<span className="rd-label">{d.items.length} invoices</span>:d.tag?<span className="rd-label">{d.tag}</span>:null}<small>{d.subtitle??""}</small></span><strong>{money(sort==="size"?d.remainingOre:d.source==="bill"&&d.items.length>1?sumOre(d.items.map(i=>i.amountOre)):d.items[0]?.amountOre??d.remainingOre)}</strong><span className="rd-after">{sort==="size"?(totalOre?Math.round(d.remainingOre/totalOre*100):0)+"%":money(d.remainingOre)}</span><span className="rd-chevron">⌄</span></button>{open&&<div className="rd-detail"><div><b>Still owed</b><span>{money(d.remainingOre)}</span><small>{d.detail}{d.rationale&&" · "+d.rationale}</small></div>{d.items.map(i=><div key={i.id+":"+i.dueDate}><b>{dateLabel(i.dueDate)}</b><span>{money(i.amountOre)}</span><small>{i.source}</small></div>)}<button className="rd-outline" onClick={()=>onManage(d.source==="off"?"planning":d.source==="debt"?"debts":"bills")}>View source records</button></div>}</div>;}
- return <div className="rd-main"><section><Hero kicker="Debts" control={<Segmented value={sort} options={[{value:"due",label:"By due date"},{value:"size",label:"By size"}] as const} onChange={setSort} label="Debt sorting"/>}>{firm.length||!excluded.length?<>You have {whole(totalOre)} in reviewed firm debts</>:<>No firm debt balance has been reviewed yet</>}{familyTotal>0?", plus "+whole(familyTotal)+(family.length===1?" to "+family[0]!.name:" in family loans"):""}.</Hero>{excluded.some(d=>d.status==="unreviewed"||d.status==="unknown")&&<p className="rd-review-flag">Incomplete · unreviewed balances are listed separately.</p>}<DebtChart rows={chartRows} onSelect={expanded.select}/>
- <div className="rd-listhead"><h2>{sort==="size"?"Debts by size":"Payment schedule"}</h2><span className="rd-head-spacer"/><span>{sort==="size"?"Left to pay":"Amount"}</span><span>{sort==="size"?"Share":"Still owed"}</span><span/></div><div className="rd-timeline">{rows.map(debtRow)}{!rows.length&&<p className="rd-foot">No firm debt records.</p>}</div>{family.length>0&&<><h2 className="rd-extra-heading">Family loans · shown separately</h2>{family.map(debtRow)}</>}<Warnings warnings={warnings}/><button className="rd-link" onClick={()=>onManage("debts")}>Manage debts →</button></section>
- <aside className="rd-side"><h2>Payoff planner</h2><p className="rd-sidelead">Pick what to pay with the <b>{money(data.cashOre)}</b> you have now.</p>{payable.map(p=><label key={p.id} className="rd-planner-row"><input type="checkbox" checked={picked.has(p.id)} onChange={()=>setPicked(prev=>{const next=new Set(prev);if(next.has(p.id))next.delete(p.id);else next.add(p.id);return next;})}/><span>{p.name}<small>{p.date<today?"Overdue":dateLabel(p.date)}</small></span><b>{money(p.amountOre)}</b></label>)}
- <div className="rd-plan-result"><div className={"rd-big"+(selected.leftOre!==null&&selected.leftOre<0?" rd-negative":"")}>{money(selected.leftOre)}</div><p>{selected.selectedOre?money(selected.selectedOre)+" selected"+(selected.leftOre!==null&&selected.leftOre<0?" · more than you have":""):"Pick payments to see what is left"}</p><progress max={Math.max(1,data.cashOre??0)} value={Math.min(Math.max(1,data.cashOre??0),selected.selectedOre)} aria-label="Cash selected"/></div>
- <div className="rd-note"><h2>Not counted above</h2>{data.commitments.offCatalog.filter(d=>d.remainingOre===null).map(d=><div className="rd-excluded" key={d.id}><span>{d.name} · balance unknown</span><b>—</b></div>)}{excluded.filter(d=>d.status!=="duplicate").map(d=><div className="rd-excluded" key={d.id}><span>{d.name} · {d.status}</span><b>{money(d.remainingOre)}</b></div>)}{excluded.filter(d=>d.status==="duplicate").map(d=><div className="rd-excluded" key={d.id}><span>{d.name} · counted with linked debt</span><b>—</b></div>)}{!excluded.length&&<p className="rd-foot">No explicitly excluded debts recorded.</p>}</div><Note extras={extras} page="debts" month={today.slice(0,7)} onManage={()=>onManage("planning")}/></aside></div>;
-}
 export default function RedesignPages(props:Props){
  const judgements=useMemo(()=>workspaceJudgements(props.extras,props.today.slice(0,7)),[props.extras,props.today]);
  const viewProps={...props,judgements};
- return <div className="rd-view">{props.page==="home"?<Home {...viewProps}/>:props.page==="spending"?<Spending {...viewProps}/>:props.page==="forecast"?<Forecast {...viewProps}/>:<Debts {...viewProps}/>}</div>;
+ return <div className="rd-view">{props.page==="home"?<Home {...viewProps}/>:props.page==="spending"?<Spending {...viewProps}/>:props.page==="forecast"?<Forecast {...viewProps}/>:<DebtsLedger {...viewProps}/>}</div>;
 }

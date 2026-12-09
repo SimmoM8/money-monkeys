@@ -52,7 +52,7 @@ export const HELP = [
   "categories list | add --name TEXT [--kind income|expense|both] | update --id UUID [--name TEXT] [--kind KIND]",
   "subscriptions list | add --name TEXT --amount SEK --renewal YYYY-MM-DD [--cycle monthly|yearly] [--category KEY] [--status active|cancelled]",
   "subscriptions update --id UUID [any add field]",
-  "debts list | add --creditor TEXT --original SEK --remaining SEK --instalment SEK --due-day 1..31 [--notes TEXT]",
+  "debts list | add --creditor TEXT --original SEK --remaining SEK [--instalment SEK] [--due-day 1..31] [--notes TEXT]",
   "debts update --id UUID [any add field]",
   "forecast [--months 1..120] | forecast --until next-income",
   "due [--days 0..366] | safe-to-spend | balance show | balance set SEK",
@@ -121,7 +121,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     }
     if (action === "add") {
       // Required fields cannot silently default to today's date or first due day.
-      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : top === "income" ? (draft.frequency==="once"?["name","amount"]:["name","amount","pay-day"]) : ["creditor", "original", "remaining", "instalment", "due-day"];
+      const required = top === "categories" ? ["name"] : top === "subscriptions" ? ["name", "amount", "renewal"] : top === "income" ? (draft.frequency==="once"?["name","amount"]:["name","amount","pay-day"]) : ["creditor", "original", "remaining"];
       if (required.some((field) => !Object.hasOwn(draft, field))) throw new Error("Missing required catalog field.");
       parseCatalog(top, { ...catalogDraft(top, "2000-01-01"), ...draft });
       return { json, command: { kind: "catalog-add", section: top, draft } };

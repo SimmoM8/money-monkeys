@@ -2,7 +2,8 @@ import { assumptionPlan, scenarioBalances, assumptionScenarios, type AssumptionI
 import type { CurrentBalance, IncomeSource, Transaction, Subscription, Debt, Bill } from "./database";
 import { buildOccurrences, type BillOccurrence } from "./bills";
 import { addDays, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
-import { debtDueDate, parseBalance } from "./catalog";
+import { parseBalance } from "./catalog";
+import { debtSchedule,debtScheduleWarnings,debtSourceReplaced } from "./debt-schedule";
 import { checkedAdd, sekInput } from "./money";
 import { missingInvoiceWarnings, nextIncomeDate, plannedObligations, planningBalance, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
@@ -53,14 +54,14 @@ export function nextPayday(income: readonly IncomeSource[], today: string): stri
 
 /** All unsettled bill occurrences, plus planned subscription and debt commitments.
  * The stored subscription renewal is the next unpaid renewal; include it once if overdue.
- * Debt has no settlement dates, so only project instalments from today onward.
+ * Explicit debt payment dates can be overdue; legacy schedules start today.
  */
 export function dueThrough(input: PaydayInput, today: string, through: string): DueItem[] {
   requireDate(today); requireDate(through);
   const items: DueItem[] = [];
   const start = input.bills.reduce((first, bill) => bill.due_date < first ? bill.due_date : first, today);
   for (const occurrence of buildOccurrences(input.bills, input.transactions, start, through)) {
-    if (occurrence.remainingOre > 0) items.push({ source: "bill", id: occurrence.bill.id,
+    if (occurrence.remainingOre > 0 && !debtSourceReplaced(input,"bill",occurrence.bill.id)) items.push({ source: "bill", id: occurrence.bill.id,
       name: occurrence.bill.title, dueDate: occurrence.dueDate, amountOre: occurrence.remainingOre,
       overdue: occurrence.dueDate < today, occurrence });
   }
@@ -79,21 +80,8 @@ export function dueThrough(input: PaydayInput, today: string, through: string): 
       month = next;
     }
   }
-  for (const debt of input.debts) {
-    let remaining = debt.remaining_balance_ore;
-    for (let month = today.slice(0, 7); remaining > 0 && month <= through.slice(0, 7);) {
-      const date = debtDueDate(debt, month);
-      if (date >= today && date <= through) {
-        const amountOre = Math.min(remaining, debt.instalment_amount_ore);
-        items.push({ source: "debt", id: debt.id, name: debt.creditor, dueDate: date, amountOre, overdue: false });
-        remaining -= amountOre;
-      }
-      const next = shiftMonth(month, 1);
-      if (next === month) break;
-      month = next;
-    }
-  }
-  items.push(...plannedObligations(input,today,through).items);
+  for (const debt of input.debts) if(!debtSourceReplaced(input,"debt",debt.id))items.push(...debtSchedule(debt,through,today,input.debtPayments??[]));
+  items.push(...plannedObligations(input,today,through).items.filter(o=>!debtSourceReplaced(input,"obligation",o.id)));
   return items.sort((a,b) => a.dueDate.localeCompare(b.dueDate) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
 }
 
@@ -104,7 +92,7 @@ export function buildDue(input: PaydayInput, today: string, days = DEFAULT_DUE_D
   const items = dueThrough(input, today, through);
   const plan=assumptionPlan(input,today);
   const assumptions=plan.rows.filter(a=>a.direction==="outflow"&&a.expected_date<=through);
-  return { today, through, days, totalOre: totalDue(items), items, warnings:[...missingInvoiceWarnings(input,today),...plannedObligations(input,today,through).warnings,...plan.warnings],...(input.assumptions?{assumptions,assumptionScenarios:assumptionScenarios(assumptions)}:{}) };
+  return { today, through, days, totalOre: totalDue(items), items, warnings:[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plannedObligations(input,today,through).warnings,...plan.warnings],...(input.assumptions?{assumptions,assumptionScenarios:assumptionScenarios(assumptions)}:{}) };
 }
 
 export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend {
@@ -119,7 +107,7 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
       (Date.parse(row.updated_at)>Date.parse(balanceDate!)||Date.parse(row.created_at)>Date.parse(balanceDate!)))
   );
   const uncertainIncome=uncertainIncomeSources(input.income,today);
-  const warnings=[...missingInvoiceWarnings(input,today),...plan.warnings];
+  const warnings=[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plan.warnings];
   if(input.planning?.obligations.some(o=>o.status==="open"||o.status==="partial")&&(input.debts.length||input.bills.length||input.subscriptions.length))warnings.push({code:"possible_overlap",message:"Manual bills, subscriptions or debts may overlap recorded obligations. Verify that each commitment is modelled only once."});
   if(!balance)warnings.push({code:"missing_balance",message:"No complete cash balance is available; sync selected bank accounts."});
   else if(balanceNeedsReview)warnings.push({code:"stale_balance",message:"Cash balance may be stale or incomplete; sync selected banks before relying on it."});

@@ -636,3 +636,54 @@ Labels can be stored in commitment rules, in labels keyed by `transaction:UUID`,
 ### Verification and use
 
 Review the flagged records, write the accountant's explicit decisions and refresh. Until then, the UI intentionally reports incomplete reviewed totals and a provisional forecast, not the values of the design mockup. No fixed personal amounts, names or dates are embedded in the code. No new database migration; apply v2.7.0 first. Desktop/web only; native mobile layout remains unchanged.
+
+## v2.10.0 — Debt ledger and bank-row settlements
+
+Apply the v2.10 migration before using these commands. The ledger reads the owner’s debt records, payment history, underlying invoices and explicit workspace decisions.
+
+```sh
+mm debts list --json
+mm debts list --status in_plan --json
+mm debts show --id 00000000-0000-4000-8000-000000000001 --json
+mm debts upsert --bulk --file reviewed-debts.json --json
+mm debts link-invoices --id 00000000-0000-4000-8000-000000000001 --file reviewed-items.json --note "Reviewed invoice lineage"
+mm debts settle --id 00000000-0000-4000-8000-000000000001 --transaction 00000000-0000-4000-8000-000000000002 --kind instalment --principal 20 --fees 5 --interest 0 --note "Reviewed payment allocation"
+mm bills settle --id 00000000-0000-4000-8000-000000000003 --transaction 00000000-0000-4000-8000-000000000004 --note "Reviewed one-off invoice payment"
+```
+
+All IDs and figures above are invented. For bulk upsert, supply exactly one of --file or --data. Up to 100 rows / 500 KB, atomic. Each row has an ID, expected_updated_at (null for a new record; use the exact saved value for existing rows), a rationale, optional evidence_ref, explicit data and optionally a complete replacement items array. Omitted fields are unchanged on existing rows; null clears nullable fields. Use integer öre in JSON, SEK in the settlement component flags. Example new record:
+
+```json
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "expected_updated_at": null,
+    "rationale": "Reviewed example agreement",
+    "evidence_ref": "Example statement",
+    "data": {
+      "creditor": "Example collector",
+      "label": "Example plan",
+      "kind": "collector_case",
+      "status": "in_plan",
+      "original_amount_ore": 45000,
+      "remaining_balance_ore": 50000,
+      "remaining_principal_ore": 45000,
+      "remaining_fees_ore": 5000,
+      "remaining_interest_ore": 0,
+      "instalment_amount_ore": 10000,
+      "plan_instalments_total": 5,
+      "plan_frequency": "monthly",
+      "interest_rate_bps": 0,
+      "next_payment_state": "scheduled",
+      "next_payment_date": "2027-01-15",
+      "next_payment_ore": 10000
+    },
+    "items": [
+      {"kind":"invoice","label":"Example original invoice","invoice_ref":"EXAMPLE-001","amount_ore":45000},
+      {"kind":"collection_fee","label":"Example fee","amount_ore":5000}
+    ]
+  }
+]
+```
+
+Use query debts to retrieve IDs and updated_at. Linking invoices replaces the set, not the debt balance. Explicit bill_id or obligation_id links prevent counting that claim separately. Set workspace_ref when promoting a reviewed workspace entry into a debt row; do not match by name. Settling requires an owned existing expense; no second transaction is inserted. Provide all three allocation components or none; if a split balance has no payment allocation, the split is cleared and the RPC returns a warning. A final payment must leave zero remaining. A repeated settlement of the same transaction/debt is idempotent. Explicitly review the next payment after recording an instalment; the app does not infer a new date. For a one-off bill, the existing transaction is linked to its exact occurrence, and the bill is marked paid when covered. Accounting roles remain unchanged. No spend judgement is created automatically. The CLI's older debts add/update remain supported, but prefer bulk changes for rationale and audit. See [DEBTS.md](DEBTS.md).

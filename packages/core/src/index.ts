@@ -20,7 +20,7 @@ export { buildOverview, lastSixMonths } from "./overview";
 export type { FinanceOverview, MonthlyCashFlow } from "./overview";
 export { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
 
-export type { Category, CategoryKind, CategoryInsert, CategoryUpdate, Subscription, SubscriptionInsert, SubscriptionUpdate, BillingCycle, SubscriptionStatus, Debt, DebtInsert, DebtUpdate } from "./database";
+export type { Category, CategoryKind, CategoryInsert, CategoryUpdate, Subscription, SubscriptionInsert, SubscriptionUpdate, BillingCycle, SubscriptionStatus, Debt, DebtInsert, DebtUpdate, DebtKind, DebtStatus, DebtNextState, DebtPaymentKind, DebtPayment, DebtItem } from "./database";
 export { CATALOG_FIELDS, catalogDraft, parseCatalog, parseBalance, categoryKey, categoryLabel, subscriptionTotals, payoffMonths, debtTotals, debtDueDate, categoryTotals } from "./catalog";
 export type { CatalogSection, CatalogRow, CatalogDraft, CatalogWrite, CatalogSnapshot, CatalogField } from "./catalog";
 
@@ -63,3 +63,7 @@ export { suggestTransfers } from "./reconciliation";
 export type { SpendJudgement, TransferDecision } from "./database";
 
 export * from "./redesign-model";
+
+export * from "./debt-schedule";
+
+export * from "./debt-ledger";

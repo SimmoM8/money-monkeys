@@ -1,13 +1,14 @@
 import { createDataAccess } from "./data-access";
-import type { ForecastAssumption } from "./assumptions";
+import type { ForecastAssumption, AccountantChange } from "./assumptions";
 import type { PlanningEvidence } from "./planning";
 import { loadObligationAccounting } from "./obligation-repository";
-import type { Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
+import type { DebtItem, DebtPayment, Bill, BillInsert, BillUpdate, Transaction, TransactionInsert, TransactionUpdate, CurrentBalance } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import { buildOccurrences, paymentForOccurrence, type BillOccurrence } from "./bills";
 import { linkedPaymentLimit, validatePaymentEdit } from "./payment-edit";
 import { createCatalogRepository } from "./catalog-repository";
 
+export type DebtAudit = Pick<AccountantChange,"id"|"entity_id"|"rationale"|"evidence_ref"|"created_at">;
 const PAGE_SIZE = 200;
 
 export function createFinanceRepository(client: MoneyMonkeysClient, userId: string) {
@@ -94,10 +95,10 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
   }
 
   async function load() {
-    const [bills, accounting, managed, balance, assumptions] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance(), createDataAccess(client,userId).read("forecast_assumptions")]);
+    const [bills, accounting, managed, balance, assumptions, debtPayments, debtItems, workspacePlans, debtAudits] = await Promise.all([listBills(), loadObligationAccounting(client), catalog.loadCatalog(), loadBalance(), createDataAccess(client,userId).read("forecast_assumptions"), createDataAccess(client,userId).read("debt_payments").catch(()=>{throw new Error("Could not load debt payments. Apply the v2.10.0 migration.");}),createDataAccess(client,userId).read("debt_items").catch(()=>{throw new Error("Could not load debt items. Apply the v2.10.0 migration.");}),createDataAccess(client,userId).read("plans"),createDataAccess(client,userId).read("accountant_changes",{where:[{field:"entity_type",op:"eq",value:"debts"}],select:["id","entity_id","rationale","evidence_ref","created_at"]})]);
     if(!accounting.planning_evidence)throw new Error("Runway evidence unavailable. Apply the v2.6.0 migration.");
     const planning:PlanningEvidence|undefined=accounting.planning_evidence?{...accounting.planning_evidence,obligations:accounting.obligations,settlements:accounting.obligation_settlements}:undefined;
-    return { bills, transactions:accounting.transactions, obligationLines:accounting.lines, ...({obligationRecords:{lines:accounting.obligation_lines,obligations:accounting.obligations}} as {obligationRecords?:{lines:typeof accounting.obligation_lines;obligations:typeof accounting.obligations}}), ...({undatedObligationLines:accounting.undated_lines??[]} as {undatedObligationLines?:NonNullable<typeof accounting.undated_lines>}), ...managed, balance, ...({planning,assumptions:assumptions as unknown as ForecastAssumption[]} as {planning?:PlanningEvidence;assumptions?:ForecastAssumption[]}) };
+    return { bills, ...({debtPayments:debtPayments as unknown as DebtPayment[],debtItems:debtItems as unknown as DebtItem[],workspacePlans,debtAudits:debtAudits as unknown as DebtAudit[]} as {debtAudits?:DebtAudit[];debtPayments?:DebtPayment[];debtItems?:DebtItem[];workspacePlans?:typeof workspacePlans}), transactions:accounting.transactions, obligationLines:accounting.lines, ...({obligationRecords:{lines:accounting.obligation_lines,obligations:accounting.obligations}} as {obligationRecords?:{lines:typeof accounting.obligation_lines;obligations:typeof accounting.obligations}}), ...({undatedObligationLines:accounting.undated_lines??[]} as {undatedObligationLines?:NonNullable<typeof accounting.undated_lines>}), ...managed, balance, ...({planning,assumptions:assumptions as unknown as ForecastAssumption[]} as {planning?:PlanningEvidence;assumptions?:ForecastAssumption[]}) };
   }
 
   async function currentOccurrence(occurrence: BillOccurrence) {

@@ -1,9 +1,16 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
+import { buildDebtLedger, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus } from "@money-monkeys/core";
 import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
+ | {kind:"debts-list";status?:DebtStatus}
+ | {kind:"debts-show";id:string}
+ | {kind:"debts-upsert";file?:string;payload?:unknown}
+ | {kind:"debts-link-invoices";id:string;file:string;note:string}
+ | {kind:"debts-settle";id:string;transaction:string;paymentKind:"instalment"|"partial"|"final";note:string;applied?:{principal_ore:number;fees_ore:number;interest_ore:number}}
+ | {kind:"bills-settle";id:string;transaction:string;note:string}
  | {kind:"transfers-suggest"}
  | {kind:"transfers-confirm"|"transfers-reject"|"spend-classify";file?:string;payload?:unknown}
  | {kind:"assumptions-list";history:boolean}
@@ -32,6 +39,12 @@ export type V2Command =
  | { kind:"rules-add"; pattern:string; category:string; priority:number }
  | { kind:"suggestions-accept"; id:string };
 export const V2_HELP = [
+ "debts list [--status active|in_plan|with_collector|disputed|settled|needs_review] | debts show --id UUID",
+ "debts upsert --bulk (--file PATH | --data JSON)",
+ '  Example row: {"id":"00000000-0000-4000-8000-000000000001","expected_updated_at":null,"rationale":"Reviewed synthetic claim","data":{"creditor":"Example creditor","original_amount_ore":50000,"remaining_balance_ore":50000,"kind":"loan","status":"active"},"items":[]}',
+ "debts settle --id UUID --transaction UUID --kind instalment|partial|final [--principal SEK --fees SEK --interest SEK] --note TEXT",
+ "debts link-invoices --id UUID --file PATH --note TEXT (replaces items)",
+ "bills settle --id UUID --transaction UUID --note TEXT (one-off only)",
  "version [--json]; global --author LABEL (env MONEY_MONKEYS_AUTHOR; config author; default accountant)",
  "transfers suggest | transfers confirm --bulk --file PATH | transfers reject --bulk --file PATH",
  "spend classify --bulk --file PATH (principal, collector, invoice mirror or consumption; rationale and expected revision)",
@@ -61,8 +74,9 @@ function objectJson(text:string) {
 export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
- if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk")return null;
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend"].includes(top))return null;
+ if(top==="debts"&&!(["list","show","upsert","settle","link-invoices"].includes(args[0]??"")))return null;
+ if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk"&&!(top==="bills"&&args[0]==="settle"))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -101,6 +115,36 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const id=requireId(take());options([]);return {kind:top,table,id};
  }
  const action=take();
+ if(top==="debts"||top==="bills"&&action==="settle"){
+   const note=(v:string|undefined)=>{if(!v?.trim()||v.length>2000)throw new Error("A debt settlement or change note is required (1–2000 characters).");return v.trim();};
+   if(top==="debts"&&action==="list"){
+     const flags=options(["status"]),status=flags.get("status");
+     if(status!==undefined&&!["active","in_plan","with_collector","disputed","settled","needs_review"].includes(status))throw new Error("Invalid debt status.");
+     return {kind:"debts-list",...(status?{status:status as DebtStatus}:{})};
+   }
+   if(top==="debts"&&action==="show"){const flags=options(["id"]);return {kind:"debts-show",id:requireId(required(flags.get("id")))};}
+   if(top==="debts"&&action==="upsert"){
+     const flags=options(["bulk","file","data"],["bulk"]),file=flags.get("file"),raw=flags.get("data");
+     if(flags.get("bulk")!=="true"||(file===undefined)===(raw===undefined))throw new Error("Provide --bulk and exactly one of --file or --data.");
+     if(file!==undefined)return {kind:"debts-upsert",file};
+     let payload:unknown;try{payload=JSON.parse(raw!);}catch{throw new Error("Invalid debt batch: expected JSON.");}
+     return {kind:"debts-upsert",payload};
+   }
+   if(top==="debts"&&action==="link-invoices"){const flags=options(["id","file","note"]);return {kind:"debts-link-invoices",id:requireId(required(flags.get("id"))),file:required(flags.get("file")),note:note(flags.get("note"))};}
+   if(action==="settle"){
+     const flags=options(top==="debts"?["id","transaction","kind","principal","fees","interest","note"]:["id","transaction","note"]);
+     const id=requireId(required(flags.get("id"))),transaction=requireId(required(flags.get("transaction"))),rationale=note(flags.get("note"));
+     if(top==="bills")return {kind:"bills-settle",id,transaction,note:rationale};
+     const paymentKind=flags.get("kind");
+     if(paymentKind!=="instalment"&&paymentKind!=="partial"&&paymentKind!=="final")throw new Error("Invalid debt payment kind.");
+     const split=["principal","fees","interest"].map(k=>flags.get(k));
+     if(split.some(v=>v!==undefined)&&split.some(v=>v===undefined))throw new Error("Provide all three payment components or none.");
+     const applied=split[0]===undefined?undefined:{principal_ore:parseBalance(split[0]),fees_ore:parseBalance(split[1]!),interest_ore:parseBalance(split[2]!)};
+     if(applied&&[applied.principal_ore,applied.fees_ore,applied.interest_ore].some(v=>v<0))throw new Error("Invalid payment component.");
+     return {kind:"debts-settle",id,transaction,paymentKind,note:rationale,...(applied?{applied}:{})};
+   }
+   throw new Error("Unknown debt command.");
+ }
  if(top==="transfers"||top==="spend"){
    if(top==="transfers"&&action==="suggest"){options([]);return {kind:"transfers-suggest"};}
    if(top==="transfers"?action!=="confirm"&&action!=="reject":action!=="classify")throw new Error("Unknown command.");
@@ -206,9 +250,46 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  if(top==="suggestions"&&action==="accept"){const id=take();options([]);return {kind:"suggestions-accept",id};}
  throw new Error("Unknown command.");
 }
+// Only fixed, owner-bound debt RPC messages are exposed; strip control characters.
+export function debtWriteError(message:string|undefined):string{
+ if(message&&(/^(Invalid debt batch:|Invalid debt settlement:|Invalid bill settlement:)/.test(message))){
+   // Row constraint/cast details may contain arbitrary user strings. Preserve explicit
+   // row errors, but not raw PostgreSQL failing-row or input diagnostics.
+   const clean=message.replace(/[\u0000-\u001f\u007f]/g," ").slice(0,2000);
+   return clean;
+ }
+ return "Accountant write failed. Check values, permissions and migration.";
+}
 export async function executeV2(command:V2Command,client:MoneyMonkeysClient,userId:string,today:string):Promise<unknown>{
  const data=createDataAccess(client,userId),bank=createBankRepository(client,userId),reconcile=createReconciliationRepository(client,userId),documents=createDocumentRepository(client,userId),obligations=createObligationRepository(client,userId);
  switch(command.kind){
+ case "debts-list":case "debts-show":{
+   const snapshot=await createFinanceRepository(client,userId).load();
+   const ledger=buildDebtLedger(snapshot,workspaceJudgements({...EMPTY_WORKSPACE_EXTRAS,plans:snapshot.workspacePlans??[]},today.slice(0,7)),today);
+   if(command.kind==="debts-list")return {...ledger,items:ledger.items.filter(i=>!command.status||i.status===command.status),settled:ledger.settled.filter(()=>!command.status||command.status==="settled")};
+   const item=[...ledger.items,...ledger.settled].find(i=>i.id==="debt:"+command.id||i.id===command.id);
+   if(!item)throw new Error("Record not found.");return item;
+ }
+ case "debts-upsert":case "debts-link-invoices":{
+   let input:unknown=command.kind==="debts-upsert"?command.payload:undefined;
+   if(command.file!==undefined){try{input=JSON.parse(await readFile(command.file,"utf8"));}catch{throw new Error("Could not read document JSON file.");}}
+   let rows:unknown[];
+   if(command.kind==="debts-link-invoices"){
+     if(!Array.isArray(input))throw new Error("Invalid debt batch: items must be an array.");
+     const existing=(await data.read("debts",{where:[{field:"id",op:"eq",value:command.id}]}))[0];
+     if(!existing)throw new Error("Record not found.");
+     rows=[{id:command.id,expected_updated_at:existing.updated_at,rationale:command.note,data:{},items:input}];
+   }else rows=Array.isArray(input)?input:[input];
+   if(!rows.length||rows.length>100||Buffer.byteLength(JSON.stringify(rows),"utf8")>500000||rows.some(row=>!row||typeof row!=="object"||Array.isArray(row)))throw new Error("Invalid debt batch: expected 1–100 rows.");
+   const result=await client.rpc("apply_debt_changes",{p_rows:rows as Json});
+   if(result.error||result.data===null)throw new Error(debtWriteError(result.error?.message));
+   return {rows:result.data};
+ }
+ case "debts-settle":case "bills-settle":{
+   const result=command.kind==="debts-settle"?await client.rpc("settle_debt_with_transaction",{p_debt_id:command.id,p_transaction_id:command.transaction,p_kind:command.paymentKind,p_rationale:command.note,...(command.applied?{p_applied:command.applied}:{})}):await client.rpc("settle_bill_with_transaction",{p_bill_id:command.id,p_transaction_id:command.transaction,p_rationale:command.note});
+   if(result.error||result.data===null)throw new Error(debtWriteError(result.error?.message));
+   return result.data;
+ }
  case "transfers-suggest":{
    const snapshot=await reconcile.load();
    return {rows:suggestTransfers(snapshot.transactions,snapshot.accounts,snapshot.links)};

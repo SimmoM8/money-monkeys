@@ -2,9 +2,9 @@ import { createRequire } from "node:module";
 import { extractAuthor, resolveAuthor } from "./author";
 import { OBLIGATION_ERRORS, createFinanceRepository, swedenToday, DocumentConflictError, DOCUMENT_CONFLICT, DOCUMENT_INVALID, DOCUMENT_BATCH_CONFLICT, DOCUMENT_FAILURE, DOCUMENT_NOT_FOUND, DOCUMENT_RANGE_ERROR } from "@money-monkeys/core";
 import { parseArgs, HELP } from "./args";
-import { parseV2, executeV2, V2_HELP, type V2Command } from "./v2";
+import { parseV2, executeV2, V2_HELP, debtWriteError, type V2Command } from "./v2";
 import { executeFinance, type Result } from "./commands";
-import { renderResult, renderError } from "./output";
+import { renderResult, renderError, installPipeHandler } from "./output";
 import { authClient, login, logout, restore } from "./auth";
 import { configDirectory, readConfig, withSessionLock } from "./session-store";
 
@@ -53,6 +53,7 @@ const SAFE_ERRORS = new Set<string>([
   "Could not edit bill. A schedule with payments cannot change its due date or recurrence.",
   "Bill changed elsewhere. Refresh and retry.",
   "Could not delete bill. Cancel a schedule with linked payments instead.",
+  "Could not load debt payments. Apply the v2.10.0 migration.", "Could not load debt items. Apply the v2.10.0 migration.",
   "Could not add transaction.", "Could not delete transaction.", "Transaction changed elsewhere. Refresh and retry.",
   "Bill or payments changed elsewhere. Refresh and retry.",
   "Payment must be positive and no greater than the outstanding amount.",
@@ -61,10 +62,11 @@ const SAFE_ERRORS = new Set<string>([
 
 function safeError(reason: unknown): string {
   return reason instanceof Error && SAFE_ERRORS.has(reason.message)
-    ? reason.message : "Command failed. Check your configuration and connection; refresh before retrying a write.";
+    ? reason.message : reason instanceof Error && /^(Invalid debt batch:|Invalid debt settlement:|Invalid bill settlement:)/.test(reason.message)?debtWriteError(reason.message): "Command failed. Check your configuration and connection; refresh before retrying a write.";
 }
 
 export async function main(argv: string[]): Promise<void> {
+  installPipeHandler(process.stdout);
   const json = argv.includes("--json");
   const fail = (message: string) => {
     (json ? process.stdout : process.stderr).write(renderError(message, json) + "\n");
