@@ -1,8 +1,12 @@
-import type { Category, Subscription, Debt, IncomeSource } from "./database";
+import type { Category, Subscription, Debt, IncomeSource, DebtInsert, DebtUpdate } from "./database";
 import type { MoneyMonkeysClient } from "./supabase";
 import type { CatalogSnapshot, CatalogWrite, CatalogRow } from "./catalog";
 
 const PAGE_SIZE = 200;
+function debtUpdate(input:DebtInsert):DebtUpdate {
+  const {id,user_id,created_at,updated_at,metadata,...fields}=input;
+  return fields;
+}
 export function createCatalogRepository(client: MoneyMonkeysClient, userId: string) {
   async function loadCatalog(): Promise<CatalogSnapshot> {
     async function pages<T>(fetch: (offset: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
@@ -42,7 +46,7 @@ export function createCatalogRepository(client: MoneyMonkeysClient, userId: stri
           billing_cycle: input.billing_cycle, next_renewal: input.next_renewal, category: input.category, status: input.status })
           .eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
           : client.from("subscriptions").insert({ ...input, user_id: userId }).select("id")
-        : target ? client.from("debts").update(input).eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
+        : target ? client.from("debts").update(debtUpdate(input)).eq("user_id", userId).eq("id", target.id).eq("updated_at", target.updated_at).select("id")
           : client.from("debts").insert({ ...input, user_id: userId }).select("id"));
     if (result.error) throw new Error("Could not save catalog record. Check category keys and values.");
     if (result.data?.length !== 1 || !result.data[0]) throw new Error("Catalog record changed elsewhere. Refresh and retry.");

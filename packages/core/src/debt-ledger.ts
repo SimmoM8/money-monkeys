@@ -77,8 +77,8 @@ export function buildDebtLedger(snapshot:FinanceSnapshot,judgements:WorkspaceJud
    const sourceId=d.id.slice(d.source.length+1),bill=snapshot.bills.find(b=>b.id===sourceId),obligation=snapshot.planning?.obligations.find(o=>o.id===sourceId);
    if(d.source==="bill"&&bill?.recurrence!=="none")continue;
    const status:DebtStatus=d.status==="firm"||d.status==="family"?"active":d.status==="disputed"?"disputed":"needs_review";
-   const date=judgements.commitments[d.id]?.noDueDate?null:bill?.due_date??d.date;
-   entries.push(legacy(d.id,d.source,d.name,bill?.title??d.name,d.remainingOre,d.paidOre,d.status==="family"?"family":obligation?.kind==="klarna_payment_plan"?"instalment_plan":null,status,date,date?(d.items[0]?.amountOre??d.remainingOre):null,today,d.detail,d.rationale??null));
+   const date=judgements.commitments[d.id]?.noDueDate?null:bill?.due_date??obligation?.charge_date??d.date;
+   entries.push(legacy(d.id,d.source,d.name,bill?.title??d.name,d.remainingOre,d.paidOre,d.status==="family"?"family":obligation?.kind==="klarna_payment_plan"?"instalment_plan":null,status,date,date?(d.items[0]?.amountOre??Math.min(d.remainingOre,obligation?.instalment_amount_ore??d.remainingOre)):null,today,d.detail,d.rationale??null));
  }
  for(const off of judgements.offCatalog){
    if(replaced.has(off.id))continue;

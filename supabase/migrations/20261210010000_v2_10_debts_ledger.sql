@@ -123,7 +123,7 @@ create trigger protect_debt_payment_obligation before insert or update on public
 create function public.apply_debt_changes(p_rows jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
 declare u uuid:=auth.uid(); item jsonb; d jsonb; entry jsonb; eid uuid; expected timestamptz;
  prior public.debts%rowtype; rec public.debts%rowtype; before_data jsonb; after_data jsonb; old_items jsonb;
- audit_id uuid; results jsonb:='[]'; row_num integer:=0; error_message text;
+ audit_id uuid; results jsonb:='[]'; row_num integer:=0; error_message text; failed_constraint text;
 begin
  if u is null then raise exception 'Authentication required.' using errcode='42501';end if;
  if jsonb_typeof(p_rows) is distinct from 'array' then raise exception 'Invalid debt batch: expected an array.' using errcode='22023';end if;
@@ -174,7 +174,12 @@ begin
      insert into public.accountant_changes(user_id,entity_type,entity_id,before_data,after_data,rationale,evidence_ref,created_by)
      values(u,'debts',eid,before_data,after_data,item->>'rationale',item->>'evidence_ref','grok') returning id into audit_id;
      results:=results||jsonb_build_array(jsonb_build_object('id',eid,'row',after_data,'audit_id',audit_id));
-   exception when others then
+   exception when check_violation or not_null_violation or foreign_key_violation or unique_violation then
+     get stacked diagnostics failed_constraint=constraint_name;
+     raise exception 'Invalid debt batch: row % (%): invalid field or relationship (%)',row_num,coalesce(eid::text,'invalid id'),coalesce(nullif(failed_constraint,''),'required value') using errcode='22023';
+   when data_exception then
+     raise exception 'Invalid debt batch: row % (%): invalid field type or value.',row_num,coalesce(eid::text,'invalid id') using errcode='22023';
+   when raise_exception then
      get stacked diagnostics error_message=message_text;
      raise exception 'Invalid debt batch: row % (%): %',row_num,coalesce(eid::text,'invalid id'),error_message using errcode='22023';
    end;

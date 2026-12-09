@@ -23,7 +23,7 @@ function DebtCard({item,today,expanded,toggle,onManage}:{item:DebtLedgerItem;tod
    {item.progress!==null&&(item.paidOre>0||split)?<div className="rd-debt-progress"><span>Paid {money(item.paidOre)} of {fmt(item.totalClaimOre)} · {pct(item.progress)}%</span><progress max={1} value={item.progress} aria-label="Recorded payments as share of claim"/></div>:<p className="rd-foot">No payments recorded</p>}
    <div className="rd-debt-chips">
      <span className={item.nextPayment.overdue?"late":item.nextPayment.state===null?"review":""}>{debtNextPaymentLabel(item,today,money)}</span>
-     {plan&&<span>{plan}{item.finishMonth&&" · done ≈ "+monthLabel(item.finishMonth+"-01")}</span>}
+     {plan&&<span>{plan}{item.finishMonth&&" · done ≈ "+monthLabel(item.finishMonth+"-01")+" "+item.finishMonth.slice(0,4)}</span>}
      {!plan&&item.source==="debt"&&item.status!=="settled"&&<span className="review">Plan: {item.monthsLeftReason??"needs review"}</span>}
      {item.interestRateBps!==null?<span>{new Intl.NumberFormat("sv-SE",{maximumFractionDigits:2}).format(item.interestRateBps/100)} % {item.interestRateBps===0?"interest":"p.a."}</span>:item.kind==="loan"&&<span className="review">Interest: needs review</span>}
      {!item.kind&&item.source==="debt"&&<span className="review">Kind: needs review</span>}
@@ -72,7 +72,7 @@ export default function DebtsLedger({snapshot,today,judgements,extras,onManage}:
    <div className="rd-ledger-legend">{breakdown.map(b=><span key={b.label}><i style={{background:b.color}}/>{b.label} <b>{money(b.value)}</b></span>)}</div>
    <div className="rd-ledger-excluded"><button onClick={()=>jump("rd-debt-disputed")}>Disputed {money(totals.disputedOre)}</button><button onClick={()=>review[0]&&focus(review[0].id)}>Needs review {review.length}</button><button onClick={()=>{const unknown=items.find(i=>i.remainingOre===null);if(unknown)focus(unknown.id);}}>Balance unknown {totals.unknownBalanceCount}</button></div>
   </header>
-  {sections.filter(s=>s.status!=="settled").map(s=>{const rows=items.filter(i=>i.status===s.status);return rows.length?<section className="rd-debt-section" key={s.status} id={"rd-debt-"+s.status}><h2>{s.label} <small>{rows.length}</small></h2>{cards(rows)}</section>:null;})}
+  {sections.filter(s=>s.status!=="settled").map(s=>{const rows=items.filter(i=>s.status==="needs_review"?i.status==="needs_review"||(i.status!=="disputed"&&i.flags.length>0):i.status===s.status&&(i.status==="disputed"||i.flags.length===0));return rows.length?<section className="rd-debt-section" key={s.status} id={"rd-debt-"+s.status}><h2>{s.label} <small>{rows.length}</small></h2>{cards(rows)}</section>:null;})}
   {!items.length&&<p className="rd-foot">No outstanding debt records.</p>}
   <section className="rd-debt-section"><button className="rd-debt-settled" aria-expanded={showSettled} onClick={()=>setShowSettled(!showSettled)}><span>Settled · {settled.length}</span><span>{money(totals.settledPaidOre)} recorded paid {showSettled?"⌃":"⌄"}</span></button>{showSettled&&cards(settled)}</section>
   <div className="rd-ledger-bottom"><section><h2>Paid and outstanding</h2><DebtChart rows={chartRows} onSelect={focus}/><Warnings warnings={ledger.warnings}/><button className="rd-link" onClick={()=>onManage("debts")}>Manage debt records →</button></section>
