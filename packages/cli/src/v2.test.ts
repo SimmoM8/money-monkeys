@@ -160,3 +160,22 @@ describe("accurate spend commands",()=>{
    await expect(executeV2({kind:"transfers-confirm",payload:pair},client,"owner","2026-12-01")).rejects.toThrow("Spend decision failed.");
  });
 });
+
+describe("debt commands",()=>{
+ const tx="00000000-0000-4000-8000-000000000002";
+ it("validates settlement and bulk options",()=>{
+  expect(parseV2(["debts","list","--status","in_plan"])).toEqual({kind:"debts-list",status:"in_plan"});
+  expect(parseV2(["debts","show","--id",id])).toEqual({kind:"debts-show",id});
+  expect(parseV2(["debts","settle","--id",id,"--transaction",tx,"--kind","partial","--principal","10","--fees","0","--interest","0","--note","Example"])).toMatchObject({applied:{principal_ore:1000,fees_ore:0,interest_ore:0}});
+  for(const args of [["debts","show","--id","invalid"],["debts","upsert","--bulk","--file","x","--data","[]"],["debts","list","--bad","x"],["bills","settle","--id",id,"--transaction",tx]])expect(()=>parseV2(args)).toThrow();
+ });
+ it("sends a single owner-bound settlement RPC and surfaces explicit errors",async()=>{
+  const rpc=vi.fn().mockResolvedValue({data:{idempotent:false},error:null});
+  const client={rpc} as unknown as MoneyMonkeysClient;
+  const command=parseV2(["bills","settle","--id",id,"--transaction",tx,"--note","Reviewed synthetic payment"])!;
+  await executeV2(command,client,id,"2026-01-01");
+  expect(rpc).toHaveBeenCalledWith("settle_bill_with_transaction",{p_bill_id:id,p_transaction_id:tx,p_rationale:"Reviewed synthetic payment"});
+  rpc.mockResolvedValueOnce({data:null,error:{message:"Invalid bill settlement: expected an owned one-off bill."}});
+  await expect(executeV2(command,client,id,"2026-01-01")).rejects.toThrow("Invalid bill settlement:");
+ });
+});

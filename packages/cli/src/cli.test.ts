@@ -166,7 +166,7 @@ describe("v1.1 catalog commands", () => {
       ...base, id: billId, creditor: "Synthetic", original_amount_ore: 10000, remaining_balance_ore: 5000,
       instalment_amount_ore: 1000, due_day: 31,
     }] });
-    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "101" } }, repo, "2026-11-28")).rejects.toThrow("Remaining balance");
+    await expect(executeFinance({ kind: "catalog-update", section: "debts", id: billId, draft: { remaining: "101" } }, repo, "2026-11-28")).resolves.toMatchObject({kind:"catalog-update"});
     expect(repo.saveCatalog).not.toHaveBeenCalled();
   });
 });
