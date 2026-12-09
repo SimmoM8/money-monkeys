@@ -32,13 +32,14 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
   const [page,setPage]=useState<Page>(pageFromHash);
   const [screen,setScreen]=useState<ManagementScreen|null>(null);
+  const [editDebtId,setEditDebtId]=useState<string|null>(null);
   const [extras,setExtras]=useState<WorkspaceExtras>(EMPTY_WORKSPACE_EXTRAS);
   const menu=useRef<HTMLDetailsElement>(null);
   function navigate(next:Page){
     setScreen(null);setPage(next);if(menu.current)menu.current.open=false;
     const url=new URL(location.href);url.hash="page="+next;history.replaceState(null,"",url);window.scrollTo(0,0);
   }
-  function manage(next:ManagementScreen){setScreen(next);if(menu.current)menu.current.open=false;window.scrollTo(0,0);}
+  function manage(next:ManagementScreen,id?:string){setEditDebtId(next==="debts"?id??null:null);setScreen(next);if(menu.current)menu.current.open=false;window.scrollTo(0,0);}
   const load=useCallback(async()=>{
     const result=await repository.load();
     const access=createDataAccess(client,userId);
@@ -160,7 +161,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         ? <PlanningScreen client={client} userId={userId} busy={disabled} />
         : screen === "review"
         ? <ReviewScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
-        : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}</Suspense>
+        : <CatalogScreen key={screen+":"+editDebtId} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} initialId={editDebtId} onDebts={()=>navigate("debts")} />)}</Suspense>
     </main>
   </div>;
 }
