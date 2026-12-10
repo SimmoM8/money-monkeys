@@ -37,6 +37,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm typecheck:mobile
       - run: pnpm --filter @money-monkeys/desktop build:web
+      - name: Check Debts at 360px in Chrome
+        run: node scripts/check-debts-responsive.mjs
 
   database:
     runs-on: ubuntu-latest
