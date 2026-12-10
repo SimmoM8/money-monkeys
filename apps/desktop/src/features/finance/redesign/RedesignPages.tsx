@@ -117,12 +117,12 @@ function Debts({snapshot,today,extras,judgements,onManage,repository,busy,run}:V
       <span className={item.nextPayment.overdue?"rd-negative":""}>{rowTiming(item,dateLabel)}{item.nextPayment.overdue&&item.nextPayment.date&&<small>{dateLabel(item.nextPayment.date)}</small>}</span>
       <span className={"rd-dot"+(item.nextPayment.overdue?" late":"")}><i/></span>
       <span className="rd-what">{name} {chip&&<span className="rd-label rd-status-chip">{chip}</span>}{creditor!==name&&<small>{creditor}</small>}{interest&&<small>{interest}</small>}</span>
-      <strong>{balanceText(item.remainingOre)}</strong><span className="rd-chevron" aria-hidden="true">⌄</span>
+      <strong>{item.status==="settled"?kr(item.paidOre):balanceText(item.remainingOre)}</strong><span className="rd-chevron" aria-hidden="true">⌄</span>
       {progress&&<span className="rd-payment-progress"><small>{progress.text}</small><progress max={1} value={progress.value} aria-label={progress.text}/></span>}
     </button>
     {open&&<div className="rd-detail">
-      {item.status!=="settled"&&<p>{nextText(item,dateLabel)}</p>}
       {parts&&<p>{parts}</p>}
+      {item.status!=="settled"&&<p>{nextText(item,dateLabel)}</p>}
       {item.debtItems.length>0&&<h3>Original invoices</h3>}
       {item.debtItems.map(i=><div key={i.id}><b>{debtName(i.label)}</b><span>{kr(i.amount_ore)}</span><small>{[itemType(i.kind),i.invoice_ref,i.due_date?dateLabel(i.due_date):null].filter(Boolean).join(" · ")}</small></div>)}
       {item.history.length>0&&<h3>Payments</h3>}

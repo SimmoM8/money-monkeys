@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
-import { CATALOG_FIELDS, catalogDraft, parseCatalog, categoryLabel, subscriptionTotals, buildDebtLedger, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, debtUpcomingPayments, formatSek, type DebtLedgerItem, type FinanceSnapshot,
+import { Alert, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { CATALOG_FIELDS, catalogDraft, parseCatalog, categoryLabel, subscriptionTotals, buildDebtLedger, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, debtUpcomingPayments, monthBounds, formatSek, type DebtLedgerItem, type FinanceSnapshot,
   type CatalogSection, type CatalogRow } from "@money-monkeys/core";
 import { Button, Card, ErrorText, Field, Loading, Page, useUI } from "../../components/ui";
 import { useFinance } from "../../features/finance/finance";
@@ -42,7 +42,7 @@ function Editor({ section, row, close }: { section: CatalogSection; row: Catalog
 }
 
 export default function Manage() {
- const {styles}=useUI();
+ const {styles,colors}=useUI();
   const { snapshot, repository, busy, disabled, error, refresh, run, today } = useFinance();
   const [section, setSection] = useState<CatalogSection>("categories");
   const [editor, setEditor] = useState<CatalogRow | "new" | null>(null);
@@ -56,7 +56,8 @@ export default function Manage() {
     {snapshot && <>
       {section === "subscriptions" && <Card><Text style={styles.muted}>Active monthly equivalent</Text><Text style={styles.amount}>{formatSek(subs.monthlyOre)}</Text><Text style={styles.muted}>Annual cost</Text><Text style={styles.amount}>{formatSek(subs.yearlyOre)}</Text></Card>}
       {section!=="debts"&&<Button title="Add record" disabled={disabled} onPress={() => setEditor("new")} /> }
-      {editor && <Editor key={section + (editor === "new" ? "new" : editor.id)} section={section} row={editor === "new" ? undefined : editor} close={() => setEditor(null)} />}
+      {editor && section!=="debts"&&<Editor key={section + (editor === "new" ? "new" : editor.id)} section={section} row={editor === "new" ? undefined : editor} close={() => setEditor(null)} />}
+      {editor&&section==="debts"&&<Modal visible animationType="slide" onRequestClose={()=>setEditor(null)} presentationStyle="pageSheet"><ScrollView style={{backgroundColor:colors.background}} contentContainerStyle={{padding:16,paddingTop:48,paddingBottom:40}} keyboardShouldPersistTaps="handled"><Editor key={editor==="new"?"new":editor.id} section="debts" row={editor==="new"?undefined:editor} close={()=>setEditor(null)}/></ScrollView></Modal>}
       {section==="debts"&&<DebtsView snapshot={snapshot} today={today} disabled={disabled} edit={item=>{const row=snapshot.debts.find(d=>"debt:"+d.id===item.id);if(row)setEditor(row);}}/>}
       {section!=="debts"&&!rows.length&&<Text style={styles.muted}>No records yet.</Text>}
       {section!=="debts"&&rows.map((row) => <Card key={row.id}>
@@ -93,13 +94,13 @@ function DebtsView({snapshot,today,disabled,edit}:{snapshot:FinanceSnapshot;toda
        <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
          <Text style={[item.nextPayment.overdue?styles.error:styles.muted,{width:74}]}>{rowTiming(item)}</Text>
          <View style={styles.grow}><Text style={styles.text}>{name}</Text>{chip&&<View style={styles.chip}><Text style={styles.chipText}>{chip}</Text></View>}{creditor!==name&&<Text style={styles.muted}>{creditor}</Text>}{interest&&<Text style={styles.muted}>{interest}</Text>}</View>
-         <Text style={[styles.text,{maxWidth:"32%",textAlign:"right",fontWeight:"600"}]}>{balanceText(item.remainingOre)}</Text><Text style={styles.muted}>{open?"⌃":"⌄"}</Text>
+         <Text style={[styles.text,{maxWidth:"32%",textAlign:"right",fontWeight:"600"}]}>{item.status==="settled"?kr(item.paidOre):balanceText(item.remainingOre)}</Text><Text style={styles.muted}>{open?"⌃":"⌄"}</Text>
        </View>
        {progress&&<View style={{gap:3,marginLeft:82}}><Text style={styles.muted}>{progress.text}</Text><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:100,now:Math.round(progress.value*100)}} style={{height:4,backgroundColor:colors.line,borderRadius:2,overflow:"hidden"}}><View style={{height:4,width:`${progress.value*100}%`,backgroundColor:colors.text}}/></View></View>}
      </Pressable>
      {open&&<View style={{padding:12,gap:8,backgroundColor:colors.subtle,borderRadius:8}}>
-       {item.status!=="settled"&&<Text style={styles.text}>{nextText(item)}</Text>}
        {parts&&<Text style={styles.text}>{parts}</Text>}
+       {item.status!=="settled"&&<Text style={styles.text}>{nextText(item)}</Text>}
        {item.debtItems.length>0&&<Text style={styles.heading}>Original invoices</Text>}
        {item.debtItems.map(i=><View key={i.id} style={styles.row}><View style={styles.grow}><Text style={styles.text}>{debtName(i.label)}</Text><Text style={styles.muted}>{[itemType(i.kind),i.invoice_ref,i.due_date?shortDate(i.due_date):null].filter(Boolean).join(" · ")}</Text></View><Text style={styles.text}>{kr(i.amount_ore)}</Text></View>)}
        {item.history.length>0&&<Text style={styles.heading}>Payments</Text>}
@@ -113,7 +114,7 @@ function DebtsView({snapshot,today,disabled,edit}:{snapshot:FinanceSnapshot;toda
  return <View style={{gap:16}}>
   <Card><Text style={styles.muted}>You owe</Text><Text style={styles.amount}>{wholeKr(totals.owedOre-totals.familyOre)}</Text>{totals.familyOre>0&&<Text style={styles.muted}>plus {wholeKr(totals.familyOre)} to family</Text>}
    <View style={styles.divider}/><Text style={styles.muted}>{upcoming.payday?"Due before payday":"Due in this period"}</Text><Text style={styles.amount}>{wholeKr(upcoming.dueOre)}</Text>
-   {upcoming.payday&&<Text style={styles.muted}>by {shortDate(upcoming.payday)}</Text>}
+   <Text style={styles.muted}>{upcoming.payday?"by "+shortDate(upcoming.payday):"through "+shortDate(monthBounds(today.slice(0,7)).end)}</Text>
    {upcoming.awaitingOre>0&&<Text style={styles.muted}>incl. {kr(upcoming.awaitingOre)} waiting for a letter</Text>}
    {upcoming.unknownDue&&<Text style={styles.muted}>Some amounts not known yet</Text>}
    <View style={styles.divider}/>{totals.settledPaidOre===0&&next?<><Text style={styles.muted}>Next payment</Text><Text style={styles.amount}>{next.amountOre===null?paymentAmount(null):wholeKr(next.amountOre)}</Text><Text style={styles.muted}>{upcomingText(next)}</Text></>:<><Text style={styles.muted}>Paid so far</Text><Text style={styles.amount}>{wholeKr(totals.settledPaidOre)}</Text></>}
