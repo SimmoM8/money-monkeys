@@ -81,33 +81,43 @@
 .rd-view .rd-seg button:disabled{opacity:.48;cursor:default;}
 .rd-view .rd-seg button:disabled[aria-pressed=true]{background:none;color:var(--rd-secondary);}
 
-/* Debts ledger — compact, responsive records and explicit review states. */
-.rd-ledger{max-width:1180px;margin:0 auto;padding:36px clamp(16px,4vw,48px) 60px;display:grid;gap:26px;min-width:0}
-.rd-ledger h1{font:400 clamp(27px,4vw,42px)/1.2 Sora,Inter,sans-serif;margin:8px 0}
-.rd-ledger h1 span{font-weight:500;overflow-wrap:anywhere}
-.rd-ledger h2{font:500 17px/1.4 Sora,Inter,sans-serif;margin:0 0 12px}
-.rd-ledger h2 small{font:400 12px Inter,sans-serif;color:#777e8d;margin-left:6px}
-.rd-ledger-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:22px 0}
-.rd-ledger-metrics div{padding:12px 14px;border:1px solid #ebedf1;border-radius:10px;display:grid;gap:4px;min-width:0}
-.rd-ledger-metrics small{font-size:12px;color:#686f7e}.rd-ledger-metrics b{font-size:18px;overflow-wrap:anywhere}
-.rd-ledger-stack{display:flex;height:12px;border-radius:6px;background:#ebedf1;overflow:hidden}
-.rd-ledger-legend,.rd-ledger-excluded,.rd-debt-chips{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:12px}
-.rd-ledger-legend span{font-size:12px;color:#686f7e;display:flex;align-items:center;gap:5px}
-.rd-ledger-legend i{width:9px;height:9px;border-radius:2px}.rd-ledger-legend b{color:#0f1115}
-.rd-ledger-excluded button{padding:0;min-height:28px;color:#686f7e;background:none;border:0;text-decoration:underline;font-size:12px}
-.rd-debt-section{display:grid;gap:9px}.rd-debt-section h2{margin-bottom:2px}
-.rd-debt-card{border:1px solid #ebedf1;border-radius:12px;padding:17px 19px;min-width:0;background:#fff;display:grid;gap:10px}
-.rd-debt-title{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;text-align:left;background:none!important;border:0!important;padding:0!important;color:#0f1115!important}
-.rd-debt-title strong{font:500 15px Sora,Inter,sans-serif;overflow-wrap:anywhere}.rd-debt-title small{display:block;color:#777e8d;font-size:12px;font-weight:400;margin-top:3px;overflow-wrap:anywhere}
-.rd-debt-title b{font:500 20px Sora,Inter,sans-serif;text-align:right;overflow-wrap:anywhere}.rd-debt-badge{font:500 11px Inter,sans-serif;padding:4px 8px;border-radius:20px;background:#eef0f5;color:#535d70}
-.rd-debt-badge.in_plan,.rd-debt-badge.with_collector{background:#edf0ff;color:#2f4bd8}.rd-debt-badge.settled{background:#e8f4eb;color:#16683a}.rd-debt-badge.needs_review,.rd-debt-chips .review{background:#fff3db;color:#81510c}.rd-debt-badge.disputed,.rd-debt-chips .late{background:#fceced;color:#a42635}
-.rd-debt-progress{display:grid;gap:4px;color:#686f7e;font-size:12px}.rd-debt-progress progress{width:100%;height:8px;accent-color:#2f4bd8;border:0;border-radius:6px}
-.rd-debt-chips{margin:0;gap:7px}.rd-debt-chips>span{padding:5px 8px;border-radius:6px;background:#f4f5f8;color:#4f5767;font-size:12px}
-.rd-debt-components{font-size:12px;color:#686f7e;margin:0}
-.rd-debt-details{border-top:1px solid #ebedf1;padding-top:12px;display:grid;gap:8px;font-size:13px;overflow-wrap:anywhere}.rd-debt-details p{margin:0;white-space:pre-wrap}
-.rd-debt-history{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ebedf1;padding:7px 0}.rd-debt-history small{display:block;color:#686f7e}
-.rd-debt-settled{display:flex;justify-content:space-between;gap:12px;background:#f6f7f9!important;color:#0f1115!important;border:1px solid #ebedf1!important;text-align:left}
-.rd-ledger-bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:30px}
-.rd-ledger-bottom>*{min-width:0}
-@media(max-width:720px){.rd-ledger-bottom{grid-template-columns:1fr}.rd-ledger-metrics{grid-template-columns:1fr}.rd-debt-title{grid-template-columns:minmax(0,1fr) auto;gap:8px}.rd-debt-title b{text-align:left}.rd-debt-card{padding:13px}}
-@media(prefers-reduced-motion:reduce){.rd-ledger *{scroll-behavior:auto!important;transition:none!important}}
+/* One Debts view, using the existing workspace timeline. */
+.rd-debts .rd-three{grid-template-columns:repeat(3,minmax(0,1fr));}
+.rd-debts .rd-stat{min-width:0;}
+.rd-debts .rd-stat strong,.rd-debts .rd-stat small{white-space:normal;overflow-wrap:anywhere;}
+.rd-debts .rd-next-up{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px;}
+.rd-debts .rd-next-up button{min-width:0;min-height:44px;text-align:left;border:1px solid var(--rd-line);border-radius:8px;padding:12px;display:grid;gap:4px;overflow-wrap:anywhere;}
+.rd-debts .rd-next-up span{font-size:12px;color:var(--rd-muted);}
+.rd-debts .rd-next-up strong{font:500 17px Sora,Inter,sans-serif;}
+.rd-debts .rd-row{grid-template-columns:104px 24px minmax(0,1fr) minmax(80px,140px) 22px;min-height:44px;}
+.rd-debts .rd-row>span,.rd-debts .rd-row>strong{min-width:0;overflow-wrap:anywhere;white-space:normal;}
+.rd-debts .rd-status-chip{background:var(--rd-soft);color:var(--rd-secondary);white-space:normal;}
+.rd-debts .rd-payment-progress{grid-column:3/5;display:grid;gap:3px;margin:5px 0;}
+.rd-debts .rd-payment-progress progress{width:100%;height:4px;accent-color:var(--rd-ink);}
+.rd-debts .rd-detail{overflow-wrap:anywhere;}
+.rd-debts .rd-detail h3{margin:4px 0 0;font-size:13px;}
+.rd-debts .rd-detail summary{cursor:pointer;min-height:44px;display:flex;align-items:center;}
+.rd-debts .rd-payment-notes{white-space:pre-wrap;}
+.rd-debts .rd-paid-row{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;text-align:left;border-block:1px solid var(--rd-line);gap:10px;}
+.rd-debts .rd-earlier{padding:12px 0;}
+.rd-debts .rd-outline{min-height:44px;}
+.rd-debts .rd-planner-row{min-width:0;grid-template-columns:20px minmax(0,1fr) minmax(0,auto);}
+.rd-debts .rd-planner-row span,.rd-debts .rd-planner-row b{overflow-wrap:anywhere;}
+.rd-edit-sheet{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid var(--rd-line);border-radius:14px;padding:20px;color:var(--rd-ink);background:white;}
+.rd-edit-sheet::backdrop{background:#0005;}
+.rd-edit-sheet .finance-form{margin:0;max-width:100%;}
+.rd-edit-sheet .finance-form fieldset{min-width:0;}
+.rd-edit-sheet .finance-form .actions button{min-height:44px;padding:8px 14px;border:1px solid var(--rd-line);border-radius:8px;}
+@media(max-width:1250px){.rd-debts .rd-row{grid-template-columns:86px 20px minmax(0,1fr) minmax(70px,112px) 16px;}}
+@media(max-width:620px){
+ .rd-debts .rd-next-up{grid-template-columns:1fr;}
+ .rd-debts .rd-three{grid-template-columns:1fr;}
+ .rd-debts .rd-three .rd-stat{border-left:0;padding:12px 0;}
+ .rd-debts .rd-three .rd-stat+.rd-stat{border-top:1px solid var(--rd-line);}
+ .rd-debts .rd-row{grid-template-columns:68px 14px minmax(0,1fr) minmax(66px,85px) 12px;}
+ .rd-debts .rd-timeline::before{left:74px;}
+ .rd-debts .rd-detail{margin:0 0 12px;}
+ .rd-debts .rd-listhead{gap:6px;}
+ .rd-debts .rd-listhead b{overflow-wrap:anywhere;text-align:right;}
+ .rd-debts .rd-edit-sheet{padding:12px;}
+}
