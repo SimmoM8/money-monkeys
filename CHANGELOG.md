@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.1 — One Debts page
+- Restore the previous Debts tab layout, with three summary numbers, Next up, plain groups and expandable payment details.
+- Remove the second debt management page; edit directly from the Debts tab.
+- Count awaiting-letter debts in due before payday on the Debts page only, without changing forecast schedules.
+- Use the same plain view on mobile, including collapsed paid history.
+- No migration.
+
 ## 2.10.0 — Debts ledger and Debts page
 - Show outstanding balances, recorded payments, capital, fees and interest, explicit status, plan, next-payment and interest terms; unknown due dates and settled history are separate.
 - Include explicit collector invoice lineage and workspace replacement references without double counting. Keep disputed, unreviewed and unknown balances separate; months left uses recorded plan counts or explicit amortisation terms.
