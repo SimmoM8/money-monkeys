@@ -16,7 +16,7 @@ import { updateInProgress } from "../updater/updater-controller";
 import type { AppUpdater } from "../updater/use-app-updater";
 type ManagementScreen = "overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review";
 const TABS:readonly {id:Page;label:string}[]=[{id:"home",label:"Home"},{id:"spending",label:"Spending"},{id:"forecast",label:"Forecast"},{id:"debts",label:"Debts"}];
-const MANAGEMENT:readonly {id:ManagementScreen;label:string}[]=[{id:"bank",label:"Banks & accounts"},{id:"review",label:"Review"},{id:"bills",label:"Bills & payments"},{id:"cash-flow",label:"Transactions & editing"},{id:"subscriptions",label:"Subscriptions"},{id:"debts",label:"Manage debts"},{id:"income",label:"Income sources"},{id:"planning",label:"Plans, notes & goals"},{id:"categories",label:"Categories"},{id:"forecast",label:"12-month forecast"},{id:"overview",label:"Detailed overview"}];
+const MANAGEMENT:readonly {id:ManagementScreen;label:string}[]=[{id:"bank",label:"Banks & accounts"},{id:"review",label:"Review"},{id:"bills",label:"Bills & payments"},{id:"cash-flow",label:"Transactions & editing"},{id:"subscriptions",label:"Subscriptions"},{id:"income",label:"Income sources"},{id:"planning",label:"Plans, notes & goals"},{id:"categories",label:"Categories"},{id:"forecast",label:"12-month forecast"},{id:"overview",label:"Detailed overview"}];
 function pageFromHash():Page{const page=new URLSearchParams(location.hash.slice(1)).get("page");return TABS.find(t=>t.id===page)?.id??"home";}
 type Props = {
   client: MoneyMonkeysClient;
@@ -31,15 +31,14 @@ type Props = {
 export default function FinanceWorkspace({ client, userId, email, signingOut, signOutError, onSignOut, updater }: Props) {
   const repository = useMemo(() => createFinanceRepository(client, userId), [client, userId]);
   const [page,setPage]=useState<Page>(pageFromHash);
-  const [screen,setScreen]=useState<ManagementScreen|null>(null);
-  const [editDebtId,setEditDebtId]=useState<string|null>(null);
+  const [screen,setScreen]=useState<Exclude<ManagementScreen,"debts">|null>(null);
   const [extras,setExtras]=useState<WorkspaceExtras>(EMPTY_WORKSPACE_EXTRAS);
   const menu=useRef<HTMLDetailsElement>(null);
   function navigate(next:Page){
     setScreen(null);setPage(next);if(menu.current)menu.current.open=false;
     const url=new URL(location.href);url.hash="page="+next;history.replaceState(null,"",url);window.scrollTo(0,0);
   }
-  function manage(next:ManagementScreen,id?:string){setEditDebtId(next==="debts"?id??null:null);setScreen(next);if(menu.current)menu.current.open=false;window.scrollTo(0,0);}
+  function manage(next:ManagementScreen){if(next==="debts"){navigate("debts");return;}setScreen(next);if(menu.current)menu.current.open=false;window.scrollTo(0,0);}
   const load=useCallback(async()=>{
     const result=await repository.load();
     const access=createDataAccess(client,userId);
@@ -147,7 +146,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
     {!snapshot&&!busy&&<p className="rd-status">Use Manage → Refresh to load your finances.</p>}
     <main className={screen===null?"":"finance-main rd-management"} aria-busy={busy}>
       {screen!==null&&<div className="finance-header"><button className="secondary" onClick={()=>navigate(page)}>← Back to {TABS.find(t=>t.id===page)?.label}</button><button className="secondary" disabled={busy||signingOut} onClick={()=>void refresh()}>Refresh</button></div>}
-      <Suspense fallback={<p className="muted" role="status">Loading screen…</p>}>{snapshot && (screen===null ? <RedesignPages snapshot={snapshot} today={today} extras={extras} page={page} onNavigate={navigate} onManage={manage}/> : screen === "overview"
+      <Suspense fallback={<p className="muted" role="status">Loading screen…</p>}>{snapshot && (screen===null ? <RedesignPages repository={repository} busy={disabled} run={run} snapshot={snapshot} today={today} extras={extras} page={page} onNavigate={navigate} onManage={manage}/> : screen === "overview"
         ? <OverviewScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
         : screen === "bills"
         ? <BillsScreen snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />
@@ -161,7 +160,7 @@ export default function FinanceWorkspace({ client, userId, email, signingOut, si
         ? <PlanningScreen client={client} userId={userId} busy={disabled} />
         : screen === "review"
         ? <ReviewScreen client={client} userId={userId} today={today} busy={disabled} run={run} />
-        : <CatalogScreen key={screen+":"+editDebtId} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} initialId={editDebtId} onDebts={()=>navigate("debts")} />)}</Suspense>
+        : <CatalogScreen key={screen} section={screen} snapshot={snapshot} repository={repository} today={today} busy={disabled} run={run} />)}</Suspense>
     </main>
   </div>;
 }
