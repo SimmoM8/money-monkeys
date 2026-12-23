@@ -20,12 +20,18 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
+-- Composite owner key must exist before the override foreign key.
+do $$ begin
+  alter table public.income_sources add constraint income_sources_id_user_unique unique (id, user_id);
+exception when duplicate_object then null;
+end $$;
+
 create table if not exists public.income_occurrence_overrides (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   income_source_id uuid not null,
   occurrence_month text not null check (occurrence_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-  occurrence_date date check (occurrence_date is null or (isfinite(occurrence_date) and to_char(occurrence_date,'YYYY-MM')=occurrence_month)),
+  occurrence_date date check (occurrence_date is null or (isfinite(occurrence_date) and occurrence_date >= (occurrence_month||'-01')::date and occurrence_date < ((occurrence_month||'-01')::date + interval '1 month'))),
   amount_ore bigint check (amount_ore is null or amount_ore between 1 and 9007199254740991),
   max_amount_ore bigint check (max_amount_ore is null or max_amount_ore between 1 and 9007199254740991),
   uncertain boolean not null default false,
@@ -59,12 +65,6 @@ create table if not exists public.invoice_period_resolutions (
   unique (id, user_id),
   unique (user_id, period_start, period_end)
 );
-
--- income_sources needs a composite unique key for the override foreign key.
-do $$ begin
-  alter table public.income_sources add constraint income_sources_id_user_unique unique (id, user_id);
-exception when duplicate_object then null;
-end $$;
 
 create index if not exists income_occurrence_overrides_source_idx
   on public.income_occurrence_overrides (user_id, income_source_id, occurrence_month);
