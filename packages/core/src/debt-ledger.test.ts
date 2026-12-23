@@ -35,8 +35,10 @@ describe("debt ledger",()=>{
   const item=buildDebtLedger({...empty,debts:[waiting]},rules,today).items[0]!;
   expect(item.nextPayment.date).toBeNull();expect(item.flags).toEqual([]);
   expect(debtNextPaymentLabel(item,today,String)).toContain("2026-02-14");
-  expect(debtSchedule(waiting,"2026-04-30",today)).toEqual([]);
-  expect(buildDue({...empty,debts:[waiting]},today,30).warnings.some(w=>w.code==="unknown_debt_date")).toBe(true);
+  expect(debtSchedule(waiting,"2026-04-30",today).map(p=>[p.dueDate,p.amountOre,p.dueDateEstimated])).toEqual([["2026-02-14",3000,true]]);
+  expect(buildDue({...empty,debts:[waiting]},today,30).warnings.some(w=>w.code==="unknown_debt_date")).toBe(false);
+  expect(debtSchedule(debt({next_payment_state:"awaiting_notice",next_payment_date:null,notice_expected_by:null}),"2026-04-30",today)).toEqual([]);
+  expect(buildDue({...empty,debts:[debt({next_payment_state:"awaiting_notice",next_payment_date:null})]},today,30).warnings.some(w=>w.code==="unknown_debt_date")).toBe(true);
   expect(buildDebtLedger({...empty,debts:[debt({next_payment_state:null,next_payment_date:null})]},rules,today).items[0]?.flags).toContain("Next payment needs review");
   expect(debtSchedule(debt(),"2026-03-31",today).map(p=>p.dueDate)).toEqual(["2026-01-31","2026-02-28","2026-03-31"]);
   expect(buildForecast({...empty,debts:[debt()]},today,2)[0]?.items.some(i=>i.date==="2026-01-31")).toBe(true);

@@ -56,7 +56,7 @@ export const HELP = [
   "debts update --id UUID [any add field]",
   "forecast [--months 1..120] | forecast --until next-income",
   "due [--days 0..366] | safe-to-spend | balance show | balance set SEK",
-  "income list | add --name TEXT --amount SEK [--pay-day 1..31] [--frequency monthly|once] [--expected-date YYYY-MM-DD] [--uncertain true|false] [--category KEY] [--active true|false]",
+  "income list | add --name TEXT --amount SEK [--pay-day 1..31] [--frequency monthly|once] [--expected-date YYYY-MM-DD] [--first-payment-on YYYY-MM-DD] [--amount-max SEK] [--uncertain true|false] [--category KEY] [--active true|false]",
   "income update --id UUID [any add field]",
   "Use --json anywhere for one JSON result. No credentials in arguments.",
 ].join("\n");

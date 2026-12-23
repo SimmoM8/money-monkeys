@@ -4,7 +4,7 @@ import type { DueItem } from "./payday";
 import { assumptionPlan } from "./assumptions";
 import { buildDue } from "./payday";
 import { buildOccurrences } from "./bills";
-import { incomeDateForMonth, planningBalance } from "./planning";
+import { incomeOccurrenceForMonth, planningBalance } from "./planning";
 import { monthBounds, shiftMonth, swedenToday } from "./dates";
 import { checkedAdd } from "./money";
 import { transactionAccountingTotals } from "./reconciliation";
@@ -153,13 +153,13 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
  }
  const firm=debtRows.filter(d=>d.status==="firm"),family=debtRows.filter(d=>d.status==="family"),excluded=debtRows.filter(d=>d.status!=="firm"&&d.status!=="family");
  if(reviewIds.size)warnings.push(reviewIds.size+" recorded commitments need explicit accountant classification. Dated records remain in the provisional forecast, not the firm-debt total. Review IDs: "+[...reviewIds].join(", "));
- if(obligations.length&&(snapshot.debts.length||snapshot.bills.length))warnings.push("Recorded debts, bills and obligations may overlap. Only explicit, valid duplicate relationships are removed. Review unlinked records before relying on the total.");
+ if(reviewIds.size&&obligations.length&&(snapshot.debts.length||snapshot.bills.length))warnings.push("Some recorded debts, bills and obligations still need an explicit decision before overlap can be ruled out.");
  return {items:retained,firm,family,excluded,rules,offCatalog:judgements.offCatalog,warnings:[...new Set(warnings)],totalOre:sumOre(firm.map(d=>d.remainingOre))};
 }
 
 export type WorkspaceEvent={id:string;date:string;name:string;detail:string;tag:string;subtitle?:string;groupId?:string;amountOre:number;minOre:number;maxOre:number;source:DueItem["source"]|"income"|"assumption";due?:DueItem;scenario?:ScenarioKey};
 export type WorkspacePoint=WorkspaceEvent&{afterOre:number|null};
-export type WorkspaceForecast={cashOre:number|null;balanceStale:boolean;events:WorkspaceEvent[];points:WorkspacePoint[];payday:string|null;paydayOre:number|null;afterPaydayOre:number|null;lowestBeforePaydayOre:number|null;endOre:number|null;dueMinOre:number;dueMaxOre:number;scenarios:Record<ScenarioKey,{minOre:number;maxOre:number;count:number}>;warnings:string[];commitments:ReturnType<typeof workspaceCommitments>;accounts:{name:string;amountOre:number|null}[]};
+export type WorkspaceForecast={cashOre:number|null;balanceStale:boolean;events:WorkspaceEvent[];points:WorkspacePoint[];payday:string|null;paydayOre:number|null;afterPaydayOre:number|null;lowestBeforePaydayOre:number|null;endOre:number|null;dueMinOre:number;dueMaxOre:number;incomeUpsideOre:number;scenarios:Record<ScenarioKey,{minOre:number;maxOre:number;count:number}>;warnings:string[];commitments:ReturnType<typeof workspaceCommitments>;accounts:{name:string;amountOre:number|null}[]};
 export function runningBalance(cash:number|null,events:readonly WorkspaceEvent[]):WorkspacePoint[]{
  let afterOre=cash;
  return [...events].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.amountOre>0)-Number(b.amountOre>0)||(a.due?.dueDate??a.date).localeCompare(b.due?.dueDate??b.date)||a.id.localeCompare(b.id)).map(e=>{afterOre=afterOre===null?null:checkedAdd(afterOre,e.amountOre);return {...e,afterOre};});
@@ -180,9 +180,10 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  }
  for(let month=today.slice(0,7);month<=through.slice(0,7);month=shiftMonth(month,1)){
    for(const s of snapshot.income){
-     const date=incomeDateForMonth(s,month);if(!date||date<today||date>through)continue;
-     if(s.uncertain){warnings.push("Uncertain income excluded from scheduled cash: "+s.name+". Use a dated accountant assumption for a scenario.");continue;}
-     add({id:"income:"+s.id+":"+date,date,name:judgements.labels["income:"+s.id]?.label??shortName(s.name),detail:s.name,tag:"income",source:"income",amountOre:s.amount_ore,minOre:s.amount_ore,maxOre:s.amount_ore});
+     const occurrence=incomeOccurrenceForMonth(s,month,snapshot.incomeOverrides??[]);
+     if(!occurrence||occurrence.date<today||occurrence.date>through)continue;
+     if(occurrence.uncertain){warnings.push("Uncertain income excluded from scheduled cash: "+s.name+". Use a dated accountant assumption for a scenario.");continue;}
+     add({id:"income:"+s.id+":"+occurrence.date,date:occurrence.date,name:judgements.labels["income:"+s.id]?.label??shortName(s.name),detail:s.name+(occurrence.maxOre>occurrence.amountOre?" · at least this amount":""),tag:"income",source:"income",amountOre:occurrence.amountOre,minOre:occurrence.amountOre,maxOre:occurrence.maxOre});
    }
    if(shiftMonth(month,1)===month)break;
  }
@@ -191,12 +192,20 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
    const scenario=rule?.scenario;
    const e:WorkspaceEvent={id:"assumption:"+a.assumption_id,date:a.expected_date,name:judgements.labels["assumption:"+a.assumption_id]?.label??shortName(a.name),detail:a.name+" · "+a.confidence+" · "+a.rationale,tag:a.direction==="inflow"?"income":"",source:"assumption",amountOre:a.direction==="inflow"?a.min_amount_ore:-a.max_amount_ore,minOre:a.min_amount_ore,maxOre:a.max_amount_ore,...(scenario?{scenario}:{})};
    if(scenario&&((scenario==="csn")!==(a.direction==="inflow"))){warnings.push("Scenario direction does not agree with assumption "+a.name+". Review its label.");if(a.direction==="outflow")unselectedOutflows.push(e);continue;}
+   // A recorded floor belongs on the baseline; only a zero-floor inflow stays scenario-only.
+   if(a.direction==="inflow"&&a.min_amount_ore>0){
+     const {scenario:_ignored,...baseline}=e;
+     add({...baseline,amountOre:a.min_amount_ore,minOre:a.min_amount_ore,maxOre:a.min_amount_ore,detail:e.detail+(a.max_amount_ore>a.min_amount_ore?" · at least this amount":"")});
+     if(a.max_amount_ore>a.min_amount_ore)optional.push({...e,id:e.id+":upside",scenario:scenario??"csn",amountOre:a.max_amount_ore-a.min_amount_ore,minOre:0,maxOre:a.max_amount_ore-a.min_amount_ore,name:e.name+" if higher"});
+     continue;
+   }
    if(scenario)add(e);
    else if(a.confidence==="certain"&&a.min_amount_ore===a.max_amount_ore)add(e);
    else {if(a.direction==="outflow")unselectedOutflows.push(e);warnings.push(a.name+": "+a.confidence+" assumption needs explicit scenario placement (not in scheduled line).");}
  }
  const payday=events.filter(e=>e.amountOre>0).map(e=>e.date).sort()[0]??null;
  const paydayOre=payday?sumOre(events.filter(e=>e.date===payday&&e.amountOre>0).map(e=>e.amountOre)):null;
+ const incomeUpsideOre=sumOre([...events,...optional].filter(e=>e.amountOre>0||e.id.endsWith(":upside")).map(e=>e.id.endsWith(":upside")?e.maxOre:Math.max(0,e.maxOre-e.minOre)));
  // Uncertain CSN is a callout, not a component of the baseline chart.
  const scenarios={rent:{minOre:0,maxOre:0,count:0},csn:{minOre:0,maxOre:0,count:0},small:{minOre:0,maxOre:0,count:0}};
  for(const e of optional){const k=e.scenario!;scenarios[k].count++;scenarios[k].minOre=checkedAdd(scenarios[k].minOre,e.minOre);scenarios[k].maxOre=checkedAdd(scenarios[k].maxOre,e.maxOre);}
@@ -211,7 +220,7 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  if(balance?.balance_source!=="bank"&&balance)warnings.push("The cash balance is a manual snapshot, not verified bank cash.");
  if(!payday)warnings.push("No confirmed income date within this range.");
  if(optional.some(e=>e.scenario==="small"&&!options.small))warnings.push("The scheduled line omits accountant-designated optional payments. Due-before-payday includes them.");
- return {cashOre,balanceStale,events:scheduled,points,payday,paydayOre,afterPaydayOre,lowestBeforePaydayOre:low,endOre:points.at(-1)?.afterOre??cashOre,dueMinOre:sumOre(due.map(e=>e.minOre)),dueMaxOre:sumOre(due.map(e=>e.maxOre)),scenarios,warnings:[...new Set(warnings)],commitments,accounts};
+ return {cashOre,balanceStale,events:scheduled,points,payday,paydayOre,afterPaydayOre,lowestBeforePaydayOre:low,endOre:points.at(-1)?.afterOre??cashOre,dueMinOre:sumOre(due.map(e=>e.minOre)),dueMaxOre:sumOre(due.map(e=>e.maxOre)),incomeUpsideOre,scenarios,warnings:[...new Set(warnings)],commitments,accounts};
 }
 
 export type SpendingRow={id:string;date:string;name:string;category:string;label:string;group:SpendingGroup;amountOre:number;direction:"income"|"expense";note?:string};

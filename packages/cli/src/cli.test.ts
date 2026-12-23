@@ -205,7 +205,7 @@ describe("v1.2 CLI forecast and income", () => {
     const command = parseArgs(["income", "update", "--id", billId, "--active", "false"]).command;
     if (command.kind !== "catalog-update") throw new Error("Wrong command");
     const result = await executeFinance(command, repo, "2026-02-28");
-    expect(repo.saveCatalog).toHaveBeenCalledWith({ section: "income", input: { name: source.name, amount_ore: 1200, pay_day: 25, category: "other", active: false,frequency:"monthly",expected_date:null,uncertain:false } }, source);
+    expect(repo.saveCatalog).toHaveBeenCalledWith({ section: "income", input: { name: source.name, amount_ore: 1200, pay_day: 25, category: "other", active: false,frequency:"monthly",expected_date:null,uncertain:false,max_amount_ore:null,first_payment_on:null } }, source);
     expect(JSON.parse(renderResult(result, true))).toMatchObject({ command: "income-update", data: { id: billId } });
   });
 });

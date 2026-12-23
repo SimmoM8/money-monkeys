@@ -16,7 +16,7 @@ describe("page-only upcoming payments",()=>{
  it("counts letters regardless of expected date, orders overdue first and uses the actual payday",()=>{
  const r=calculate([debt("letter",{next_payment_state:"awaiting_notice",notice_expected_by:"2026-04-04"}),debt("undated",{next_payment_state:"awaiting_notice"}),debt("late",{next_payment_state:"scheduled",next_payment_date:"2026-03-04",next_payment_ore:2000}),debt("payday",{next_payment_state:"scheduled",next_payment_date:"2026-03-21",next_payment_ore:1000}),debt("later",{next_payment_state:"scheduled",next_payment_date:"2026-03-22"}),debt("hold",{status:"disputed",next_payment_state:"awaiting_notice"}),debt("none",{next_payment_state:"none_due"}),debt("paid",{status:"settled",remaining_balance_ore:0})]);
  expect(r.payday).toBe("2026-03-21");
- expect(r.dueOre).toBe(23000);expect(r.awaitingOre).toBe(20000);
+ expect(r.dueOre).toBe(3000);expect(r.awaitingOre).toBe(0);expect(r.pendingDateOre).toBe(10000);
  expect(r.payments.map(p=>p.debtId)).toEqual(["debt:late","debt:payday","debt:later","debt:letter","debt:undated"]);
  });
  it("includes monthly instalments and uses month end without payday",()=>{

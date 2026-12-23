@@ -4,7 +4,7 @@ import { occurrenceDates } from "./bills";
 import { requireDate, monthBounds, occurrenceInMonth, shiftMonth } from "./dates";
 import { checkedAdd } from "./money";
 import { debtSchedule,debtScheduleWarnings,debtSourceReplaced } from "./debt-schedule";
-import { incomeDateForMonth, missingInvoiceWarnings, plannedObligations, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
+import { incomeOccurrenceForMonth, missingInvoiceWarnings, plannedObligations, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
 
 export const DEFAULT_FORECAST_MONTHS = 12;
 export const MAX_FORECAST_MONTHS = 120;
@@ -35,6 +35,7 @@ export type ForecastMonth = {
   debtsOre: number;
   obligationsOre: number;
   uncertainIncomeOre: number;
+  incomeUpsideOre: number;
   warnings: PlanningWarning[];
   assumptions:AssumptionItem[];
   assumptionScenarios:ReturnType<typeof scenarioBalances>;
@@ -60,7 +61,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
   const commitments=plannedObligations(input,today,monthBounds(finalMonth).end);
   const plan=assumptionPlan(input,today);
   const missing=[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plan.warnings];
-  const undatedIncome=uncertainIncomeSources(input.income,today).filter(row=>!row.expectedDate);
+  const undatedIncome=uncertainIncomeSources(input.income,today,input.incomeOverrides??[]).filter(row=>!row.expectedDate);
   const scheduled=input.debts.filter(d=>!debtSourceReplaced(input,"debt",d.id)).flatMap(debt=>debtSchedule(debt,monthBounds(finalMonth).end,today,input.debtPayments??[],true));
   const result: ForecastMonth[] = [];
   let cumulative = 0;
@@ -73,13 +74,16 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
     }
     const bounds = monthBounds(month);
     const items: ForecastItem[] = [];
-    let incomeOre = 0, billsOre = 0, subscriptionsOre = 0, debtsOre = 0, obligationsOre=0, uncertainIncomeOre=0;
+    let incomeOre = 0, billsOre = 0, subscriptionsOre = 0, debtsOre = 0, obligationsOre=0, uncertainIncomeOre=0, incomeUpsideOre=0;
     for (const source of input.income) {
-      const date=incomeDateForMonth(source,month);
-      if(!date)continue;
-      if(source.uncertain)uncertainIncomeOre=checkedAdd(uncertainIncomeOre,source.amount_ore);
-      else incomeOre=checkedAdd(incomeOre,source.amount_ore);
-      items.push({source:"income",id:source.id,name:source.name,date,amountOre:source.amount_ore,...(source.uncertain?{uncertain:true}:{})});
+      const occurrence=incomeOccurrenceForMonth(source,month,input.incomeOverrides??[]);
+      if(!occurrence)continue;
+      if(occurrence.uncertain)uncertainIncomeOre=checkedAdd(uncertainIncomeOre,occurrence.amountOre);
+      else {
+        incomeOre=checkedAdd(incomeOre,occurrence.amountOre);
+        incomeUpsideOre=checkedAdd(incomeUpsideOre,occurrence.maxOre-occurrence.amountOre);
+      }
+      items.push({source:"income",id:source.id,name:source.name,date:occurrence.date,amountOre:occurrence.amountOre,...(occurrence.uncertain?{uncertain:true}:{})});
     }
     for (const bill of input.bills) {
       if (bill.status === "cancelled" || bill.recurrence !== "monthly" || debtSourceReplaced(input,"bill",bill.id)) continue;
@@ -121,7 +125,7 @@ export function buildForecast(input: ForecastInput, today: string, months = DEFA
     cumulative = checkedAdd(cumulative, savingsOre);
     items.sort((a,b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
     const assumptions=plan.rows.filter(a=>a.expected_date.slice(0,7)===month);
-    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, obligationsOre, uncertainIncomeOre, warnings, items, assumptions,
+    result.push({ month, incomeOre, expenseOre, savingsOre, cumulativeSavingsOre: cumulative, billsOre, subscriptionsOre, debtsOre, obligationsOre, uncertainIncomeOre, incomeUpsideOre, warnings, items, assumptions,
       assumptionScenarios:scenarioBalances(assumptions,savingsOre),
       cumulativeAssumptionScenarios:scenarioBalances(plan.rows.filter(a=>a.expected_date.slice(0,7)<=month),cumulative) });
   }

@@ -687,3 +687,24 @@ All IDs and figures above are invented. For bulk upsert, supply exactly one of -
 ```
 
 Use query debts to retrieve IDs and updated_at. Linking invoices replaces the set, not the debt balance. Explicit bill_id or obligation_id links prevent counting that claim separately. Set workspace_ref when promoting a reviewed workspace entry into a debt row; do not match by name. Settling requires an owned existing expense; no second transaction is inserted. Provide all three allocation components or none; if a split balance has no payment allocation, the split is cleared and the RPC returns a warning. A final payment must leave zero remaining. A repeated settlement of the same transaction/debt is idempotent. Explicitly review the next payment after recording an instalment; the app does not infer a new date. For a one-off bill, the existing transaction is linked to its exact occurrence, and the bill is marked paid when covered. Accounting roles remain unchanged. No spend judgement is created automatically. The CLI's older debts add/update remain supported, but prefer bulk changes for rationale and audit. See [DEBTS.md](DEBTS.md).
+
+## v2.11.0 — Consistency decisions
+
+Apply `supabase/migrations/20261223010000_v2_11_consistency.sql` and redeploy `documents-completeness` before using the new commands.
+
+Record a confirmed missing Klarna invoice period:
+
+```sh
+mm documents confirm-no-invoice --period-start 2026-10-15 --period-end 2026-11-14 --rationale "Checked the Klarna app" --evidence "No invoice issued for this cycle"
+```
+
+Income ranges and month overrides:
+
+```sh
+mm income update --id INCOME_UUID --amount 164.56 --amount-max 184.04 --first-payment-on 2027-02-05
+mm income override --id INCOME_UUID --month 2027-01 --amount 39.10 --uncertain true --rationale "December hours not known"
+mm income override --id INCOME_UUID --month 2026-12 --skip true --rationale "No December payout this term"
+mm income overrides --json
+```
+
+Awaiting-letter debts: set `--next-state awaiting_notice` and `--notice-by YYYY-MM-DD`. The payable-by date is then counted in forecast and due totals. Without that date the amount stays unscheduled.

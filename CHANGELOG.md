@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.11.0 — Consistency update
+- Give Home and Debts distinct due labels: Home shows everything due including everyday spending; Debts shows bills and debts due. Align Home “What I owe” with the Debts ledger, including later-dated invoices.
+- Count awaiting-letter debts in forecast and due totals when the accountant records a payable-by date, and clear the unknown-date warning once that date exists.
+- Accept an explicit “confirmed: no invoice for this period” resolution so missing Klarna invoice warnings stay cleared and completeness does not reopen them.
+- Show the overlap warning only while a recorded debt, bill or obligation still lacks an explicit accountant decision.
+- Put the low end of range-valued income on the baseline forecast and show the upside separately. Support a first payment date and per-month income overrides.
+- Requires migration 20261223010000_v2_11_consistency.sql; additive; apply before upgrading clients. Redeploy documents-completeness after the migration.
+
 ## 2.10.1 — One Debts page
 - Restore the previous Debts tab layout, with three summary numbers, Next up, plain groups and expandable payment details.
 - Remove the second debt management page; edit directly from the Debts tab.

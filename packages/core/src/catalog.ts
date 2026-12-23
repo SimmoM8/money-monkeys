@@ -21,6 +21,8 @@ export const CATALOG_FIELDS: Record<CatalogSection, readonly CatalogField[]> = {
     { key: "pay-day", label: "Pay day (1–31)", numeric: true }, { key: "category", label: "Category" },
     { key: "active", label: "Active", options: ["true", "false"] },
     { key: "frequency", label: "Frequency", options: ["monthly", "once"] }, { key: "expected-date", label: "Expected date (YYYY-MM-DD)", optional: true },
+    { key: "first-payment-on", label: "First payment on (YYYY-MM-DD)", optional: true },
+    { key: "amount-max", label: "Up to amount (SEK)", numeric: true, optional: true },
     { key: "uncertain", label: "Uncertain income", options: ["false", "true"] }],
   categories: [{ key: "name", label: "Name" }, { key: "kind", label: "Used for", options: ["expense", "income", "both"] }],
   subscriptions: [{ key: "name", label: "Name" }, { key: "amount", label: "Amount (SEK)", numeric: true },
@@ -50,7 +52,7 @@ export const CATALOG_FIELDS: Record<CatalogSection, readonly CatalogField[]> = {
 
 export function catalogDraft(section: CatalogSection, today: string, row?: CatalogRow): CatalogDraft {
   if (row && "pay_day" in row) return { name: row.name, amount: sekInput(row.amount_ore),
-    "pay-day": String(row.pay_day), category: row.category, active: String(row.active), frequency: row.frequency??"monthly", "expected-date": row.expected_date??"", uncertain: String(row.uncertain??false) };
+    "pay-day": String(row.pay_day), category: row.category, active: String(row.active), frequency: row.frequency??"monthly", "expected-date": row.expected_date??"", "first-payment-on": row.first_payment_on??"", "amount-max": row.max_amount_ore==null?"":sekInput(row.max_amount_ore), uncertain: String(row.uncertain??false) };
   if (row && "key" in row) return { name: row.name, kind: row.kind };
   if (row && "billing_cycle" in row) return { name: row.name, amount: sekInput(row.amount_ore),
     cycle: row.billing_cycle, renewal: row.next_renewal, category: row.category, status: row.status };
@@ -66,7 +68,7 @@ export function catalogDraft(section: CatalogSection, today: string, row?: Catal
     "rate-bps":row.interest_rate_bps==null?"":String(row.interest_rate_bps),"next-state":row.next_payment_state??"",
     "next-date":row.next_payment_date??"","next-amount":row.next_payment_ore==null?"":sekInput(row.next_payment_ore),
     "notice-by":row.notice_expected_by??"" };
-  if (section === "income") return { name: "", amount: "", "pay-day": "25", category: "other-income", active: "true", frequency: "monthly", "expected-date": "", uncertain: "false" };
+  if (section === "income") return { name: "", amount: "", "pay-day": "25", category: "other-income", active: "true", frequency: "monthly", "expected-date": "", "first-payment-on": "", "amount-max": "", uncertain: "false" };
   if (section === "categories") return { name: "", kind: "both" };
   if (section === "subscriptions") return { name: "", amount: "", cycle: "monthly", renewal: today, category: "subscriptions", status: "active" };
   return { creditor: "", original: "", remaining: "", instalment: "", "due-day": "", notes: "", status:"active" };
@@ -100,9 +102,13 @@ export function parseCatalog(section: CatalogSection, draft: CatalogDraft, exist
     const frequency=choice(draft.frequency??"monthly", ["monthly","once"] as const,"frequency");
     const uncertain=choice(draft.uncertain??"false",["true","false"] as const,"uncertain")==="true";
     const expected_date=draft["expected-date"]?.trim()?requireDate(draft["expected-date"]):null;
+    const first_payment_on=draft["first-payment-on"]?.trim()?requireDate(draft["first-payment-on"]):null;
+    const amount_ore=parseSek(draft.amount ?? "");
+    const max_amount_ore=draft["amount-max"]?.trim()?parseSek(draft["amount-max"]):null;
+    if(max_amount_ore!==null&&max_amount_ore<amount_ore)throw new Error("Maximum income cannot be below the baseline amount.");
     if(frequency==="once"&&!expected_date&&!uncertain)throw new Error("Certain one-off income requires an expected date.");
-    return { section, input: { name: text(draft.name, "name"), amount_ore: parseSek(draft.amount ?? ""),
-      pay_day: day, category: categoryKey(draft.category ?? ""), active: choice(draft.active, ["true", "false"], "active") === "true",frequency,expected_date,uncertain } };
+    return { section, input: { name: text(draft.name, "name"), amount_ore,
+      pay_day: day, category: categoryKey(draft.category ?? ""), active: choice(draft.active, ["true", "false"], "active") === "true",frequency,expected_date,uncertain,max_amount_ore,first_payment_on } };
   }
   if (section === "categories") {
     const name = text(draft.name, "name", 100);

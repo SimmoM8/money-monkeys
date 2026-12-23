@@ -4,8 +4,19 @@ import { occurrenceInMonth, requireDate, shiftMonth } from "./dates";
 import type { PlanningWarning } from "./planning";
 export function debtSchedule(debt:Debt, through:string, today:string, payments:readonly DebtPayment[]=[], includePastLegacy=false){
  requireDate(today);requireDate(through);
- const items:{source:"debt";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean}[]=[];
- if(debt.remaining_balance_ore<=0||debt.status==="settled"||debt.status==="disputed"||debt.status==="needs_review"||debt.next_payment_state==="awaiting_notice"||debt.next_payment_state==="none_due")return items;
+ const items:{source:"debt";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean;dueDateEstimated?:true}[]=[];
+ if(debt.remaining_balance_ore<=0||debt.status==="settled"||debt.status==="disputed"||debt.status==="needs_review"||debt.next_payment_state==="none_due")return items;
+ if(debt.next_payment_state==="awaiting_notice"){
+   const date=debt.notice_expected_by??null;
+   if(!date)return items;
+   requireDate(date);
+   const amount=debt.next_payment_ore??debt.instalment_amount_ore??debt.remaining_balance_ore;
+   if(amount&&date<=through){
+     const amountOre=Math.min(debt.remaining_balance_ore,amount);
+     items.push({source:"debt",id:debt.id,name:debt.label??debt.creditor,dueDate:date,amountOre,overdue:date<today,dueDateEstimated:true});
+   }
+   return items;
+ }
  const explicit=debt.next_payment_state==="scheduled";
  const anchor=explicit?debt.next_payment_date:null;
  if(explicit&&!anchor)return items;
@@ -28,7 +39,7 @@ export function debtSchedule(debt:Debt, through:string, today:string, payments:r
  return items;
 }
 export function debtScheduleWarnings(debts:readonly Debt[]):PlanningWarning[]{
- return debts.filter(d=>d.remaining_balance_ore>0&&d.status!=="settled"&&d.status!=="disputed"&&d.status!=="needs_review"&&(d.next_payment_state==="awaiting_notice"||(d.next_payment_state==null&&(d.due_day==null||d.instalment_amount_ore==null))))
+ return debts.filter(d=>d.remaining_balance_ore>0&&d.status!=="settled"&&d.status!=="disputed"&&d.status!=="needs_review"&&((d.next_payment_state==="awaiting_notice"&&!d.notice_expected_by)||(d.next_payment_state==null&&(d.due_day==null||d.instalment_amount_ore==null))))
  .map(d=>({code:"unknown_debt_date",message:(d.label??d.creditor)+": payment date unknown; not scheduled.",unknownAmountDue:true,remainingOre:d.remaining_balance_ore}));
 }
 

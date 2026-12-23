@@ -1,7 +1,7 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
 import { buildDebtLedger, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus } from "@money-monkeys/core";
-import { createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
+import { parseSek, createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
@@ -22,6 +22,10 @@ export type V2Command =
  | {kind:"documents-list";from?:string;to?:string;uninterpreted:boolean}
  | {kind:"documents-show";messageId:string;body:boolean}
  | {kind:"documents-completeness";from?:string;to?:string}
+ | {kind:"documents-confirm-no-invoice";periodStart:string;periodEnd:string;rationale:string;evidence?:string}
+ | {kind:"income-override";id:string;month:string;amountOre?:number;maxOre?:number;date?:string;uncertain:boolean;skip:boolean;note?:string;rationale:string}
+ | {kind:"income-overrides"}
+ | {kind:"income-override-clear";id:string;month:string;rationale:string}
  | { kind:"reconcile-run"; dryRun:boolean }
  | { kind:"reconcile-report"; month?:string }
  | { kind:"review-show"; id:string }
@@ -57,6 +61,9 @@ export const V2_HELP = [
  "documents list [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--uninterpreted]",
  "documents show MESSAGE_ID [--body] (bodies only with explicit --body)",
  "documents completeness [--from YYYY-MM] [--to YYYY-MM] (send ingested_message_ids to Maza; import only missing mail; interpret missing documents with obligations upsert)",
+ "documents confirm-no-invoice --period-start YYYY-MM-DD --period-end YYYY-MM-DD --rationale TEXT [--evidence TEXT]",
+ "income override --id UUID --month YYYY-MM --rationale TEXT [--amount SEK] [--amount-max SEK] [--date YYYY-MM-DD] [--uncertain true|false] [--skip true|false] [--note TEXT]",
+ "income overrides | income override-clear --id UUID --month YYYY-MM --rationale TEXT",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
  "summary --by category|tag|counterparty|month [--from DATE] [--to DATE]",
@@ -75,8 +82,9 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  const args=argv.filter(x=>x!=="--json");
  const top=args.shift();
  if(top==="debts"&&!(["list","show","upsert","settle","link-invoices"].includes(args[0]??"")))return null;
+ if(top==="income"&&!(["override","overrides","override-clear"].includes(args[0]??"")))return null;
  if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk"&&!(top==="bills"&&args[0]==="settle"))return null;
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts","income"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -202,6 +210,32 @@ export function parseV2(argv:readonly string[]):V2Command|null {
      const from=flags.get("from"),to=flags.get("to");validateDocumentRange(from,to,action==="completeness");
      const range={...(from!==undefined?{from}:{}),...(to!==undefined?{to}:{})};
      return action==="list"?{kind:"documents-list",...range,uninterpreted:flags.get("uninterpreted")==="true"}:{kind:"documents-completeness",...range};
+   }
+   if(action==="confirm-no-invoice"){
+     const flags=options(["period-start","period-end","rationale","evidence"]);
+     const periodStart=required(flags.get("period-start")),periodEnd=required(flags.get("period-end")),rationale=required(flags.get("rationale")).trim();
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(periodStart)||!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)||!rationale||rationale.length>2000)throw new Error("Invalid invoice period resolution.");
+     const evidence=flags.get("evidence")?.trim();
+     return {kind:"documents-confirm-no-invoice",periodStart,periodEnd,rationale,...(evidence?{evidence}:{})};
+   }
+   throw new Error("Unknown command.");
+ }
+ if(top==="income"){
+   if(action==="overrides"){options([]);return {kind:"income-overrides"};}
+   if(action==="override-clear"){
+     const flags=options(["id","month","rationale"]);
+     return {kind:"income-override-clear",id:requireId(required(flags.get("id"))),month:required(flags.get("month")),rationale:required(flags.get("rationale")).trim()};
+   }
+   if(action==="override"){
+     const flags=options(["id","month","amount","amount-max","date","uncertain","skip","note","rationale"]);
+     const skip=(flags.get("skip")??"false")==="true",uncertain=(flags.get("uncertain")??"false")==="true";
+     const month=required(flags.get("month"));
+     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error("Invalid income override.");
+     const rationale=required(flags.get("rationale")).trim();
+     if(!rationale||rationale.length>2000)throw new Error("Invalid income override.");
+     if(!skip&&!flags.get("amount"))throw new Error("Invalid income override.");
+     const date=flags.get("date"),note=flags.get("note");
+     return {kind:"income-override",id:requireId(required(flags.get("id"))),month,uncertain,skip,rationale,...(flags.get("amount")?{amountOre:parseSek(flags.get("amount")!)}:{}),...(flags.get("amount-max")?{maxOre:parseSek(flags.get("amount-max")!)}:{}),...(date?{date}:{}),...(note?{note}:{})};
    }
    throw new Error("Unknown command.");
  }
@@ -340,6 +374,22 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
  case "documents-list":return documents.list(command);
  case "documents-show":return documents.show(command.messageId,command.body);
  case "documents-completeness":return documents.completeness({... (command.from?{from:command.from}:{}),...(command.to?{to:command.to}:{})});
+ case "documents-confirm-no-invoice":{
+   const result=await client.rpc("confirm_no_klarna_invoice",{p_period_start:command.periodStart,p_period_end:command.periodEnd,p_rationale:command.rationale,p_evidence_note:command.evidence??null});
+   if(result.error||result.data===null)throw new Error(result.error?.message==="Invoice evidence already exists for this period."||result.error?.message==="Invalid invoice period resolution."?result.error.message:"Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "income-overrides":return {rows:await data.read("income_occurrence_overrides")};
+ case "income-override":{
+   const result=await client.rpc("upsert_income_occurrence_override",{p_row:{income_source_id:command.id,occurrence_month:command.month,occurrence_date:command.date??null,amount_ore:command.amountOre??null,max_amount_ore:command.maxOre??null,uncertain:command.uncertain,skip:command.skip,note:command.note??null,rationale:command.rationale}});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "income-override-clear":{
+   const result=await client.rpc("clear_income_occurrence_override",{p_income_source_id:command.id,p_occurrence_month:command.month,p_rationale:command.rationale});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
  case "reconcile-run":return reconcile.run(today,command.dryRun);
  case "reconcile-report":return reconcile.report(command.month??today.slice(0,7));
  case "review-show":return reconcile.show(command.id);
