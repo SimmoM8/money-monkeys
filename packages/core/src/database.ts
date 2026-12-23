@@ -97,7 +97,16 @@ export type DebtItem = Omit<CatalogOwned,"metadata"> & {
   invoice_ref:string|null; amount_ore:AmountOre; due_date:string|null; bill_id:string|null; obligation_id:string|null;
   note:string|null; author_label?:string|null;
 };
-export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean; frequency?: "monthly" | "once"; expected_date?: string | null; uncertain?: boolean };
+export type IncomeSource = CatalogOwned & { name: string; amount_ore: AmountOre; pay_day: number; category: string; active: boolean; frequency?: "monthly" | "once"; expected_date?: string | null; uncertain?: boolean; max_amount_ore?: AmountOre | null; first_payment_on?: string | null };
+export type IncomeOccurrenceOverride = Omit<CatalogOwned,"metadata"> & {
+  income_source_id:string; occurrence_month:string; occurrence_date:string|null;
+  amount_ore:AmountOre|null; max_amount_ore:AmountOre|null; uncertain:boolean; skip:boolean;
+  note:string|null; rationale:string; created_by:"grok"|"user"; author_label?:string|null;
+};
+export type InvoicePeriodResolution = Omit<CatalogOwned,"metadata"> & {
+  period_start:string; period_end:string; resolution:"no_invoice"; rationale:string;
+  evidence_note:string|null; created_by:"grok"|"user"; author_label?:string|null;
+};
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
 export type IncomeSourceInsert = CatalogInsert<IncomeSource>;
@@ -138,6 +147,8 @@ export type Database = {
       spend_judgements:{Row:SpendJudgement;Insert:never;Update:never;Relationships:[]};
       transfer_decisions:{Row:TransferDecision;Insert:never;Update:never;Relationships:[]};
       forecast_assumptions: {Row:ForecastAssumption;Insert:never;Update:never;Relationships:[]};
+      income_occurrence_overrides: {Row:IncomeOccurrenceOverride;Insert:never;Update:never;Relationships:[]};
+      invoice_period_resolutions: {Row:InvoicePeriodResolution;Insert:never;Update:never;Relationships:[]};
       accountant_changes: {Row:AccountantChange;Insert:never;Update:never;Relationships:[]};
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
       obligation_revisions: {Row:ObligationRevision;Insert:never;Update:never;Relationships:[]};
@@ -186,6 +197,9 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      upsert_income_occurrence_override:{Args:{p_row:Json};Returns:Json};
+      clear_income_occurrence_override:{Args:{p_income_source_id:string;p_occurrence_month:string;p_rationale:string};Returns:Json};
+      confirm_no_klarna_invoice:{Args:{p_period_start:string;p_period_end:string;p_rationale:string;p_evidence_note?:string|null};Returns:Json};
       apply_debt_changes:{Args:{p_rows:Json};Returns:Json};
       settle_debt_with_transaction:{Args:{p_debt_id:string;p_transaction_id:string;p_kind:string;p_rationale:string;p_applied?:Json};Returns:Json};
       settle_bill_with_transaction:{Args:{p_bill_id:string;p_transaction_id:string;p_rationale:string};Returns:Json};

@@ -113,9 +113,10 @@ function DebtsView({snapshot,today,disabled,edit}:{snapshot:FinanceSnapshot;toda
  }
  return <View style={{gap:16}}>
   <Card><Text style={styles.muted}>You owe</Text><Text style={styles.amount}>{wholeKr(totals.owedOre-totals.familyOre)}</Text>{totals.familyOre>0&&<Text style={styles.muted}>plus {wholeKr(totals.familyOre)} to family</Text>}
-   <View style={styles.divider}/><Text style={styles.muted}>{upcoming.payday?"Due before payday":"Due in this period"}</Text><Text style={styles.amount}>{wholeKr(upcoming.dueOre)}</Text>
+   <View style={styles.divider}/><Text style={styles.muted}>{upcoming.payday?"Bills and debts due":"Due in this period"}</Text><Text style={styles.amount}>{wholeKr(upcoming.dueOre)}</Text>
    <Text style={styles.muted}>{upcoming.payday?"by "+shortDate(upcoming.payday):"through "+shortDate(monthBounds(today.slice(0,7)).end)}</Text>
    {upcoming.awaitingOre>0&&<Text style={styles.muted}>incl. {kr(upcoming.awaitingOre)} waiting for a letter</Text>}
+   {upcoming.pendingDateOre>0&&<Text style={styles.muted}>{kr(upcoming.pendingDateOre)} waiting, date not set</Text>}
    {upcoming.unknownDue&&<Text style={styles.muted}>Some amounts not known yet</Text>}
    <View style={styles.divider}/>{totals.settledPaidOre===0&&next?<><Text style={styles.muted}>Next payment</Text><Text style={styles.amount}>{next.amountOre===null?paymentAmount(null):wholeKr(next.amountOre)}</Text><Text style={styles.muted}>{upcomingText(next)}</Text></>:<><Text style={styles.muted}>Paid so far</Text><Text style={styles.amount}>{wholeKr(totals.settledPaidOre)}</Text></>}
   </Card>

@@ -101,3 +101,23 @@ describe("accountant-authored assumptions",()=>{
    expect(result.assumptionScenarios.every(s=>s.minInflowOre===0&&s.minProjectedOre===16000)).toBe(true);
  });
 });
+
+describe("v2.11 income ranges, overrides and confirmed invoices",()=>{
+ it("uses the low end as baseline and honours first payment plus month overrides",()=>{
+   const ranged:IncomeSource={...income,amount_ore:16456,max_amount_ore:18404,first_payment_on:"2026-09-05",expected_date:null,pay_day:25};
+   expect(buildForecast({...input,income:[ranged]},today,2).map(r=>[r.incomeOre,r.incomeUpsideOre,r.items.find(i=>i.source==="income")?.date])).toEqual([[0,0,undefined],[16456,1948,"2026-09-05"]]);
+   const overridden=buildForecast({...input,income:[ranged],incomeOverrides:[{id:"o1",user_id:owned.user_id,income_source_id:ranged.id,occurrence_month:"2026-09",occurrence_date:null,amount_ore:3910,max_amount_ore:null,uncertain:false,skip:false,note:"Hours not known",rationale:"Accountant override",created_by:"grok",created_at:at,updated_at:at}]},today,2);
+   expect(overridden[1]?.incomeOre).toBe(3910);
+   expect(nextPayday([ranged],"2026-08-20")).toBe("2026-09-05");
+ });
+ it("clears missing-invoice warnings after a confirmed no-invoice resolution",()=>{
+   const missing={...input,planning:{...evidence,obligations:[plan]}};
+   expect(buildDue(missing,today,30).warnings.some(w=>w.code==="missing_invoice")).toBe(true);
+   expect(buildDue({...missing,invoicePeriodResolutions:[{id:"r1",user_id:owned.user_id,period_start:"2026-07-15",period_end:"2026-08-14",resolution:"no_invoice",rationale:"Checked Klarna app",evidence_note:"No invoice issued",created_by:"grok",created_at:at,updated_at:at}]},today,30).warnings.some(w=>w.code==="missing_invoice")).toBe(false);
+ });
+ it("counts an awaiting-notice debt on the accountant payable-by date",()=>{
+   const waiting={id:"letter",user_id:owned.user_id,created_at:at,updated_at:at,creditor:"Synthetic collector",original_amount_ore:132000,remaining_balance_ore:132000,instalment_amount_ore:null,due_day:null,notes:null,next_payment_state:"awaiting_notice" as const,notice_expected_by:"2026-08-25"};
+   expect(buildDue({...input,debts:[waiting]},today,10).items.some(i=>i.id==="letter"&&i.dueDate==="2026-08-25"&&i.amountOre===132000)).toBe(true);
+   expect(buildDue({...input,debts:[waiting]},today,10).warnings.some(w=>w.code==="unknown_debt_date")).toBe(false);
+ });
+});

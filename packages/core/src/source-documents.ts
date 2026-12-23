@@ -112,6 +112,7 @@ export type CompletenessObligations={
  sources:readonly {obligation_id:string;source_document_id:string}[];
  settlements:readonly {obligation_id:string;transaction_id:string;amount_ore:number}[];
  undated_lines?:readonly {id:string;obligation_id:string;amount_ore:number}[];
+ resolutions?:readonly {period_start:string;period_end:string;resolution:string}[];
 };
 export type CompletenessDocument=Pick<DocumentMetadata,"id"|"provider_message_id"|"content_hash"|"sender"|"subject"|"received_at">;
 export function buildDocumentCompleteness(documents:readonly CompletenessDocument[],transactions:readonly CompletenessPayment[],accounts:readonly CompletenessAccount[],connections:readonly CompletenessConnection[],today:string,range:{from?:string;to?:string}={},structured?:CompletenessObligations){
@@ -143,9 +144,12 @@ export function buildDocumentCompleteness(documents:readonly CompletenessDocumen
   const invoices=structured?.obligations.filter(o=>o.kind==="klarna_monthly_invoice")??[];
   const latestPeriod=invoices.map(o=>o.period_end??"").sort().at(-1)??"";
   const cutoff=latestPeriod>=today?new Date(Date.parse(latestPeriod+"T00:00:00Z")+86400000).toISOString().slice(0,10):today;
+  const resolutions=structured?.resolutions??[];
   const periods=klarnaSeInvoicePeriodsBetween(from,to,cutoff).map(p=>{
     const invoice=invoices.find(o=>o.period_start===p.period_start&&o.period_end===p.period_end);
-    return invoice?{...p,status:"present" as const,obligation_id:invoice.id}:p;
+    if(invoice)return {...p,status:"present" as const,obligation_id:invoice.id};
+    const confirmed=resolutions.find(r=>r.resolution==="no_invoice"&&r.period_start===p.period_start&&r.period_end===p.period_end);
+    return confirmed?{...p,status:"confirmed_no_invoice" as const}:p;
   });
   const unexplained=primary.filter(inRange).map(payment),possibles=possible.filter(inRange).map(payment);
   const cited=new Map(structured?.sources.map(s=>[s.source_document_id,s.obligation_id])??[]);

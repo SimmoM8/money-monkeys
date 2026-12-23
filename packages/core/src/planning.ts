@@ -1,5 +1,5 @@
 import type { ForecastAssumption } from "./assumptions";
-import type { DebtPayment, DebtItem, BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction } from "./database";
+import type { DebtPayment, DebtItem, BankAccount, BankConnection, CurrentBalance, IncomeSource, Transaction, IncomeOccurrenceOverride, InvoicePeriodResolution } from "./database";
 import type { Obligation, ObligationSettlement } from "./obligations";
 import { buildDocumentCompleteness, type CompletenessDocument } from "./source-documents";
 import { monthBounds, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from "./dates";
@@ -9,45 +9,83 @@ export type PlanningEvidence={
   obligations:readonly Pick<Obligation,"id"|"kind"|"status"|"period_start"|"period_end"|"charge_date"|"total_ore"|"instalment_amount_ore">[];
   settlements:readonly Pick<ObligationSettlement,"obligation_id"|"transaction_id"|"amount_ore">[];
   documents:readonly CompletenessDocument[];
+  invoicePeriodResolutions?:readonly Pick<InvoicePeriodResolution,"period_start"|"period_end"|"resolution">[];
   accounts:readonly Pick<BankAccount,"id"|"connection_id"|"active"|"include_balance"|"currency"|"last_balance_ore"|"balance_at"|"merged_into_account_id">[];
   connections:readonly Pick<BankConnection,"id"|"aspsp_name"|"aspsp_country"|"status"|"disconnected_at"|"valid_until">[];
 };
-export type PlanningInput={debtPayments?:readonly DebtPayment[];debtItems?:readonly DebtItem[];planning?:PlanningEvidence;transactions?:readonly Transaction[];assumptions?:readonly ForecastAssumption[]};
+export type PlanningInput={debtPayments?:readonly DebtPayment[];debtItems?:readonly DebtItem[];planning?:PlanningEvidence;transactions?:readonly Transaction[];assumptions?:readonly ForecastAssumption[];incomeOverrides?:readonly IncomeOccurrenceOverride[];invoicePeriodResolutions?:readonly InvoicePeriodResolution[];workspacePlans?:readonly Record<string,unknown>[]};
+export type IncomeOccurrence={date:string;amountOre:number;maxOre:number;uncertain:boolean;note:string|null};
 export type PlanningWarning={code:string;message:string;obligationId?:string;periodStart?:string;periodEnd?:string;unknownAmountDue?:true;remainingOre?:number};
 export type PlannedObligationDue={source:"obligation";id:string;name:string;dueDate:string;amountOre:number;overdue:boolean;dueDateEstimated?:true};
 
-export function incomeDateForMonth(source:IncomeSource,month:string):string|null {
-  if(!source.active)return null;
-  const expected=source.expected_date??null;
-  if(expected)requireDate(expected);
-  if(source.frequency==="once")return expected?.slice(0,7)===month?expected:null;
-  if(expected&&month<expected.slice(0,7))return null;
-  if(expected&&month===expected.slice(0,7))return expected;
-  if(!Number.isInteger(source.pay_day)||source.pay_day<1||source.pay_day>31)throw new Error("Day must be 1–31.");
-  return month+"-"+String(Math.min(source.pay_day,Number(monthBounds(month).end.slice(8)))).padStart(2,"0");
+function firstPaymentDate(source:IncomeSource):string|null {
+  const first=source.first_payment_on??source.expected_date??null;
+  if(first)requireDate(first);
+  return first;
 }
-export function nextIncomeDate(source:IncomeSource,today:string):string|null {
+function overrideFor(source:IncomeSource,month:string,overrides:readonly IncomeOccurrenceOverride[]=[]){
+  return overrides.find(row=>row.income_source_id===source.id&&row.occurrence_month===month)??null;
+}
+export function incomeOccurrenceForMonth(source:IncomeSource,month:string,overrides:readonly IncomeOccurrenceOverride[]=[]):IncomeOccurrence|null {
+  if(!source.active)return null;
+  const override=overrideFor(source,month,overrides);
+  if(override?.skip)return null;
+  const expected=firstPaymentDate(source);
+  let date:string|null=null;
+  if(source.frequency==="once")date=expected?.slice(0,7)===month?expected:null;
+  else {
+    if(expected&&month<expected.slice(0,7))date=null;
+    else if(override?.occurrence_date)date=requireDate(override.occurrence_date);
+    else if(expected&&month===expected.slice(0,7))date=expected;
+    else {
+      if(!Number.isInteger(source.pay_day)||source.pay_day<1||source.pay_day>31)throw new Error("Day must be 1–31.");
+      date=month+"-"+String(Math.min(source.pay_day,Number(monthBounds(month).end.slice(8)))).padStart(2,"0");
+    }
+  }
+  if(!date)return null;
+  const amountOre=override?.amount_ore??source.amount_ore;
+  const maxOre=override?.max_amount_ore??source.max_amount_ore??amountOre;
+  if(!Number.isSafeInteger(amountOre)||amountOre<1||!Number.isSafeInteger(maxOre)||maxOre<amountOre)throw new Error("Invalid monetary amount.");
+  return {date,amountOre,maxOre,uncertain:override?override.uncertain:!!source.uncertain,note:override?.note??null};
+}
+export function incomeDateForMonth(source:IncomeSource,month:string,overrides:readonly IncomeOccurrenceOverride[]=[]):string|null {
+  return incomeOccurrenceForMonth(source,month,overrides)?.date??null;
+}
+export function nextIncomeOccurrence(source:IncomeSource,today:string,overrides:readonly IncomeOccurrenceOverride[]=[]):IncomeOccurrence|null {
   requireDate(today);
   if(!source.active)return null;
-  if(source.frequency==="once")return source.expected_date&&source.expected_date>=today?requireDate(source.expected_date):null;
+  if(source.frequency==="once"){
+    const occurrence=incomeOccurrenceForMonth(source,(source.first_payment_on??source.expected_date??today).slice(0,7),overrides);
+    return occurrence&&occurrence.date>=today?occurrence:null;
+  }
   let month=today.slice(0,7);
-  if(source.expected_date&&source.expected_date.slice(0,7)>month)month=source.expected_date.slice(0,7);
-  const date=incomeDateForMonth(source,month);
-  if(date&&date>=today)return date;
-  const next=shiftMonth(month,1);
-  if(next===month)return null;
-  return incomeDateForMonth(source,next);
+  const first=firstPaymentDate(source);
+  if(first&&first.slice(0,7)>month)month=first.slice(0,7);
+  for(let i=0;i<24;i++){
+    const occurrence=incomeOccurrenceForMonth(source,month,overrides);
+    if(occurrence&&occurrence.date>=today)return occurrence;
+    const next=shiftMonth(month,1);
+    if(next===month)return null;
+    month=next;
+  }
+  return null;
 }
-export function uncertainIncomeSources(income:readonly IncomeSource[],today:string){
-  return income.filter(s=>s.active&&s.uncertain).map(s=>({id:s.id,name:s.name,amountOre:s.amount_ore,expectedDate:nextIncomeDate(s,today)??s.expected_date??null}))
-    .sort((a,b)=>(a.expectedDate??"9999-12-31").localeCompare(b.expectedDate??"9999-12-31")||a.id.localeCompare(b.id));
+export function nextIncomeDate(source:IncomeSource,today:string,overrides:readonly IncomeOccurrenceOverride[]=[]):string|null {
+  return nextIncomeOccurrence(source,today,overrides)?.date??null;
+}
+export function uncertainIncomeSources(income:readonly IncomeSource[],today:string,overrides:readonly IncomeOccurrenceOverride[]=[]){
+  return income.filter(s=>s.active).flatMap(s=>{
+    const next=nextIncomeOccurrence(s,today,overrides);
+    if(!s.uncertain&&!next?.uncertain)return [];
+    return [{id:s.id,name:s.name,amountOre:next?.amountOre??s.amount_ore,expectedDate:next?.date??s.expected_date??null}];
+  }).sort((a,b)=>(a.expectedDate??"9999-12-31").localeCompare(b.expectedDate??"9999-12-31")||a.id.localeCompare(b.id));
 }
 export function missingInvoiceWarnings(input:PlanningInput,today:string):PlanningWarning[]{
   const p=input.planning;
   if(!p)return [];
   // The same pure completeness calculation used by the edge endpoint; no review writes.
   const report=buildDocumentCompleteness(p.documents,input.transactions??[],p.accounts,p.connections,today,{},{
-    obligations:p.obligations,sources:[],settlements:p.settlements
+    obligations:p.obligations,sources:[],settlements:p.settlements,resolutions:input.invoicePeriodResolutions??p.invoicePeriodResolutions??[]
   }).report;
   return report.expected_invoice_periods.filter(period=>period.status==="missing").map(period=>({
     code:"missing_invoice",message:"Missing Klarna invoice evidence: "+period.period_start+" – "+period.period_end+". Unknown amount due; verify before relying on available cash.",

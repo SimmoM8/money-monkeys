@@ -19,7 +19,7 @@ export default function Forecast() {
     {[...new Set(rows.flatMap(row=>row.warnings.map(w=>w.message)))].map(message=><Text key={message} style={styles.muted}>{message}</Text>)}
     {rows.map((row) => <Card key={row.month}>
       <Text style={styles.heading}>{row.month}</Text>
-      <Text style={styles.text}>Certain income: {formatSek(row.incomeOre)}</Text>
+      <Text style={styles.text}>Certain income: {formatSek(row.incomeOre)}{row.incomeUpsideOre>0?" · up to "+formatSek(row.incomeOre+row.incomeUpsideOre):""}</Text>
       <Text style={styles.text}>Uncertain income (excluded): {formatSek(row.uncertainIncomeOre)}</Text>
       <Text style={styles.text}>Recorded obligations: {formatSek(row.obligationsOre)}</Text>
       <Text style={styles.text}>Known outflows: {formatSek(row.expenseOre)}</Text>

@@ -36,7 +36,7 @@ export default function ForecastScreen({ snapshot, today, onManageIncome }: { sn
       <thead><tr>{["Month", "Certain income", "Uncertain (excluded)", "Known outflows", "Savings", "Cumulative savings"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{rows.map((row) => <tr key={row.month}>
         <th scope="row"><button className="secondary" aria-expanded={detail === row.month} onClick={() => setDetail(detail === row.month ? null : row.month)}>{row.month}</button></th>
-        <td>{formatSek(row.incomeOre)}</td><td>{formatSek(row.uncertainIncomeOre)}</td><td>{formatSek(row.expenseOre)}</td><td>{formatSek(row.savingsOre)}</td><td>{formatSek(row.cumulativeSavingsOre)}</td>
+        <td>{formatSek(row.incomeOre)}{row.incomeUpsideOre>0?" · up to "+formatSek(row.incomeOre+row.incomeUpsideOre):""}</td><td>{formatSek(row.uncertainIncomeOre)}</td><td>{formatSek(row.expenseOre)}</td><td>{formatSek(row.savingsOre)}</td><td>{formatSek(row.cumulativeSavingsOre)}</td>
       </tr>)}</tbody>
     </table></div>
     {selected && <div><h3>{selected.month} accountant scenarios (projected savings)</h3>{selected.assumptionScenarios.map(a=><p key={a.confidence}>{a.confidence}: {formatSek(a.minProjectedOre!)} – {formatSek(a.maxProjectedOre!)}</p>)}{selected.assumptions.map(a=><p key={a.assumption_id}>{a.expected_date} · {a.name} · {a.direction} · {a.confidence} · {formatSek(a.min_amount_ore)} – {formatSek(a.max_amount_ore)}</p>)}<h3>{selected.month} planned items</h3><div className="record-list">{selected.items.map((item) => <article className="record" key={item.source + ":" + item.id + ":" + item.date}>

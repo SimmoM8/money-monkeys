@@ -47,6 +47,9 @@ describe("source document commands",()=>{
  });
  it("validates monthly and calendar-date ranges separately",()=>{
    expect(parseV2(["documents","completeness","--from","2026-08","--to","2026-12"])).toEqual({kind:"documents-completeness",from:"2026-08",to:"2026-12"});
+   expect(parseV2(["documents","confirm-no-invoice","--period-start","2026-10-15","--period-end","2026-11-14","--rationale","Checked the app"])).toEqual({kind:"documents-confirm-no-invoice",periodStart:"2026-10-15",periodEnd:"2026-11-14",rationale:"Checked the app"});
+   expect(parseV2(["income","override","--id",id,"--month","2027-01","--amount","3910","--rationale","Hours unknown"])).toMatchObject({kind:"income-override",id,month:"2027-01",amountOre:391000,rationale:"Hours unknown"});
+   expect(parseV2(["income","overrides"])).toEqual({kind:"income-overrides"});
    for(const args of [["list","--from","2026-02-29"],["list","--from","2026-08"],["list","--from","2026-12-01","--to","2026-11-01"],["completeness","--from","2026-13"],["completeness","--from","2026-12-01"],["completeness","--from","2026-12","--to","2026-11"],["completeness","--uninterpreted"]])expect(()=>parseV2(["documents",...args])).toThrow();
  });
  it("does not allow source bodies through generic query or export surfaces",()=>{

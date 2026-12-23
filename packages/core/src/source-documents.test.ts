@@ -89,3 +89,15 @@ describe("undated spend completeness",()=>{
    expect(plan.report.undated_obligation_lines).toEqual([{id:"undated",obligation_id:"plan",amount_ore:1234}]);
  });
 });
+
+describe("confirmed no-invoice periods",()=>{
+ it("treats an accountant no-invoice resolution as closed evidence",()=>{
+   const plan=buildDocumentCompleteness([],[],[],[],"2026-12-01",{from:"2026-11"},{
+     obligations:[],sources:[],settlements:[],
+     resolutions:[{period_start:"2026-10-15",period_end:"2026-11-14",resolution:"no_invoice"}]
+   });
+   expect(plan.report.expected_invoice_periods).toEqual([{period_start:"2026-10-15",period_end:"2026-11-14",status:"confirmed_no_invoice"}]);
+   expect(plan.report.counts.missing_periods).toBe(0);
+   expect(plan.reviews.filter(r=>r.type==="missing_klarna_invoice")).toHaveLength(0);
+ });
+});

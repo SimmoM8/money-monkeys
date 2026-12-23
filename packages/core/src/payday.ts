@@ -5,7 +5,8 @@ import { addDays, occurrenceInMonth, requireDate, shiftMonth, swedenToday } from
 import { parseBalance } from "./catalog";
 import { debtSchedule,debtScheduleWarnings,debtSourceReplaced } from "./debt-schedule";
 import { checkedAdd, sekInput } from "./money";
-import { missingInvoiceWarnings, nextIncomeDate, plannedObligations, planningBalance, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
+import { missingInvoiceWarnings, nextIncomeDate, nextIncomeOccurrence, plannedObligations, planningBalance, uncertainIncomeSources, type PlanningInput, type PlanningWarning } from "./planning";
+import { overlapWarning } from "./commitment-overlap";
 
 export const DEFAULT_DUE_DAYS = 3;
 export const MAX_DUE_DAYS = 366;
@@ -41,13 +42,13 @@ export function requireDueDays(days: number): number {
   return days;
 }
 
-export function nextPayday(income: readonly IncomeSource[], today: string): string | null {
+export function nextPayday(income: readonly IncomeSource[], today: string, overrides: readonly import("./database").IncomeOccurrenceOverride[] = []): string | null {
   requireDate(today);
   let earliest: string | null = null;
   for (const source of income) {
-    if(source.uncertain)continue;
-    const date=nextIncomeDate(source,today);
-    if(date&&(earliest===null||date<earliest))earliest=date;
+    const next=nextIncomeOccurrence(source,today,overrides);
+    if(!next||next.uncertain)continue;
+    if(earliest===null||next.date<earliest)earliest=next.date;
   }
   return earliest;
 }
@@ -80,7 +81,7 @@ export function dueThrough(input: PaydayInput, today: string, through: string): 
       month = next;
     }
   }
-  for (const debt of input.debts) if(!debtSourceReplaced(input,"debt",debt.id))items.push(...debtSchedule(debt,through,today,input.debtPayments??[]));
+  for (const debt of input.debts) if(!debtSourceReplaced(input,"debt",debt.id))items.push(...debtSchedule(debt,through,today,input.debtPayments??[]).map(item=>({...item,source:"debt" as const})));
   items.push(...plannedObligations(input,today,through).items.filter(o=>!debtSourceReplaced(input,"obligation",o.id)));
   return items.sort((a,b) => a.dueDate.localeCompare(b.dueDate) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
 }
@@ -98,7 +99,7 @@ export function buildDue(input: PaydayInput, today: string, days = DEFAULT_DUE_D
 export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend {
   const plan=assumptionPlan(input,today);
   const certainAssumptions=plan.rows.filter(a=>a.direction==="inflow"&&a.confidence==="certain"&&a.min_amount_ore>0);
-  const payday=[nextPayday(input.income,today),...certainAssumptions.map(a=>a.expected_date)].filter((d):d is string=>d!==null).sort()[0]??null;
+  const payday=[nextPayday(input.income,today,input.incomeOverrides??[]),...certainAssumptions.map(a=>a.expected_date)].filter((d):d is string=>d!==null).sort()[0]??null;
   const balance=planningBalance(input,today);
   const balanceDate=balance?.bank_balance_at??balance?.as_of;
   const balanceNeedsReview=balance!==null&&(
@@ -106,9 +107,10 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
     input.transactions.some(row=>(balance.balance_source!=="bank"||!row.bank_account_id)&&
       (Date.parse(row.updated_at)>Date.parse(balanceDate!)||Date.parse(row.created_at)>Date.parse(balanceDate!)))
   );
-  const uncertainIncome=uncertainIncomeSources(input.income,today);
+  const uncertainIncome=uncertainIncomeSources(input.income,today,input.incomeOverrides??[]);
   const warnings=[...missingInvoiceWarnings(input,today),...debtScheduleWarnings(input.debts),...plan.warnings];
-  if(input.planning?.obligations.some(o=>o.status==="open"||o.status==="partial")&&(input.debts.length||input.bills.length||input.subscriptions.length))warnings.push({code:"possible_overlap",message:"Manual bills, subscriptions or debts may overlap recorded obligations. Verify that each commitment is modelled only once."});
+  const overlap=overlapWarning(input);
+  if(overlap)warnings.push(overlap);
   if(!balance)warnings.push({code:"missing_balance",message:"No complete cash balance is available; sync selected bank accounts."});
   else if(balanceNeedsReview)warnings.push({code:"stale_balance",message:"Cash balance may be stale or incomplete; sync selected banks before relying on it."});
   if(balance&&balance.balance_source!=="bank"&&input.planning)warnings.push({code:"manual_balance",message:"Cash is a manual snapshot, not a verified bank aggregate."});
@@ -134,9 +136,16 @@ export function buildSafeToSpend(input: PaydayInput, today: string): SafeToSpend
   if(sameDayDueOre>0)warnings.push({code:"same_day_commitments",message:"Payments due on payday are shown separately and reserved for safe-to-spend; verify that income arrives before they are debited."});
   const dueOre=totalDue(items);
   const knownCashAfterCommitmentsOre=balance===null?null:checkedAdd(balance.amount_ore,-dueOre);
-  const scheduledIncome=input.income.filter(s=>!s.uncertain&&nextIncomeDate(s,today)===payday).reduce((sum,s)=>checkedAdd(sum,s.amount_ore),0);
+  const scheduledIncome=input.income.reduce((sum,s)=>{
+    const next=nextIncomeOccurrence(s,today,input.incomeOverrides??[]);
+    return next&&!next.uncertain&&next.date===payday?checkedAdd(sum,next.amountOre):sum;
+  },0);
+  const scheduledIncomeMax=input.income.reduce((sum,s)=>{
+    const next=nextIncomeOccurrence(s,today,input.incomeOverrides??[]);
+    return next&&!next.uncertain&&next.date===payday?checkedAdd(sum,next.maxOre):sum;
+  },0);
   const nextCertainIncomeOre=certainAssumptions.filter(a=>a.expected_date===payday).reduce((sum,a)=>checkedAdd(sum,a.min_amount_ore),scheduledIncome);
-  const nextCertainIncomeMaxOre=certainAssumptions.filter(a=>a.expected_date===payday).reduce((sum,a)=>checkedAdd(sum,a.max_amount_ore),scheduledIncome);
+  const nextCertainIncomeMaxOre=certainAssumptions.filter(a=>a.expected_date===payday).reduce((sum,a)=>checkedAdd(sum,a.max_amount_ore),scheduledIncomeMax);
   const assumptions=plan.rows.filter(a=>a.expected_date<=payday);
   // Payday inflows are not yet cash; include them in the payday disclosure but not the pre-receipt scenarios.
   const beforeReceipt=assumptions.filter(a=>a.direction==="outflow"||a.expected_date<payday);

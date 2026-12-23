@@ -134,4 +134,19 @@ describe("explicit decisions only",()=>{
    expect(result.dueMaxOre).toBe(500);
    expect(result.warnings.some(w=>w.includes("explicit scenario placement"))).toBe(true);
  });
+ it("puts a recorded income floor on the baseline and keeps only the upside optional",()=>{
+   const snapshot={...empty,balance:cash,assumptions:[assumption("csn",{name:"CSN synthetic",direction:"inflow",confidence:"likely",min_amount_ore:41140,max_amount_ore:45700,expected_date:"2026-02-20"})]};
+   const rules=workspaceJudgements(plan({assumptions:{csn:{scenario:"csn",rationale:"Recorded CSN range"}}}));
+   const result=workspaceForecast(snapshot,today,"2026-02-28",rules,EMPTY_WORKSPACE_EXTRAS,opts);
+   expect(result.paydayOre).toBe(41140);
+   expect(result.incomeUpsideOre).toBe(4560);
+   expect(result.points.some(p=>p.amountOre===41140)).toBe(true);
+ });
+ it("clears the overlap warning once every record has an explicit decision",()=>{
+   const snapshot={...empty,debts:[debt],bills:[bill],planning:evidence};
+   const undecided=workspaceCommitments(snapshot,today,"2026-02-28",workspaceJudgements(EMPTY_WORKSPACE_EXTRAS));
+   expect(undecided.warnings.some(w=>w.includes("still need an explicit decision"))).toBe(true);
+   const decided=workspaceCommitments(snapshot,today,"2026-02-28",workspaceJudgements(plan({commitments:{"bill:bill":{status:"firm",rationale:"Verified bill"},"debt:collector":{status:"firm",rationale:"Verified debt"},"obligation:invoice":{status:"firm",rationale:"Verified invoice"}}})));
+   expect(decided.warnings.some(w=>w.includes("may overlap")||w.includes("still need an explicit decision"))).toBe(false);
+ });
 });

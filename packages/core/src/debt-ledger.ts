@@ -41,7 +41,7 @@ function fromDebt(d:Debt,payments:DebtPayment[],debtItems:DebtItem[],judgements:
  if(!kind)flags.push("Debt kind needs review");
  const state=d.next_payment_state??null;
  const date=state==="scheduled"?d.next_payment_date??null:null;
- const amount=state==="scheduled"?Math.min(d.remaining_balance_ore,d.next_payment_ore??d.instalment_amount_ore??d.remaining_balance_ore):null;
+ const amount=state==="scheduled"||state==="awaiting_notice"?Math.min(d.remaining_balance_ore,d.next_payment_ore??d.instalment_amount_ore??d.remaining_balance_ore):null;
  if(state===null||state==="scheduled"&&!date)flags.push("Next payment needs review");
  if(kind==="loan"&&d.interest_rate_bps==null)flags.push("Interest needs review");
  if(status==="needs_review")flags.push("Debt status needs review");
