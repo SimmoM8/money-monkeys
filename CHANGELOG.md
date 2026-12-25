@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.13.0 — 12-month rolling balance & Expected vs. Actual
+
+- Forecast sub-tabs: Detailed 1–6 months, 12-month balance, and Expected vs. Actual (strictly no tables).
+- 12-month balance: interactive rolling account balance diagram (Start balance, +In, −Out, Net, End balance rolling forward month to month) backed by explicit accountant-recorded monthly plans, with clickable month rows and drill-down card.
+- Expected vs. Actual: interactive paired visual diagram comparing locked monthly baseline snapshots against booked reviewed actuals, highlighting Saved/Surplus vs. Shortfall/Loss with interactive drill-down.
+- Additive Supabase migration (20261225010000_v2_13_forecast_12m.sql) adding public.forecast_monthly_plans and public.forecast_monthly_snapshots with owner RLS and RPCs, plus mm forecast-plan and mm forecast-snapshot CLI commands.
+
 ## 2.12.0 — Forecast 1–6M, Spending split & Accountant's note redesign
 
 - Forecast: 1–6 month horizon pill selector (1M–6M), hover tooltips showing actual income/outgoing movement deltas (and per-item breakdowns on multi-movement days) alongside resulting balance, restrained chart reference key, colour-coded hero ending balance, and live dynamic What-If scenarios derived strictly from real recorded books (removing hardcoded dead "No recorded scenario" switches).

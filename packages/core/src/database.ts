@@ -107,6 +107,15 @@ export type InvoicePeriodResolution = Omit<CatalogOwned,"metadata"> & {
   period_start:string; period_end:string; resolution:"no_invoice"; rationale:string;
   evidence_note:string|null; created_by:"grok"|"user"; author_label?:string|null;
 };
+export type ForecastMonthlyPlan = Omit<CatalogOwned,"metadata"> & {
+  year_month:string; expected_in_ore:AmountOre; expected_out_ore:AmountOre;
+  breakdown:Metadata|null; note:string|null; rationale:string; created_by:"grok"|"user"; author_label?:string|null;
+};
+export type ForecastMonthlySnapshot = Omit<CatalogOwned,"metadata"> & {
+  year_month:string; expected_in_ore:AmountOre; expected_out_ore:AmountOre; expected_net_ore:AmountOre;
+  expected_start_balance_ore:AmountOre|null; expected_end_balance_ore:AmountOre|null;
+  locked_at:Timestamp; note:string|null; rationale:string; created_by:"grok"|"user"; author_label?:string|null;
+};
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
 export type IncomeSourceInsert = CatalogInsert<IncomeSource>;
@@ -149,6 +158,8 @@ export type Database = {
       forecast_assumptions: {Row:ForecastAssumption;Insert:never;Update:never;Relationships:[]};
       income_occurrence_overrides: {Row:IncomeOccurrenceOverride;Insert:never;Update:never;Relationships:[]};
       invoice_period_resolutions: {Row:InvoicePeriodResolution;Insert:never;Update:never;Relationships:[]};
+      forecast_monthly_plans: {Row:ForecastMonthlyPlan;Insert:never;Update:never;Relationships:[]};
+      forecast_monthly_snapshots: {Row:ForecastMonthlySnapshot;Insert:never;Update:never;Relationships:[]};
       accountant_changes: {Row:AccountantChange;Insert:never;Update:never;Relationships:[]};
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
       obligation_revisions: {Row:ObligationRevision;Insert:never;Update:never;Relationships:[]};
@@ -197,6 +208,10 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      upsert_forecast_monthly_plan:{Args:{p_row:Json};Returns:Json};
+      delete_forecast_monthly_plan:{Args:{p_year_month:string;p_rationale:string};Returns:Json};
+      upsert_forecast_monthly_snapshot:{Args:{p_row:Json};Returns:Json};
+      delete_forecast_monthly_snapshot:{Args:{p_year_month:string;p_rationale:string};Returns:Json};
       upsert_income_occurrence_override:{Args:{p_row:Json};Returns:Json};
       clear_income_occurrence_override:{Args:{p_income_source_id:string;p_occurrence_month:string;p_rationale:string};Returns:Json};
       confirm_no_klarna_invoice:{Args:{p_period_start:string;p_period_end:string;p_rationale:string;p_evidence_note?:string|null};Returns:Json};
