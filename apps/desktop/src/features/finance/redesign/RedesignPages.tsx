@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, buildRolling12MonthBalance, buildExpectedVsActual, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
 import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart, RollingBalanceChart, ExpectedVsActualChart } from "./charts";
+import { BudgetingPage, SavingsPage } from "./SavingsBudgetPages";
 import { Hero, Segmented, Stat, Stack, Timeline, Note, Warnings, DebtSummary, type Page, type Navigate } from "./parts";
 import { Editor } from "../CatalogScreen";
 import { kr, balanceText, paymentAmount, debtName, statusChip, rowTiming, nextText, upcomingText, interestText, paymentProgress, debtGroups, paidEntries, itemType, paymentType, breakdown } from "../../../../../shared/debt-presentation";
@@ -1050,5 +1051,5 @@ function Debts({snapshot,today,extras,judgements,onManage,repository,busy,run}:V
 export default function RedesignPages(props:Props){
  const judgements=useMemo(()=>workspaceJudgements(props.extras,props.today.slice(0,7)),[props.extras,props.today]);
  const viewProps={...props,judgements};
- return <div className="rd-view">{props.page==="home"?<Home {...viewProps}/>:props.page==="spending"?<Spending {...viewProps}/>:props.page==="forecast"?<Forecast {...viewProps}/>:<Debts {...viewProps}/>}</div>;
+ return <div className="rd-view">{props.page==="home"?<Home {...viewProps}/>:props.page==="spending"?<Spending {...viewProps}/>:props.page==="forecast"?<Forecast {...viewProps}/>:props.page==="savings"?<SavingsPage {...props}/>:props.page==="budget"?<BudgetingPage {...props}/>:<Debts {...viewProps}/>}</div>;
 }

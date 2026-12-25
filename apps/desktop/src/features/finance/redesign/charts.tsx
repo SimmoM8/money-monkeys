@@ -9,6 +9,7 @@ import {
   type ExpectedVsActualSummary,
   type Rolling12MonthBalance,
   type WorkspaceForecast,
+  type SavingsTrajectoryPoint,
   type workspaceSpending,
 } from "@money-monkeys/core";
 
@@ -805,4 +806,61 @@ export function ExpectedVsActualChart({
       </div>
     </>
   );
+}
+
+export function SavingsTrajectoryChart({ points, targetOre }: { points: readonly SavingsTrajectoryPoint[]; targetOre: number }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  if (points.length < 2) return null;
+  const W = 720, H = 200, L = 14, R = 14, T = 26, B = 28;
+  const maxVal = Math.max(100000, targetOre, ...points.map((p) => p.cumulativeSavedOre)) * 1.12;
+  const x = (i: number) => L + (i / (points.length - 1)) * (W - L - R);
+  const y = (v: number) => T + (1 - Math.max(0, v) / maxVal) * (H - T - B);
+  const lineD = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.cumulativeSavedOre).toFixed(1)}`).join(" ");
+  const areaD = `${lineD} L${x(points.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`;
+  const active = hoverIdx !== null ? points[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? x(hoverIdx) : 0;
+  const pctLeft = Math.max(12, Math.min(88, (activeX / W) * 100));
+  const step = Math.max(1, Math.floor(points.length / 6));
+  const mLbl = (ym: string) => monthLabel(ym, "short") + " " + ym.slice(2, 4);
+
+  return <div className="rd-chart" onMouseLeave={() => setHoverIdx(null)}>
+    <div className="rd-chart-stage">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Projected savings trajectory">
+        <defs><linearGradient id="rd-sav-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#0f8a5f" stopOpacity=".16" /><stop offset="100%" stopColor="#0f8a5f" stopOpacity="0" /></linearGradient></defs>
+        {[0.25, 0.5, 0.75, 1].map((f) => {
+          const gy = T + (1 - f) * (H - T - B);
+          return <line key={f} x1={L} x2={W - R} y1={gy} y2={gy} stroke="#e7eaef" strokeDasharray="3 4" />;
+        })}
+        {targetOre > 0 && targetOre <= maxVal && <g>
+          <line x1={L} x2={W - R} y1={y(targetOre)} y2={y(targetOre)} stroke="#1f2f8f" strokeWidth="1.2" strokeDasharray="5 4" opacity=".65" />
+          <text x={W - R} y={y(targetOre) - 5} textAnchor="end" fontSize="10.5" fill="#1f2f8f" fontWeight="600">All active targets ({whole(targetOre)})</text>
+        </g>}
+        <path d={areaD} fill="url(#rd-sav-fill)" />
+        <path d={lineD} fill="none" stroke="#0f8a5f" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        {points.map((p, i) => {
+          const cx = x(i), cy = y(p.cumulativeSavedOre);
+          const hasMilestone = p.milestones.length > 0;
+          const isHover = hoverIdx === i;
+          return <g key={p.yearMonth}>
+            {hasMilestone && <>
+              <line x1={cx} x2={cx} y1={T} y2={H - B} stroke="#1f2f8f" strokeWidth="1" strokeDasharray="2 3" opacity=".45" />
+              <circle cx={cx} cy={cy} r={isHover ? 6.5 : 5} fill="#1f2f8f" stroke="#fff" strokeWidth="2" />
+            </>}
+            {!hasMilestone && isHover && <circle cx={cx} cy={cy} r="4.5" fill="#0f8a5f" stroke="#fff" strokeWidth="2" />}
+            {(i === 0 || i === points.length - 1 || i % step === 0) && <text x={cx} y={H - 8} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"} fontSize="11" fill="#7c8594">{mLbl(p.yearMonth)}</text>}
+            <rect x={Math.max(0, cx - (W - L - R) / (points.length * 2))} y={T} width={(W - L - R) / points.length} height={H - T - B} fill="transparent" onMouseEnter={() => setHoverIdx(i)} onFocus={() => setHoverIdx(i)} tabIndex={0} aria-label={`${mLbl(p.yearMonth)}: ${whole(p.cumulativeSavedOre)}`} />
+          </g>;
+        })}
+      </svg>
+      {active && <div className="rd-tooltip" style={{ left: `${pctLeft}%` }}>
+        <strong>{mLbl(active.yearMonth)}</strong>
+        <div className="rd-tt-bal">{whole(active.cumulativeSavedOre)} projected</div>
+        {active.milestones.length > 0 && <div className="rd-tt-items">{active.milestones.map((m) => <span key={m.id}>★ Hits {m.name}</span>)}</div>}
+      </div>}
+    </div>
+    <div className="rd-legend" aria-label="Chart reference">
+      <span><i style={{ background: "#0f8a5f" }} />Cumulative savings</span>
+      <span><i style={{ background: "#1f2f8f" }} />Goal milestone reached</span>
+    </div>
+  </div>;
 }
