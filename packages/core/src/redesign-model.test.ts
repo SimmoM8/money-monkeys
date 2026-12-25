@@ -1,5 +1,6 @@
 import { describe,expect,it } from "vitest";
 import { workspaceJudgements,workspaceNote,workspaceCommitments,workspaceForecast,workspaceSpending,runningBalance,payoffSelection,EMPTY_WORKSPACE_EXTRAS,type WorkspaceExtras,type WorkspaceEvent } from "./redesign-model";
+import { applyForecastWhatIfs, buildForecastWhatIfs, everydayDailyPace, groupInScope } from "./redesign-model";
 import type { FinanceSnapshot } from "./finance-repository";
 import type { Bill,Debt,Transaction,IncomeSource } from "./database";
 import type { ForecastAssumption } from "./assumptions";
@@ -149,4 +150,76 @@ describe("explicit decisions only",()=>{
    const decided=workspaceCommitments(snapshot,today,"2026-02-28",workspaceJudgements(plan({commitments:{"bill:bill":{status:"firm",rationale:"Verified bill"},"debt:collector":{status:"firm",rationale:"Verified debt"},"obligation:invoice":{status:"firm",rationale:"Verified invoice"}}})));
    expect(decided.warnings.some(w=>w.includes("may overlap")||w.includes("still need an explicit decision"))).toBe(false);
  });
+});
+
+describe("v2.12 spending & dynamic forecast what-ifs", () => {
+  it("merges debt category and debt-repayments into one Debt repayments row without breaking other categories", () => {
+    const t1 = { ...owned, id: "t-debt-1", description: "Coeo", counterparty: "Coeo", amount_ore: 154000, direction: "expense" as const, category: "debt", transaction_date: "2026-02-10", bill_id: null, occurrence_date: null, notes: null, bank_account_id: null, external_id: null, booking_status: "BOOK" as const, raw_description: null, category_source: null, needs_review: false, metadata: null, accounting_role: "debt_repayment" as const, accounting_role_source: "user" as const, reconciliation_pending: false, reconciliation_link_id: null, liability_account_id: null };
+    const t2 = { ...t1, id: "t-debt-2", description: "Klarna plan", counterparty: "Klarna", amount_ore: 6867, accounting_role: "settlement" as const };
+    const t3 = { ...t1, id: "t-fee", description: "Late fee", counterparty: "Collector", amount_ore: 18000, category: "collection-fees", accounting_role: "spend" as const };
+    const snap = {
+      ...empty,
+      categories: [
+        { ...owned, id: "c1", key: "debt", name: "Debt payments", kind: "expense" as const, metadata: null },
+        { ...owned, id: "c2", key: "collection-fees", name: "Collection & late fees", kind: "expense" as const, metadata: null },
+      ],
+      transactions: [t1, t2, t3],
+    };
+    const rules = workspaceJudgements(plan({
+      groups: {
+        debt: { group: "Debt repayments", rationale: "Creditor payments" },
+        "collection-fees": { group: "Debt repayments", rationale: "Collector fees" },
+      },
+    }));
+    const spending = workspaceSpending(snap, "2026-02", rules);
+    expect(spending.cats.map((c) => ({ key: c.key, label: c.label, amountOre: c.amountOre, count: c.count }))).toEqual([
+      { key: "debt-repayments", label: "Debt repayments", amountOre: 160867, count: 2 },
+      { key: "collection-fees", label: "Collection & late fees", amountOre: 18000, count: 1 },
+    ]);
+  });
+
+  it("computes honest everyday daily pace and scope filtering deterministically", () => {
+    expect(groupInScope("Housing & bills", "fixed")).toBe(true);
+    expect(groupInScope("Subscriptions", "fixed")).toBe(true);
+    expect(groupInScope("Debt repayments", "fixed")).toBe(true);
+    expect(groupInScope("Everyday", "fixed")).toBe(false);
+    expect(groupInScope("Everyday", "everyday")).toBe(true);
+    expect(groupInScope("Needs review", "fixed")).toBe(false);
+    expect(groupInScope("Needs review", "everyday")).toBe(false);
+    const makeSpending = (everydayOre: number) => ({
+      ...workspaceSpending(empty, "2026-02", workspaceJudgements(EMPTY_WORKSPACE_EXTRAS)),
+      groups: [
+        { name: "Debt repayments" as const, amountOre: 0 },
+        { name: "Housing & bills" as const, amountOre: 500000 },
+        { name: "Subscriptions" as const, amountOre: 50000 },
+        { name: "Everyday" as const, amountOre: everydayOre },
+        { name: "Needs review" as const, amountOre: 0 },
+      ],
+    });
+    const pace = everydayDailyPace(makeSpending(273000), makeSpending(744000), 10, 30);
+    expect(pace).toEqual({ everydayOre: 273000, prevEverydayOre: 744000, dailyOre: 27300, prevDailyOre: 24800, changePct: 10 });
+  });
+
+  it("builds live what-if scenarios only from real records and recalculates forecast deterministically", () => {
+    const sub = { ...owned, id: "s1", name: "Streaming", amount_ore: 15000, billing_cycle: "monthly" as const, next_renewal: "2026-02-12", category: "subscriptions", status: "active" as const, metadata: null };
+    const inflow = assumption("a-csn", { name: "CSN back pay", direction: "inflow", expected_date: "2026-02-15", min_amount_ore: 1000000, max_amount_ore: 1000000, confidence: "certain" });
+    const outflow = assumption("a-mum", { name: "Mum loan repayment", direction: "outflow", expected_date: "2026-02-16", min_amount_ore: 500000, max_amount_ore: 500000, confidence: "certain" });
+    const snap = {
+      ...empty,
+      balance: { ...owned, id: "bal", amount_ore: 200000, as_of: today, notes: null, balance_source: "bank" as const, bank_balance_at: at, bank_balance_stale: false },
+      subscriptions: [sub],
+      assumptions: [inflow, outflow],
+    };
+    const rules = workspaceJudgements(EMPTY_WORKSPACE_EXTRAS);
+    const base = workspaceForecast(snap, today, "2026-02-28", rules, EMPTY_WORKSPACE_EXTRAS, opts);
+    const whatIfs = buildForecastWhatIfs(base);
+    expect(whatIfs.map((w) => w.id)).toEqual(["defer:assumption:a-csn", "pause:subscriptions", "defer:assumption:a-mum"]);
+    const paused = applyForecastWhatIfs(base, whatIfs, new Set(["pause:subscriptions"]));
+    expect(paused.endDeltaOre).toBe(15000);
+    expect(paused.endOre).toBe((base.endOre ?? 0) + 15000);
+    const deferred = applyForecastWhatIfs(base, whatIfs, new Set(["defer:assumption:a-mum"]));
+    expect(deferred.endDeltaOre).toBe(500000);
+    const delayed = applyForecastWhatIfs(base, whatIfs, new Set(["defer:assumption:a-csn"]));
+    expect(delayed.endDeltaOre).toBe(-1000000);
+  });
 });

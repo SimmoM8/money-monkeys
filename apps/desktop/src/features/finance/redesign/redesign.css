@@ -121,3 +121,87 @@
  .rd-debts .rd-listhead b{overflow-wrap:anywhere;text-align:right;}
  .rd-debts .rd-edit-sheet{padding:12px;}
 }
+
+/* v2.12.0 — Forecast rich tooltip, reference key, live What-If, redesigned Accountant's note, Spending Fixed vs. Everyday split */
+.rd-tip-rich{min-width:210px;max-width:290px;white-space:normal;padding:10px 13px;line-height:1.4;}
+.rd-tip-rich>b{margin-bottom:6px;font-size:12px;color:#fff;}
+.rd-tip-items{display:grid;gap:3px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #ffffff22;}
+.rd-tip-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:11.5px;color:#d6dae4;}
+.rd-tip-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rd-tip-row em{font-style:normal;font-weight:600;white-space:nowrap;color:#fff;}
+.rd-tip-row em.rd-tip-pos{color:#5fdba7;}
+.rd-tip-row em.rd-tip-neg{color:#ff8f85;}
+.rd-tip-delta{padding-top:2px;}
+.rd-tip-bal{padding-top:4px;margin-top:4px;border-top:1px solid #ffffff22;color:#b8bfce;}
+.rd-tip-more{display:block;font-size:11px;color:#9aa2b4;margin-top:2px;}
+
+.rd-legend-key{gap:14px 18px;margin-top:10px;font-size:11.5px;color:var(--rd-muted);}
+.rd-legend-key span{gap:6px;}
+.rd-legend-key i{display:inline-block;flex-shrink:0;}
+.rd-legend-key .rd-key-line{width:16px;height:2.5px;border-radius:2px;background:#0f1115;}
+.rd-legend-key .rd-key-dot{width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid #0f1115;box-sizing:border-box;}
+.rd-legend-key .rd-key-income{background:#0f8a5f;border-color:#0f8a5f;}
+.rd-legend-key .rd-key-out{background:#fff;border-color:#0f1115;}
+.rd-legend-key .rd-key-neg{background:#fff;border-color:#d23f31;}
+.rd-legend-key .rd-key-payday{width:0;height:11px;border-left:1.5px dashed #9aa2b4;background:none;border-radius:0;}
+.rd-legend-key .rd-key-zero{width:14px;height:0;border-top:1.5px dashed #b4bac6;background:none;border-radius:0;}
+
+.rd-whatif-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:9px 13px;border-radius:10px;background:var(--rd-soft);border:1px solid var(--rd-line);font-size:12.5px;color:var(--rd-secondary);}
+.rd-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.rd-view .rd-switch-row{cursor:pointer;transition:background .12s ease;}
+.rd-view .rd-switch-row:hover{background:#fafbfc;}
+.rd-view .rd-switch-row.is-on>span:first-child{color:var(--rd-ink);font-weight:500;}
+
+/* Accountant's note — clean Markdown hierarchy */
+.rd-note{border:1px solid var(--rd-line);border-radius:12px;background:#fafbfc;margin-top:26px;padding:16px 17px;}
+.rd-note-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+.rd-note-badge{font-size:11px;font-weight:500;color:var(--rd-secondary);background:#fff;border:1px solid var(--rd-line);padding:2px 8px;border-radius:99px;}
+.rd-note-body{max-width:65ch;color:var(--rd-secondary);font-size:13px;line-height:1.58;}
+.rd-note-body.is-collapsed{position:relative;}
+.rd-note-md{display:grid;gap:8px;}
+.rd-note-h2{margin:2px 0 0;font-size:13.5px;font-weight:600;color:var(--rd-ink);line-height:1.35;}
+.rd-note-h3{margin:2px 0 0;font-size:12.5px;font-weight:600;color:var(--rd-ink);line-height:1.35;}
+.rd-note-p{margin:0!important;font-size:13px!important;line-height:1.58!important;white-space:normal!important;color:var(--rd-secondary);}
+.rd-note-list{margin:0;padding-left:16px;display:grid;gap:6px;list-style:disc;}
+.rd-note-ordered{list-style:decimal;padding-left:18px;}
+.rd-note-list li{padding-left:2px;color:var(--rd-secondary);line-height:1.52;overflow-wrap:anywhere;}
+.rd-note-list li::marker{color:var(--rd-muted);}
+.rd-note-lead,.rd-note-md strong{color:var(--rd-ink);font-weight:600;}
+.rd-note-md code{font-size:12px;background:#eef0f3;padding:1px 5px;border-radius:4px;color:var(--rd-ink);}
+.rd-note-empty{margin:0!important;font-size:13px!important;color:var(--rd-muted);}
+.rd-note-toggle{margin-top:10px!important;display:inline-block;font-size:12.5px;font-weight:500;}
+.rd-note-meta{border-top:1px solid var(--rd-line);padding-top:10px;margin-top:12px;}
+
+/* Spending — Fixed vs. Everyday split */
+.rd-hero-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;}
+.rd-split-wrap{margin-top:22px;display:grid;gap:12px;}
+.rd-split-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--rd-soft);gap:2px;}
+.rd-split-fixed{background:#1f2f8f;border-radius:99px 0 0 99px;}
+.rd-split-everyday{background:#5b6fd6;border-radius:0 99px 99px 0;}
+.rd-split-review{background:#c6cef0;}
+.rd-split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.rd-split-card{border:1px solid var(--rd-line);border-radius:12px;padding:14px 16px;background:#fff;display:grid;gap:10px;align-content:start;transition:border-color .15s ease,background .15s ease;}
+.rd-split-card.active{border-color:var(--rd-ink);background:#fafbfc;}
+.rd-split-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+.rd-view .rd-split-title{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;text-align:left;cursor:pointer;}
+.rd-split-title>span{font-weight:600;font-size:13.5px;color:var(--rd-ink);}
+.rd-split-title>small{grid-column:2;font-size:11.5px;color:var(--rd-muted);}
+.rd-dot-fixed,.rd-dot-everyday{width:8px;height:8px;border-radius:50%;display:inline-block;}
+.rd-dot-fixed{background:#1f2f8f;}
+.rd-dot-everyday{background:#5b6fd6;}
+.rd-split-head>strong{font-size:16px;font-weight:600;white-space:nowrap;}
+.rd-split-rows{display:grid;gap:6px;}
+.rd-view .rd-split-row{display:grid;grid-template-columns:minmax(0,1fr) 64px auto;gap:10px;align-items:center;width:100%;padding:5px 6px;border-radius:7px;font-size:12.5px;color:var(--rd-secondary);text-align:left;cursor:pointer;}
+.rd-view .rd-split-row:hover{background:var(--rd-soft);}
+.rd-view .rd-split-row.selected{background:#eef0fa;color:var(--rd-ink);font-weight:500;}
+.rd-split-row>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rd-split-row>b{font-weight:500;color:var(--rd-ink);white-space:nowrap;text-align:right;}
+.rd-split-mini{height:5px;border-radius:99px;background:#eef0f3;overflow:hidden;display:block;}
+.rd-split-mini>i{display:block;height:100%;border-radius:99px;background:#1f2f8f;}
+.rd-split-mini-ev>i{background:#5b6fd6;}
+.rd-split-review-note{font-size:12px;color:var(--rd-muted);}
+.rd-view .rd-filter-pill{padding:4px 10px;border-radius:99px;background:var(--rd-ink);color:#fff;font-size:12px;font-weight:500;cursor:pointer;}
+.rd-view .rd-group-btn{width:100%;cursor:pointer;border-radius:6px;padding:6px 4px;transition:background .12s ease;}
+.rd-view .rd-group-btn:hover{background:var(--rd-soft);}
+.rd-view .rd-group-btn.selected{background:#eef0fa;}
+@media(max-width:760px){.rd-split-grid{grid-template-columns:1fr;}.rd-hero-controls{justify-content:flex-start;}}
