@@ -1,6 +1,6 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
-import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart } from "./charts";
+import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, buildRolling12MonthBalance, buildExpectedVsActual, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
+import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart, RollingBalanceChart, ExpectedVsActualChart } from "./charts";
 import { Hero, Segmented, Stat, Stack, Timeline, Note, Warnings, DebtSummary, type Page, type Navigate } from "./parts";
 import { Editor } from "../CatalogScreen";
 import { kr, balanceText, paymentAmount, debtName, statusChip, rowTiming, nextText, upcomingText, interestText, paymentProgress, debtGroups, paidEntries, itemType, paymentType, breakdown } from "../../../../../shared/debt-presentation";
@@ -462,7 +462,19 @@ const horizonOptions = [
 ] as const;
 type HorizonKey = (typeof horizonOptions)[number]["value"];
 
+const forecastTabOptions = [
+  { value: "detailed", label: "Detailed 1–6 months" },
+  { value: "12m", label: "12-month balance" },
+  { value: "actual", label: "Expected vs. Actual" },
+] as const;
+type ForecastTab = (typeof forecastTabOptions)[number]["value"];
+
 function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) {
+  const [tab, setTab] = useState<ForecastTab>(() => {
+    const t = hash().get("tab");
+    if (t === "12m" || t === "actual" || t === "detailed") return t;
+    return "detailed";
+  });
   const [horizon, setHorizon] = useState<HorizonKey>(() => {
     const r = hash().get("range");
     if (r === "1" || r === "2" || r === "3" || r === "4" || r === "5" || r === "6") return r;
@@ -487,6 +499,41 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
     return applyForecastWhatIfs(cmBase, cmWhatIfs, activeWhatIfs).endOre;
   }, [snapshot, today, judgements, extras, activeWhatIfs]);
 
+  const rolling12 = useMemo(
+    () =>
+      buildRolling12MonthBalance({
+        startMonth: today.slice(0, 7),
+        startBalanceOre: planningBalance(snapshot, today)?.amount_ore ?? null,
+        plans: snapshot.forecastMonthlyPlans ?? [],
+        monthCount: 12,
+      }),
+    [snapshot, today],
+  );
+  const [selected12m, setSelected12m] = useState<string | null>(null);
+  const active12mMonth =
+    rolling12.months.find((m) => m.yearMonth === selected12m) ??
+    rolling12.months.find((m) => m.recorded) ??
+    rolling12.months[0] ??
+    null;
+
+  const expectedActual = useMemo(
+    () =>
+      buildExpectedVsActual({
+        snapshot,
+        judgements,
+        currentMonth: today.slice(0, 7),
+        snapshots: snapshot.forecastMonthlySnapshots ?? [],
+        monthCount: 6,
+      }),
+    [snapshot, judgements, today],
+  );
+  const [selectedActual, setSelectedActual] = useState<string | null>(null);
+  const activeActualMonth =
+    expectedActual.months.find((m) => m.yearMonth === selectedActual) ??
+    [...expectedActual.months].reverse().find((m) => m.hasBaseline) ??
+    expectedActual.months.at(-1) ??
+    null;
+
   const end = data.endOre;
   const toggleWhatIf = (id: string) =>
     setActiveWhatIfs((prev) => {
@@ -496,9 +543,344 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
       return next;
     });
 
+  const subTabs = (
+    <div className="rd-subtabs-bar">
+      <Segmented value={tab} options={forecastTabOptions} onChange={setTab} label="Forecast view" />
+    </div>
+  );
+
+  if (tab === "12m") {
+    const maxFlow = Math.max(
+      100,
+      ...rolling12.months.flatMap((m) => [m.expectedInOre ?? 0, m.expectedOutOre ?? 0]),
+    );
+    const end12 = rolling12.endBalanceOre;
+    const lastYm = rolling12.months.at(-1)?.yearMonth ?? rolling12.startMonth;
+    return (
+      <div className="rd-main">
+        <section>
+          {subTabs}
+          <Hero kicker={"12-month rolling balance · " + monthLabel(rolling12.startMonth, "short") + " " + rolling12.startMonth.slice(0, 4) + " – " + monthLabel(lastYm, "short") + " " + lastYm.slice(0, 4)}>
+            {rolling12.recordedCount === 0 ? (
+              "No 12-month rolling plan recorded yet."
+            ) : end12 === null ? (
+              "Set a starting cash balance to roll the 12-month plan forward."
+            ) : end12 < 0 ? (
+              <>
+                After 12 months, balance rolls to <em className="rd-negative rd-nowrap">{whole(-end12)}</em> below zero.
+              </>
+            ) : (
+              <>
+                After 12 months, balance rolls to about <em className="rd-positive rd-nowrap">{whole(end12)}</em>.
+              </>
+            )}
+          </Hero>
+
+          {rolling12.missingCount > 0 && (
+            <p className="rd-review-flag">
+              {rolling12.recordedCount === 0
+                ? "Waiting for Accountant to record the 12-month plan via mm forecast-plan set. Unrecorded months are not fabricated."
+                : rolling12.missingCount + " of 12 months do not have a recorded plan yet and carry the prior balance forward."}
+            </p>
+          )}
+
+          <div className="rd-strip">
+            <Stat
+              label="Starting balance"
+              value={money(rolling12.startBalanceOre)}
+              detail={"Anchored at " + dateLabel(today)}
+            />
+            <Stat
+              label="Planned 12M net"
+              value={rolling12.recordedCount ? signed(rolling12.totalNetOre) : "—"}
+              positive={rolling12.totalNetOre > 0}
+              detail={rolling12.recordedCount ? "+" + whole(rolling12.totalInOre) + " in · −" + whole(rolling12.totalOutOre) + " out" : "No months recorded"}
+            />
+            <Stat
+              label="Lowest month"
+              value={money(rolling12.lowestEndBalanceOre)}
+              detail={rolling12.lowestMonth ? monthLabel(rolling12.lowestMonth) + " " + rolling12.lowestMonth.slice(0, 4) : "—"}
+            />
+            <Stat
+              label="Plan coverage"
+              value={rolling12.recordedCount + " / " + rolling12.months.length}
+              detail={rolling12.negativeMonths.length ? rolling12.negativeMonths.length + " month" + (rolling12.negativeMonths.length === 1 ? "" : "s") + " below zero" : "Months with recorded plan"}
+            />
+          </div>
+
+          <RollingBalanceChart
+            data={rolling12}
+            selectedMonth={active12mMonth?.yearMonth ?? null}
+            onSelect={setSelected12m}
+          />
+
+          <div className="rd-listhead">
+            <h2>Month by month (rolling forward)</h2>
+            <span className="rd-head-spacer" />
+          </div>
+          <div className="rd-month-list">
+            {rolling12.months.map((m) => {
+              const isSelected = active12mMonth?.yearMonth === m.yearMonth;
+              return (
+                <button
+                  key={m.yearMonth}
+                  className={"rd-month-row" + (isSelected ? " selected" : "") + (!m.recorded ? " is-missing" : "")}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelected12m(m.yearMonth)}
+                >
+                  <span className="rd-month-name">
+                    <b>{monthLabel(m.yearMonth, "short")} {m.yearMonth.slice(0, 4)}</b>
+                    <small>{m.recorded ? (m.note ?? "Recorded plan") : "Not recorded yet"}</small>
+                  </span>
+                  <span className="rd-month-bars" aria-hidden="true">
+                    {m.recorded ? (
+                      <>
+                        <span className="rd-bar-in" style={{ width: Math.min(100, ((m.expectedInOre ?? 0) / maxFlow) * 100) + "%" }} />
+                        <span className="rd-bar-out" style={{ width: Math.min(100, ((m.expectedOutOre ?? 0) / maxFlow) * 100) + "%" }} />
+                      </>
+                    ) : (
+                      <span className="rd-bar-empty" />
+                    )}
+                  </span>
+                  <span className={"rd-month-net " + (m.netOre !== null ? (m.netOre >= 0 ? "rd-positive" : "rd-negative") : "")}>
+                    {m.netOre !== null ? signed(m.netOre) : "—"}
+                  </span>
+                  <strong className={m.endBalanceOre !== null && m.endBalanceOre < 0 ? "rd-negative" : ""}>
+                    {money(m.endBalanceOre)}
+                  </strong>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <aside className="rd-side">
+          {active12mMonth && (
+            <div className="rd-drill-card">
+              <div className="rd-side-head">
+                <h2>{monthLabel(active12mMonth.yearMonth)} {active12mMonth.yearMonth.slice(0, 4)}</h2>
+                <span className={"rd-pill-badge" + (active12mMonth.recorded ? "" : " is-muted")}>
+                  {active12mMonth.recorded ? "Recorded" : "Not recorded"}
+                </span>
+              </div>
+              <div className="rd-results">
+                <div><span>Start balance</span><b>{money(active12mMonth.startBalanceOre)}</b></div>
+                <div><span>Expected in</span><b className="rd-positive">{active12mMonth.expectedInOre !== null ? "+" + money(active12mMonth.expectedInOre) : "—"}</b></div>
+                <div><span>Expected out</span><b>{active12mMonth.expectedOutOre !== null ? "−" + money(active12mMonth.expectedOutOre) : "—"}</b></div>
+                <div>
+                  <span>Monthly net</span>
+                  <b className={active12mMonth.netOre !== null ? (active12mMonth.netOre >= 0 ? "rd-positive" : "rd-negative") : ""}>
+                    {active12mMonth.netOre !== null ? signed(active12mMonth.netOre) : "—"}
+                  </b>
+                </div>
+                <div>
+                  <span>End balance</span>
+                  <b className={active12mMonth.endBalanceOre !== null ? (active12mMonth.endBalanceOre < 0 ? "rd-negative" : "rd-positive") : ""}>
+                    {money(active12mMonth.endBalanceOre)}
+                  </b>
+                </div>
+              </div>
+              {active12mMonth.recorded ? (
+                <div className="rd-drill-notes">
+                  {active12mMonth.note && <p>{active12mMonth.note}</p>}
+                  {active12mMonth.rationale && <small>Rationale: {active12mMonth.rationale}</small>}
+                </div>
+              ) : (
+                <p className="rd-foot">No plan recorded for this month yet. Accountant can add it with <code>mm forecast-plan set</code>.</p>
+              )}
+            </div>
+          )}
+          <Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
+        </aside>
+      </div>
+    );
+  }
+
+  if (tab === "actual") {
+    const netVar = expectedActual.totalNetVarianceOre;
+    return (
+      <div className="rd-main">
+        <section>
+          {subTabs}
+          <Hero kicker={"Expected vs. Actual · Completed months"}>
+            {expectedActual.lockedCount === 0 ? (
+              "No completed months have a locked baseline yet."
+            ) : netVar >= 0 ? (
+              <>
+                Across {expectedActual.lockedCount} locked {expectedActual.lockedCount === 1 ? "month" : "months"}, you saved{" "}
+                <em className="rd-positive rd-nowrap">{signed(netVar)}</em> vs. expectation.
+              </>
+            ) : (
+              <>
+                Across {expectedActual.lockedCount} locked {expectedActual.lockedCount === 1 ? "month" : "months"}, results trailed plan by{" "}
+                <em className="rd-negative rd-nowrap">{whole(-netVar)}</em>.
+              </>
+            )}
+          </Hero>
+
+          {expectedActual.missingBaselineCount > 0 && (
+            <p className="rd-review-flag">
+              {expectedActual.lockedCount === 0
+                ? "Lock monthly expectations via mm forecast-snapshot lock so completed months preserve what was expected before actuals landed."
+                : expectedActual.missingBaselineCount + " completed month" + (expectedActual.missingBaselineCount === 1 ? " has" : "s have") + " no locked baseline and are marked honestly below."}
+            </p>
+          )}
+
+          <div className="rd-strip">
+            <Stat
+              label="Total net variance"
+              value={expectedActual.lockedCount ? signed(netVar) : "—"}
+              positive={expectedActual.lockedCount > 0 && netVar >= 0}
+              detail={expectedActual.lockedCount ? (netVar >= 0 ? "Saved / surplus vs. plan" : "Shortfall vs. plan") : "No locked baselines"}
+            />
+            <Stat
+              label="Months vs. plan"
+              value={expectedActual.lockedCount ? expectedActual.surplusMonths + " ahead · " + expectedActual.shortfallMonths + " behind" : "—"}
+              detail="Completed months with baseline"
+            />
+            <Stat
+              label="Baselines locked"
+              value={expectedActual.lockedCount + " / " + expectedActual.months.length}
+              detail="Preserved before actuals"
+            />
+            <Stat
+              label="Avg actual net"
+              value={signed(expectedActual.avgActualNetOre)}
+              positive={expectedActual.avgActualNetOre > 0}
+              detail={"Across " + expectedActual.months.length + " completed months"}
+            />
+          </div>
+
+          <ExpectedVsActualChart
+            data={expectedActual}
+            selectedMonth={activeActualMonth?.yearMonth ?? null}
+            onSelect={setSelectedActual}
+          />
+
+          <div className="rd-listhead">
+            <h2>Completed months</h2>
+            <span className="rd-head-spacer" />
+          </div>
+          <div className="rd-month-list">
+            {[...expectedActual.months].reverse().map((m) => {
+              const isSelected = activeActualMonth?.yearMonth === m.yearMonth;
+              return (
+                <button
+                  key={m.yearMonth}
+                  className={"rd-month-row rd-actual-row" + (isSelected ? " selected" : "") + (!m.hasBaseline ? " is-missing" : "")}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedActual(m.yearMonth)}
+                >
+                  <span className="rd-month-name">
+                    <b>{monthLabel(m.yearMonth, "short")} {m.yearMonth.slice(0, 4)}</b>
+                    <small>{m.hasBaseline ? "Expected net " + signed(m.expectedNetOre ?? 0) : "No baseline locked"}</small>
+                  </span>
+                  <span className="rd-actual-val">
+                    <small>Actual net</small>
+                    <b className={m.actualNetOre >= 0 ? "rd-positive" : "rd-negative"}>{signed(m.actualNetOre)}</b>
+                  </span>
+                  <span
+                    className={
+                      "rd-var-pill" +
+                      (!m.hasBaseline
+                        ? " is-muted"
+                        : (m.netVarianceOre ?? 0) >= 0
+                          ? " is-pos"
+                          : " is-neg")
+                    }
+                  >
+                    {!m.hasBaseline
+                      ? "No baseline"
+                      : (m.netVarianceOre ?? 0) >= 0
+                        ? "Saved " + signed(m.netVarianceOre ?? 0)
+                        : "Shortfall " + signed(m.netVarianceOre ?? 0)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <aside className="rd-side">
+          {activeActualMonth && (
+            <div className="rd-drill-card">
+              <div className="rd-side-head">
+                <h2>{monthLabel(activeActualMonth.yearMonth)} {activeActualMonth.yearMonth.slice(0, 4)}</h2>
+                <span
+                  className={
+                    "rd-var-pill" +
+                    (!activeActualMonth.hasBaseline
+                      ? " is-muted"
+                      : (activeActualMonth.netVarianceOre ?? 0) >= 0
+                        ? " is-pos"
+                        : " is-neg")
+                  }
+                >
+                  {!activeActualMonth.hasBaseline
+                    ? "No baseline"
+                    : (activeActualMonth.netVarianceOre ?? 0) >= 0
+                      ? "Saved " + signed(activeActualMonth.netVarianceOre ?? 0)
+                      : "Shortfall " + signed(activeActualMonth.netVarianceOre ?? 0)}
+                </span>
+              </div>
+
+              <div className="rd-compare-split">
+                <div>
+                  <span className="rd-kicker">Expected (locked)</span>
+                  <div className="rd-results">
+                    <div><span>In</span><b>{activeActualMonth.expectedInOre !== null ? "+" + whole(activeActualMonth.expectedInOre) : "—"}</b></div>
+                    <div><span>Out</span><b>{activeActualMonth.expectedOutOre !== null ? "−" + whole(activeActualMonth.expectedOutOre) : "—"}</b></div>
+                    <div><span>Net</span><b>{activeActualMonth.expectedNetOre !== null ? signed(activeActualMonth.expectedNetOre) : "—"}</b></div>
+                  </div>
+                </div>
+                <div>
+                  <span className="rd-kicker">Actual (booked)</span>
+                  <div className="rd-results">
+                    <div><span>In</span><b className="rd-positive">+{whole(activeActualMonth.actualInOre)}</b></div>
+                    <div><span>Out</span><b>−{whole(activeActualMonth.actualOutOre)}</b></div>
+                    <div>
+                      <span>Net</span>
+                      <b className={activeActualMonth.actualNetOre >= 0 ? "rd-positive" : "rd-negative"}>
+                        {signed(activeActualMonth.actualNetOre)}
+                      </b>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {activeActualMonth.hasBaseline ? (
+                <div className="rd-drill-notes">
+                  {activeActualMonth.note && <p>{activeActualMonth.note}</p>}
+                  {activeActualMonth.rationale && <small>Rationale: {activeActualMonth.rationale}</small>}
+                  {activeActualMonth.lockedAt && (
+                    <small>
+                      Locked{" "}
+                      {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Stockholm" }).format(
+                        new Date(activeActualMonth.lockedAt),
+                      )}
+                    </small>
+                  )}
+                </div>
+              ) : (
+                <p className="rd-foot">
+                  No baseline snapshot was locked for this month. Lock future months with <code>mm forecast-snapshot lock</code>.
+                </p>
+              )}
+              {activeActualMonth.unresolvedCount > 0 && (
+                <p className="rd-review-flag">{activeActualMonth.unresolvedCount} movements in this month still need review.</p>
+              )}
+            </div>
+          )}
+          <Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <div className="rd-main">
       <section>
+        {subTabs}
         <Hero
           kicker={"Forecast · " + dateLabel(today) + " to " + dateLabel(through)}
           control={<Segmented value={horizon} options={horizonOptions} onChange={setHorizon} label="Forecast horizon (months)" />}
@@ -540,9 +922,6 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
         )}
         <Timeline rows={data.points} today={today} opened={expanded.opened} onToggle={expanded.toggle} onManage={() => onManage("bills")} header="Day by day" groupEnd />
         <Warnings warnings={data.warnings} />
-        <button className="rd-link" onClick={() => onManage("forecast")}>
-          Open 12-month forecast →
-        </button>
       </section>
 
       <aside className="rd-side">

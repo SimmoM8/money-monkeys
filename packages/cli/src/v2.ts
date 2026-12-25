@@ -1,6 +1,6 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
-import { buildDebtLedger, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus } from "@money-monkeys/core";
+import { buildDebtLedger, buildExpectedVsActual, buildRolling12MonthBalance, planningBalance, parseCurrentBalance, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus, type ForecastMonthlyPlan, type ForecastMonthlySnapshot } from "@money-monkeys/core";
 import { parseSek, createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
@@ -26,6 +26,13 @@ export type V2Command =
  | {kind:"income-override";id:string;month:string;amountOre?:number;maxOre?:number;date?:string;uncertain:boolean;skip:boolean;note?:string;rationale:string}
  | {kind:"income-overrides"}
  | {kind:"income-override-clear";id:string;month:string;rationale:string}
+ | {kind:"forecast-plan-list"}
+ | {kind:"forecast-plan-set";month:string;inOre:number;outOre:number;note?:string;rationale:string}
+ | {kind:"forecast-plan-delete";month:string;rationale:string}
+ | {kind:"forecast-snapshot-list"}
+ | {kind:"forecast-snapshot-lock";month:string;inOre?:number;outOre?:number;fromPlan:boolean;startBalanceOre?:number;endBalanceOre?:number;note?:string;rationale:string}
+ | {kind:"forecast-snapshot-delete";month:string;rationale:string}
+ | {kind:"forecast-snapshot-compare";months:number}
  | { kind:"reconcile-run"; dryRun:boolean }
  | { kind:"reconcile-report"; month?:string }
  | { kind:"review-show"; id:string }
@@ -63,6 +70,8 @@ export const V2_HELP = [
  "documents completeness [--from YYYY-MM] [--to YYYY-MM] (send ingested_message_ids to Maza; import only missing mail; interpret missing documents with obligations upsert)",
  "documents confirm-no-invoice --period-start YYYY-MM-DD --period-end YYYY-MM-DD --rationale TEXT [--evidence TEXT]",
  "income override --id UUID --month YYYY-MM --rationale TEXT [--amount SEK] [--amount-max SEK] [--date YYYY-MM-DD] [--uncertain true|false] [--skip true|false] [--note TEXT]",
+ "forecast-plan list | set --month YYYY-MM --in SEK --out SEK --rationale TEXT [--note TEXT] | delete --month YYYY-MM --rationale TEXT",
+ "forecast-snapshot list | lock --month YYYY-MM --rationale TEXT (--in SEK --out SEK | --from-plan) [--start-balance SEK] [--end-balance SEK] [--note TEXT] | delete --month YYYY-MM --rationale TEXT | compare [--months 1..12]",
  "income overrides | income override-clear --id UUID --month YYYY-MM --rationale TEXT",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
@@ -84,7 +93,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  if(top==="debts"&&!(["list","show","upsert","settle","link-invoices"].includes(args[0]??"")))return null;
  if(top==="income"&&!(["override","overrides","override-clear"].includes(args[0]??"")))return null;
  if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk"&&!(top==="bills"&&args[0]==="settle"))return null;
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts","income"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts","income","forecast-plan","forecast-snapshot"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -282,6 +291,60 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  if(top==="rules"&&action==="add"){const flags=options(["pattern","category","priority"]);const raw=flags.get("priority")??"0";if(!/^-?\d+$/.test(raw))throw new Error("Invalid priority.");return {kind:"rules-add",pattern:required(flags.get("pattern")),category:required(flags.get("category")),priority:Number(raw)};}
  if(top==="suggestions"&&action==="list"){options([]);return {kind:"suggestions-list"};}
  if(top==="suggestions"&&action==="accept"){const id=take();options([]);return {kind:"suggestions-accept",id};}
+ if(top==="forecast-plan"){
+   const reqMonth=(v:string|undefined)=>{const m=required(v);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw new Error("Invalid month (expected YYYY-MM).");return m;};
+   const reqRat=(v:string|undefined)=>{const r=required(v).trim();if(!r||r.length>2000)throw new Error("Rationale is required (1–2000 characters).");return r;};
+   if(action==="list"){options([]);return {kind:"forecast-plan-list"};}
+   if(action==="set"){
+     const flags=options(["month","in","out","note","rationale"]);
+     const month=reqMonth(flags.get("month"));
+     const inOre=parseBalance(required(flags.get("in")));
+     const outOre=parseBalance(required(flags.get("out")));
+     const noteVal=flags.get("note")?.trim();
+     return {kind:"forecast-plan-set",month,inOre,outOre,rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
+   }
+   if(action==="delete"){
+     const flags=options(["month","rationale"]);
+     return {kind:"forecast-plan-delete",month:reqMonth(flags.get("month")),rationale:reqRat(flags.get("rationale"))};
+   }
+   throw new Error("Unknown command.");
+ }
+ if(top==="forecast-snapshot"){
+   const reqMonth=(v:string|undefined)=>{const m=required(v);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw new Error("Invalid month (expected YYYY-MM).");return m;};
+   const reqRat=(v:string|undefined)=>{const r=required(v).trim();if(!r||r.length>2000)throw new Error("Rationale is required (1–2000 characters).");return r;};
+   if(action==="list"){options([]);return {kind:"forecast-snapshot-list"};}
+   if(action==="lock"){
+     const flags=options(["month","in","out","from-plan","start-balance","end-balance","note","rationale"],["from-plan"]);
+     const month=reqMonth(flags.get("month"));
+     const fromPlan=flags.get("from-plan")==="true";
+     const inRaw=flags.get("in"),outRaw=flags.get("out");
+     if(fromPlan&&(inRaw!==undefined||outRaw!==undefined))throw new Error("Use either --from-plan or --in/--out, not both.");
+     if(!fromPlan&&(inRaw===undefined||outRaw===undefined))throw new Error("Provide --in and --out, or pass --from-plan.");
+     const startRaw=flags.get("start-balance"),endRaw=flags.get("end-balance"),noteVal=flags.get("note")?.trim();
+     return {
+       kind:"forecast-snapshot-lock",
+       month,
+       fromPlan,
+       ...(inRaw!==undefined?{inOre:parseBalance(inRaw)}:{}),
+       ...(outRaw!==undefined?{outOre:parseBalance(outRaw)}:{}),
+       ...(startRaw!==undefined?{startBalanceOre:parseCurrentBalance(startRaw)}:{}),
+       ...(endRaw!==undefined?{endBalanceOre:parseCurrentBalance(endRaw)}:{}),
+       ...(noteVal?{note:noteVal}:{}),
+       rationale:reqRat(flags.get("rationale")),
+     };
+   }
+   if(action==="delete"){
+     const flags=options(["month","rationale"]);
+     return {kind:"forecast-snapshot-delete",month:reqMonth(flags.get("month")),rationale:reqRat(flags.get("rationale"))};
+   }
+   if(action==="compare"){
+     const flags=options(["months"]);
+     const raw=flags.get("months")??"6";
+     if(!/^\d+$/.test(raw)||Number(raw)<1||Number(raw)>12)throw new Error("Months must be an integer from 1 to 12.");
+     return {kind:"forecast-snapshot-compare",months:Number(raw)};
+   }
+   throw new Error("Unknown command.");
+ }
  throw new Error("Unknown command.");
 }
 // Only fixed, owner-bound debt RPC messages are exposed; strip control characters.
@@ -389,6 +452,51 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    const result=await client.rpc("clear_income_occurrence_override",{p_income_source_id:command.id,p_occurrence_month:command.month,p_rationale:command.rationale});
    if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
    return result.data;
+ }
+ case "forecast-plan-list":{
+   const rows=(await data.read("forecast_monthly_plans")).sort((a,b)=>String(a.year_month).localeCompare(String(b.year_month)));
+   const snapshot=await createFinanceRepository(client,userId).load();
+   const startBalanceOre=planningBalance(snapshot,today)?.amount_ore??null;
+   const rolling=buildRolling12MonthBalance({startMonth:today.slice(0,7),startBalanceOre,plans:rows as unknown as ForecastMonthlyPlan[]});
+   return {rows,rolling};
+ }
+ case "forecast-plan-set":{
+   const result=await client.rpc("upsert_forecast_monthly_plan",{p_row:{year_month:command.month,expected_in_ore:command.inOre,expected_out_ore:command.outOre,note:command.note??null,rationale:command.rationale}});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "forecast-plan-delete":{
+   const result=await client.rpc("delete_forecast_monthly_plan",{p_year_month:command.month,p_rationale:command.rationale});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "forecast-snapshot-list":{
+   const rows=(await data.read("forecast_monthly_snapshots")).sort((a,b)=>String(a.year_month).localeCompare(String(b.year_month)));
+   return {rows};
+ }
+ case "forecast-snapshot-lock":{
+   let inOre=command.inOre,outOre=command.outOre,note=command.note??null;
+   if(command.fromPlan){
+     const plans=await data.read("forecast_monthly_plans");
+     const match=plans.find(p=>String(p.year_month)===command.month);
+     if(!match)throw new Error("No recorded monthly forecast plan found for "+command.month+".");
+     inOre=Number(match.expected_in_ore);
+     outOre=Number(match.expected_out_ore);
+     if(note===null&&typeof match.note==="string")note=match.note;
+   }
+   const result=await client.rpc("upsert_forecast_monthly_snapshot",{p_row:{year_month:command.month,expected_in_ore:inOre!,expected_out_ore:outOre!,expected_start_balance_ore:command.startBalanceOre??null,expected_end_balance_ore:command.endBalanceOre??null,note,rationale:command.rationale}});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "forecast-snapshot-delete":{
+   const result=await client.rpc("delete_forecast_monthly_snapshot",{p_year_month:command.month,p_rationale:command.rationale});
+   if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
+   return result.data;
+ }
+ case "forecast-snapshot-compare":{
+   const snapshot=await createFinanceRepository(client,userId).load();
+   const judgements=workspaceJudgements({...EMPTY_WORKSPACE_EXTRAS,plans:snapshot.workspacePlans??[]},today.slice(0,7));
+   return buildExpectedVsActual({snapshot,judgements,currentMonth:today.slice(0,7),snapshots:(snapshot.forecastMonthlySnapshots??[]) as ForecastMonthlySnapshot[],monthCount:command.months});
  }
  case "reconcile-run":return reconcile.run(today,command.dryRun);
  case "reconcile-report":return reconcile.report(command.month??today.slice(0,7));

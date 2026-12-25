@@ -24,7 +24,7 @@ export type { Category, CategoryKind, CategoryInsert, CategoryUpdate, Subscripti
 export { CATALOG_FIELDS, catalogDraft, parseCatalog, parseBalance, categoryKey, categoryLabel, subscriptionTotals, payoffMonths, debtTotals, debtDueDate, categoryTotals } from "./catalog";
 export type { CatalogSection, CatalogRow, CatalogDraft, CatalogWrite, CatalogSnapshot, CatalogField } from "./catalog";
 
-export type { IncomeSource, IncomeSourceInsert, IncomeSourceUpdate, IncomeOccurrenceOverride, InvoicePeriodResolution } from "./database";
+export type { IncomeSource, IncomeSourceInsert, IncomeSourceUpdate, IncomeOccurrenceOverride, InvoicePeriodResolution, ForecastMonthlyPlan, ForecastMonthlySnapshot } from "./database";
 export { buildForecast, requireForecastMonths, DEFAULT_FORECAST_MONTHS, MAX_FORECAST_MONTHS } from "./forecast";
 export type { ForecastInput, ForecastItem, ForecastMonth } from "./forecast";
 
@@ -69,3 +69,5 @@ export * from "./debt-schedule";
 export * from "./debt-ledger";
 
 export * from "./debt-upcoming";
+
+export * from "./forecast-12m";

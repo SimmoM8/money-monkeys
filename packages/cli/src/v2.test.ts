@@ -203,3 +203,53 @@ describe("debt batch and pipe regressions",()=>{
    expect(()=>stream.emit("error",Object.assign(new Error("failed"),{code:"EIO"}))).toThrow("failed");
  });
 });
+
+describe("v2.13 forecast-plan and forecast-snapshot CLI commands", () => {
+  it("parses forecast-plan list, set, and delete commands", () => {
+    expect(parseV2(["forecast-plan", "list", "--json"])).toEqual({ kind: "forecast-plan-list" });
+    expect(parseV2(["forecast-plan", "set", "--month", "2027-01", "--in", "32057", "--out", "21000", "--note", "CSN + wages", "--rationale", "Jan baseline"])).toEqual({
+      kind: "forecast-plan-set",
+      month: "2027-01",
+      inOre: 3205700,
+      outOre: 2100000,
+      note: "CSN + wages",
+      rationale: "Jan baseline",
+    });
+    expect(parseV2(["forecast-plan", "delete", "--month", "2027-01", "--rationale", "Removed"])).toEqual({
+      kind: "forecast-plan-delete",
+      month: "2027-01",
+      rationale: "Removed",
+    });
+    expect(() => parseV2(["forecast-plan", "set", "--month", "2027-13", "--in", "100", "--out", "50", "--rationale", "Bad month"])).toThrow();
+  });
+
+  it("parses forecast-snapshot list, lock (explicit & --from-plan), delete, and compare commands", () => {
+    expect(parseV2(["forecast-snapshot", "list"])).toEqual({ kind: "forecast-snapshot-list" });
+    expect(parseV2(["forecast-snapshot", "lock", "--month", "2026-11", "--in", "24000", "--out", "21500", "--start-balance", "3000", "--end-balance", "5500", "--rationale", "Lock Nov"])).toEqual({
+      kind: "forecast-snapshot-lock",
+      month: "2026-11",
+      fromPlan: false,
+      inOre: 2400000,
+      outOre: 2150000,
+      startBalanceOre: 300000,
+      endBalanceOre: 550000,
+      rationale: "Lock Nov",
+    });
+    expect(parseV2(["forecast-snapshot", "lock", "--month", "2026-12", "--from-plan", "--rationale", "Lock from plan"])).toEqual({
+      kind: "forecast-snapshot-lock",
+      month: "2026-12",
+      fromPlan: true,
+      rationale: "Lock from plan",
+    });
+    expect(() => parseV2(["forecast-snapshot", "lock", "--month", "2026-12", "--from-plan", "--in", "100", "--out", "50", "--rationale", "Conflict"])).toThrow();
+    expect(parseV2(["forecast-snapshot", "delete", "--month", "2026-11", "--rationale", "Cleanup"])).toEqual({
+      kind: "forecast-snapshot-delete",
+      month: "2026-11",
+      rationale: "Cleanup",
+    });
+    expect(parseV2(["forecast-snapshot", "compare", "--months", "6", "--json"])).toEqual({
+      kind: "forecast-snapshot-compare",
+      months: 6,
+    });
+  });
+});

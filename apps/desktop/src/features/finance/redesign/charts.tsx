@@ -6,6 +6,8 @@ import {
   type SpendingGroup,
   type SpendingScope,
   type WorkspaceDebt,
+  type ExpectedVsActualSummary,
+  type Rolling12MonthBalance,
   type WorkspaceForecast,
   type workspaceSpending,
 } from "@money-monkeys/core";
@@ -535,6 +537,271 @@ export function DebtChart({ rows, onSelect }: { rows: WorkspaceDebt[]; onSelect:
           <i style={{ background: "#0f8a5f" }} />
           Paid so far
         </span>
+      </div>
+    </>
+  );
+}
+
+export function RollingBalanceChart({
+  data,
+  selectedMonth,
+  onSelect,
+}: {
+  data: Rolling12MonthBalance;
+  selectedMonth: string | null;
+  onSelect: (yearMonth: string) => void;
+}) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  if (data.startBalanceOre === null) {
+    return <div className="rd-empty-chart">No verified cash balance yet. Set or sync a balance to anchor the 12-month rolling balance.</div>;
+  }
+
+  const height = 320;
+  const top = 26;
+  const bottom = 266;
+  const left = 68;
+  const right = 880;
+  const slot = (right - left) / Math.max(data.months.length, 1);
+
+  const allBalances = [
+    data.startBalanceOre,
+    ...data.months.map((m) => m.endBalanceOre ?? data.startBalanceOre!),
+  ];
+  const { lo, hi, step } = scale(Math.min(...allBalances), Math.max(...allBalances));
+  const y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
+  const cx = (i: number) => left + slot * (i + 0.5);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+
+  const pts = data.months.map((m, i) => ({
+    m,
+    x: cx(i),
+    y: y(m.endBalanceOre ?? data.startBalanceOre!),
+  }));
+
+  const linePath = pts.length
+    ? "M" + left + " " + y(data.startBalanceOre) + pts.map((p) => " L" + p.x + " " + p.y).join("")
+    : "";
+  const zeroY = y(0);
+
+  return (
+    <>
+      <div className="rd-chart">
+        <svg viewBox={`0 0 900 ${height}`} aria-label="12-month expected rolling account balance">
+          {ticks.map((v) => (
+            <g key={v}>
+              <line
+                x1={left}
+                x2={right}
+                y1={y(v)}
+                y2={y(v)}
+                stroke={v === 0 ? "#b4bac6" : "#eef0f3"}
+                strokeDasharray={v === 0 ? "3 5" : undefined}
+              />
+              <text x={left - 11} y={y(v) + 4} textAnchor="end">
+                {whole(v).replace(" kr", "")}
+              </text>
+            </g>
+          ))}
+          {pts.length > 0 && (
+            <path
+              d={`${linePath} L${pts.at(-1)!.x} ${zeroY} L${left} ${zeroY} Z`}
+              fill="#1f2f8f"
+              opacity="0.06"
+            />
+          )}
+          <path d={linePath} stroke="#0f1115" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" fill="none" />
+          {pts.map(({ m, x: px, y: py }) => {
+            const isSelected = selectedMonth === m.yearMonth;
+            const end = m.endBalanceOre ?? 0;
+            const ink = !m.recorded ? "#b4bac6" : end < 0 ? "#d23f31" : "#0f8a5f";
+            const label = monthLabel(m.yearMonth, "short") + " " + m.yearMonth.slice(0, 4);
+            const tipPayload: Tip = m.recorded
+              ? {
+                  x: px,
+                  y: py,
+                  label,
+                  items: [
+                    { name: "Start balance", amountOre: m.startBalanceOre ?? 0 },
+                    { name: "Expected in", amountOre: m.expectedInOre ?? 0 },
+                    { name: "Expected out", amountOre: -(m.expectedOutOre ?? 0) },
+                  ],
+                  deltaOre: m.netOre ?? 0,
+                  balanceOre: end,
+                }
+              : {
+                  x: px,
+                  y: py,
+                  label: label + " · Not recorded yet",
+                  balanceOre: end,
+                };
+            return (
+              <g
+                key={m.yearMonth}
+                className="rd-chart-point"
+                role="button"
+                tabIndex={0}
+                aria-label={label + (m.recorded ? " · End balance " + formatSek(end) : " · Plan not recorded")}
+                onMouseEnter={() => setTip(tipPayload)}
+                onMouseLeave={() => setTip(null)}
+                onFocus={() => setTip(tipPayload)}
+                onBlur={() => setTip(null)}
+                onClick={() => onSelect(m.yearMonth)}
+                onKeyDown={(e) => activate(e, () => onSelect(m.yearMonth))}
+              >
+                <rect x={px - slot / 2} y={top} width={slot} height={bottom - top + 36} fill="transparent" />
+                {isSelected && <line x1={px} x2={px} y1={top} y2={bottom} stroke="#dfe2e8" strokeWidth="1.5" />}
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={isSelected ? 7 : 5}
+                  fill={m.recorded && end >= 0 ? ink : "#fff"}
+                  stroke={ink}
+                  strokeWidth={isSelected ? 3 : 2.5}
+                  strokeDasharray={!m.recorded ? "2 2" : undefined}
+                />
+                <text x={px} y={bottom + 24} textAnchor="middle" fontWeight={isSelected ? "600" : undefined}>
+                  {monthLabel(m.yearMonth, "short")}
+                </text>
+                {m.yearMonth.endsWith("-01") && (
+                  <text x={px} y={bottom + 39} textAnchor="middle" fontSize="10.5">
+                    {m.yearMonth.slice(0, 4)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+        <Tooltip tip={tip} height={height} />
+      </div>
+      <div className="rd-legend rd-legend-key" aria-label="12-month chart legend">
+        <span><i className="rd-key-line" />Rolling balance</span>
+        <span><i className="rd-key-dot rd-key-income" />Positive end</span>
+        <span><i className="rd-key-dot rd-key-neg" />Negative end</span>
+        <span><i className="rd-key-dot rd-key-muted" />Not recorded yet</span>
+        <span><i className="rd-key-zero" />Zero line</span>
+      </div>
+    </>
+  );
+}
+
+export function ExpectedVsActualChart({
+  data,
+  selectedMonth,
+  onSelect,
+}: {
+  data: ExpectedVsActualSummary;
+  selectedMonth: string | null;
+  onSelect: (yearMonth: string) => void;
+}) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const height = 310;
+  const top = 28;
+  const bottom = 252;
+  const left = 68;
+  const right = 880;
+  const slot = (right - left) / Math.max(data.months.length, 1);
+
+  const values = data.months.flatMap((m) => [m.actualNetOre, ...(m.expectedNetOre !== null ? [m.expectedNetOre] : [])]);
+  const { lo, hi, step } = scale(Math.min(0, ...values), Math.max(0, ...values));
+  const y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
+  const zeroY = y(0);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const barW = Math.min(24, Math.max(12, slot * 0.24));
+
+  return (
+    <>
+      <div className="rd-chart">
+        <svg viewBox={`0 0 900 ${height}`} aria-label="Expected versus actual monthly net results">
+          {ticks.map((v) => (
+            <g key={v}>
+              <line
+                x1={left}
+                x2={right}
+                y1={y(v)}
+                y2={y(v)}
+                stroke={v === 0 ? "#b4bac6" : "#eef0f3"}
+                strokeDasharray={v === 0 ? "3 5" : undefined}
+              />
+              <text x={left - 11} y={y(v) + 4} textAnchor="end">
+                {whole(v).replace(" kr", "")}
+              </text>
+            </g>
+          ))}
+          {data.months.map((m, i) => {
+            const cx = left + slot * (i + 0.5);
+            const isSelected = selectedMonth === m.yearMonth;
+            const label = monthLabel(m.yearMonth, "short") + " " + m.yearMonth.slice(0, 4);
+            const expY = m.expectedNetOre !== null ? Math.min(zeroY, y(m.expectedNetOre)) : zeroY;
+            const expH = m.expectedNetOre !== null ? Math.max(2, Math.abs(y(m.expectedNetOre) - zeroY)) : 0;
+            const actY = Math.min(zeroY, y(m.actualNetOre));
+            const actH = Math.max(2, Math.abs(y(m.actualNetOre) - zeroY));
+            const actFill = !m.hasBaseline ? "#6b7280" : (m.netVarianceOre ?? 0) >= 0 ? "#0f8a5f" : "#d23f31";
+
+            const tipPayload: Tip = m.hasBaseline
+              ? {
+                  x: cx,
+                  y: Math.min(expY, actY),
+                  label,
+                  items: [
+                    { name: "Expected net", amountOre: m.expectedNetOre ?? 0 },
+                    { name: "Actual net", amountOre: m.actualNetOre },
+                  ],
+                  deltaOre: m.netVarianceOre ?? 0,
+                }
+              : {
+                  x: cx,
+                  y: actY,
+                  label: label + " · No baseline locked",
+                  deltaOre: m.actualNetOre,
+                };
+
+            return (
+              <g
+                key={m.yearMonth}
+                className="rd-chart-point"
+                role="button"
+                tabIndex={0}
+                aria-label={label + (m.hasBaseline ? " · Variance " + signed(m.netVarianceOre ?? 0) : " · No baseline locked")}
+                onMouseEnter={() => setTip(tipPayload)}
+                onMouseLeave={() => setTip(null)}
+                onFocus={() => setTip(tipPayload)}
+                onBlur={() => setTip(null)}
+                onClick={() => onSelect(m.yearMonth)}
+                onKeyDown={(e) => activate(e, () => onSelect(m.yearMonth))}
+              >
+                <rect x={cx - slot / 2} y={top} width={slot} height={bottom - top + 40} fill="transparent" />
+                {isSelected && <rect x={cx - barW - 8} y={top - 4} width={barW * 2 + 16} height={bottom - top + 8} rx={8} fill="#f5f6f8" />}
+                {m.hasBaseline ? (
+                  <rect x={cx - barW - 2} y={expY} width={barW} height={expH} rx={3} fill="#c6cef0" opacity={isSelected ? 1 : 0.8} />
+                ) : (
+                  <rect x={cx - barW - 2} y={zeroY - 12} width={barW} height={12} rx={3} fill="none" stroke="#c9cdd6" strokeDasharray="3 2" />
+                )}
+                <rect x={cx + 2} y={actY} width={barW} height={actH} rx={3} fill={actFill} opacity={isSelected ? 1 : 0.85} />
+                <text
+                  x={cx}
+                  y={Math.min(expY, actY) - 8}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fontWeight="600"
+                  fill={m.hasBaseline ? actFill : "#8a90a0"}
+                >
+                  {m.hasBaseline ? ((m.netVarianceOre ?? 0) > 0 ? "+" : "") + whole(m.netVarianceOre ?? 0).replace(" kr", "") : "—"}
+                </text>
+                <text x={cx} y={bottom + 24} textAnchor="middle" fontWeight={isSelected ? "600" : undefined}>
+                  {monthLabel(m.yearMonth, "short")}
+                </text>
+                {isSelected && <rect x={cx - 22} y={bottom + 32} width={44} height={3} rx={2} fill="#0f1115" />}
+              </g>
+            );
+          })}
+        </svg>
+        <Tooltip tip={tip} height={height} />
+      </div>
+      <div className="rd-legend rd-legend-key" aria-label="Expected versus actual legend">
+        <span><i style={{ background: "#c6cef0", width: 10, height: 10, borderRadius: 2 }} />Expected net</span>
+        <span><i style={{ background: "#0f8a5f", width: 10, height: 10, borderRadius: 2 }} />Actual (saved / on plan)</span>
+        <span><i style={{ background: "#d23f31", width: 10, height: 10, borderRadius: 2 }} />Actual (shortfall)</span>
+        <span><i style={{ background: "#6b7280", width: 10, height: 10, borderRadius: 2 }} />Actual (no baseline)</span>
       </div>
     </>
   );

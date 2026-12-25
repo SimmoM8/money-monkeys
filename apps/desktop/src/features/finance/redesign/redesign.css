@@ -205,3 +205,42 @@
 .rd-view .rd-group-btn:hover{background:var(--rd-soft);}
 .rd-view .rd-group-btn.selected{background:#eef0fa;}
 @media(max-width:760px){.rd-split-grid{grid-template-columns:1fr;}.rd-hero-controls{justify-content:flex-start;}}
+
+/* v2.13.0 — Forecast sub-tabs, 12-month rolling balance & Expected vs. Actual (no tables) */
+.rd-subtabs-bar{margin-bottom:20px;display:flex;align-items:center;}
+.rd-legend-key .rd-key-muted{background:#fff;border:2px dashed #b4bac6;}
+.rd-month-list{display:grid;border-top:1px solid var(--rd-line);}
+.rd-view .rd-month-row{display:grid;grid-template-columns:minmax(130px,1.2fr) minmax(80px,1fr) 110px 120px;gap:14px;align-items:center;width:100%;padding:12px 10px;border-bottom:1px solid var(--rd-line);text-align:left;cursor:pointer;transition:background .12s ease;}
+.rd-view .rd-month-row:hover{background:#fafbfc;}
+.rd-view .rd-month-row.selected{background:#eef0fa;}
+.rd-view .rd-month-row.is-missing{opacity:.78;}
+.rd-month-name b{display:block;font-size:13.5px;color:var(--rd-ink);}
+.rd-month-name small{display:block;font-size:11.5px;color:var(--rd-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rd-month-bars{display:grid;gap:4px;}
+.rd-bar-in,.rd-bar-out,.rd-bar-empty{display:block;height:5px;border-radius:99px;}
+.rd-bar-in{background:#0f8a5f;opacity:.75;}
+.rd-bar-out{background:#1f2f8f;opacity:.65;}
+.rd-bar-empty{width:36%;background:var(--rd-line);}
+.rd-month-net{text-align:right;font-size:13px;font-weight:500;white-space:nowrap;}
+.rd-month-row>strong{text-align:right;font-size:14px;white-space:nowrap;}
+.rd-view .rd-actual-row{grid-template-columns:minmax(130px,1.2fr) 140px auto;}
+.rd-actual-val{text-align:right;}
+.rd-actual-val small{display:block;font-size:11px;color:var(--rd-muted);}
+.rd-actual-val b{font-size:13.5px;white-space:nowrap;}
+.rd-var-pill,.rd-pill-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--rd-soft);color:var(--rd-secondary);}
+.rd-var-pill.is-pos{background:#e7f6ef;color:#0f8a5f;}
+.rd-var-pill.is-neg{background:#fdecea;color:#d23f31;}
+.rd-var-pill.is-muted,.rd-pill-badge.is-muted{background:var(--rd-soft);color:var(--rd-muted);font-weight:500;}
+.rd-drill-card{border:1px solid var(--rd-line);border-radius:12px;padding:16px 17px;background:#fff;display:grid;gap:12px;}
+.rd-drill-card .rd-results{margin-top:0;}
+.rd-drill-notes{display:grid;gap:4px;font-size:12.5px;color:var(--rd-secondary);padding-top:4px;}
+.rd-drill-notes small{color:var(--rd-muted);font-size:11.5px;}
+.rd-compare-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.rd-compare-split .rd-results>div{padding:6px 0;font-size:12.5px;}
+@media(max-width:720px){
+  .rd-view .rd-month-row{grid-template-columns:minmax(100px,1fr) 90px 100px;}
+  .rd-month-bars{display:none;}
+  .rd-view .rd-actual-row{grid-template-columns:1fr auto;}
+  .rd-actual-val{display:none;}
+  .rd-compare-split{grid-template-columns:1fr;}
+}

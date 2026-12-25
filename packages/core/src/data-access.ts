@@ -18,6 +18,8 @@ const FIELDS = {
   income_sources: ["author_label",...OWNED,"name","amount_ore","pay_day","category","active","frequency","expected_date","uncertain","max_amount_ore","first_payment_on","metadata"],
   income_occurrence_overrides: ["author_label",...OWNED,"income_source_id","occurrence_month","occurrence_date","amount_ore","max_amount_ore","uncertain","skip","note","rationale","created_by"],
   invoice_period_resolutions: ["author_label",...OWNED,"period_start","period_end","resolution","rationale","evidence_note","created_by"],
+  forecast_monthly_plans: ["author_label",...OWNED,"year_month","expected_in_ore","expected_out_ore","breakdown","note","rationale","created_by"],
+  forecast_monthly_snapshots: ["author_label",...OWNED,"year_month","expected_in_ore","expected_out_ore","expected_net_ore","expected_start_balance_ore","expected_end_balance_ore","locked_at","note","rationale","created_by"],
   current_balances: ["author_label","user_id","amount_ore","as_of","metadata","balance_source","bank_balance_at","bank_balance_stale"],
   bank_connections: [...OWNED,"provider","aspsp_name","aspsp_country","status","valid_until","last_synced_at","last_error","disconnected_at","consent_revision"],
   bank_accounts: [...OWNED,"connection_id","external_uid","name","iban_masked","currency","cash_account_type","active","include_balance","last_balance_ore","balance_at","reported_booked_balance_ore","booked_balance_at","merged_into_account_id","last_transaction_sync_at"],
