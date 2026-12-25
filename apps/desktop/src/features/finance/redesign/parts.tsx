@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { type WorkspaceExtras, workspaceNote, type WorkspacePoint, type WorkspaceDebt, sumOre } from "@money-monkeys/core";
 import { COLORS, dateLabel, money, signed } from "./charts";
+import { NoteMarkdown, parseNoteBlocks, truncateNoteBlocks } from "./markdown";
 
 export type Page="home"|"spending"|"forecast"|"debts";
 export type Navigate=(page:Page)=>void;
@@ -18,8 +19,9 @@ export function Stack({rows,onSelect}:{rows:readonly {id:string;amountOre:number
 export function Note({extras,page,month,onManage}:{extras:WorkspaceExtras;page:Page;month?:string;onManage:()=>void}){
  const note=workspaceNote(extras,page,month);
  const [open,setOpen]=useState(false);
- const long=(note?.body.length??0)>420;
- return <div className="rd-note"><h2>Accountant's note</h2><p className={long&&!open?"rd-note-preview":""}>{note?.body??"No accountant note recorded for this view."}</p>{long&&<button className="rd-link" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Show less":"Read full note"}</button>}<div className="rd-note-meta"><span>{note?"Updated "+(Number.isFinite(Date.parse(note.updatedAt))?new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Stockholm"}).format(new Date(note.updatedAt)):"date unavailable"):""}</span><button className="rd-outline" onClick={onManage}>View notes & plans</button></div></div>;
+ const blocks=note?parseNoteBlocks(note.body):[];
+ const long=note?(truncateNoteBlocks(blocks,4).truncated||note.body.length>460):false;
+ return <div className="rd-note"><div className="rd-note-head"><h2>Accountant's note</h2>{note&&<span className="rd-note-badge">Accountant</span>}</div><div className={"rd-note-body"+(long&&!open?" is-collapsed":"")}>{note?<NoteMarkdown body={note.body} collapsed={long&&!open}/>:<p className="rd-note-empty">No accountant note recorded for this view.</p>}</div>{long&&<button className="rd-link rd-note-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"Show less":"Show more"}</button>}<div className="rd-note-meta"><span>{note?"Updated "+(Number.isFinite(Date.parse(note.updatedAt))?new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Stockholm"}).format(new Date(note.updatedAt)):"date unavailable"):""}</span><button className="rd-outline" onClick={onManage}>View notes & plans</button></div></div>;
 }
 export function Warnings({warnings}:{warnings:readonly string[]}){return warnings.length?<details className="rd-warnings"><summary>{warnings.length} item{warnings.length===1?"":"s"} to review before relying on these figures</summary>{warnings.map(w=><p key={w}>{w}</p>)}</details>:null;}
 export function Timeline({rows,today,opened,onToggle,onManage,header="Coming up",link,groupEnd=false}:{rows:WorkspacePoint[];today:string;opened:ReadonlySet<string>;onToggle:(id:string)=>void;onManage:()=>void;header?:string;link?:ReactNode;groupEnd?:boolean}){

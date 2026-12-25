@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.12.0 — Forecast 1–6M, Spending split & Accountant's note redesign
+
+- Forecast: 1–6 month horizon pill selector (1M–6M), hover tooltips showing actual income/outgoing movement deltas (and per-item breakdowns on multi-movement days) alongside resulting balance, restrained chart reference key, colour-coded hero ending balance, and live dynamic What-If scenarios derived strictly from real recorded books (removing hardcoded dead "No recorded scenario" switches).
+- Accountant's note: redesigned card across all pages with safe Markdown rendering (headings, bold lead-ins, clean bullet lists, readable measure, and clean Show more / Show less).
+- Spending: page-wide All / Regular & Fixed / Everyday mode switch, side-by-side Fixed vs. Everyday split cards with ratio bar, honest everyday daily pace comparison vs. last month, interactive group/category filtering across chart and transactions, and unified Debt repayments row (merging duplicate "Debt payments" and "Debt repayments" rows).
+- No database migration required.
+
 ## 2.11.0 — Consistency update
 - Give Home and Debts distinct due labels: Home shows everything due including everyday spending; Debts shows bills and debts due. Align Home “What I owe” with the Debts ledger, including later-dated invoices.
 - Count awaiting-letter debts in forecast and due totals when the accountant records a payable-by date, and clear the unknown-date warning once that date exists.

@@ -1,7 +1,7 @@
 {
   "name": "@money-monkeys/cli",
   "private": true,
-  "version": "2.11.0",
+  "version": "2.12.0",
   "type": "module",
   "bin": {
     "money-monkeys": "./bin/money-monkeys.mjs"

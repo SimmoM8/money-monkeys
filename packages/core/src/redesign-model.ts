@@ -159,7 +159,7 @@ export function workspaceCommitments(snapshot:FinanceSnapshot,today:string,throu
 
 export type WorkspaceEvent={id:string;date:string;name:string;detail:string;tag:string;subtitle?:string;groupId?:string;amountOre:number;minOre:number;maxOre:number;source:DueItem["source"]|"income"|"assumption";due?:DueItem;scenario?:ScenarioKey};
 export type WorkspacePoint=WorkspaceEvent&{afterOre:number|null};
-export type WorkspaceForecast={cashOre:number|null;balanceStale:boolean;events:WorkspaceEvent[];points:WorkspacePoint[];payday:string|null;paydayOre:number|null;afterPaydayOre:number|null;lowestBeforePaydayOre:number|null;endOre:number|null;dueMinOre:number;dueMaxOre:number;incomeUpsideOre:number;scenarios:Record<ScenarioKey,{minOre:number;maxOre:number;count:number}>;warnings:string[];commitments:ReturnType<typeof workspaceCommitments>;accounts:{name:string;amountOre:number|null}[]};
+export type WorkspaceForecast={cashOre:number|null;balanceStale:boolean;events:WorkspaceEvent[];optionalEvents:WorkspaceEvent[];points:WorkspacePoint[];payday:string|null;paydayOre:number|null;afterPaydayOre:number|null;lowestBeforePaydayOre:number|null;endOre:number|null;dueMinOre:number;dueMaxOre:number;incomeUpsideOre:number;scenarios:Record<ScenarioKey,{minOre:number;maxOre:number;count:number}>;warnings:string[];commitments:ReturnType<typeof workspaceCommitments>;accounts:{name:string;amountOre:number|null}[]};
 export function runningBalance(cash:number|null,events:readonly WorkspaceEvent[]):WorkspacePoint[]{
  let afterOre=cash;
  return [...events].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.amountOre>0)-Number(b.amountOre>0)||(a.due?.dueDate??a.date).localeCompare(b.due?.dueDate??b.date)||a.id.localeCompare(b.id)).map(e=>{afterOre=afterOre===null?null:checkedAdd(afterOre,e.amountOre);return {...e,afterOre};});
@@ -220,7 +220,7 @@ export function workspaceForecast(snapshot:FinanceSnapshot,today:string,through:
  if(balance?.balance_source!=="bank"&&balance)warnings.push("The cash balance is a manual snapshot, not verified bank cash.");
  if(!payday)warnings.push("No confirmed income date within this range.");
  if(optional.some(e=>e.scenario==="small"&&!options.small))warnings.push("The scheduled line omits accountant-designated optional payments. Due-before-payday includes them.");
- return {cashOre,balanceStale,events:scheduled,points,payday,paydayOre,afterPaydayOre,lowestBeforePaydayOre:low,endOre:points.at(-1)?.afterOre??cashOre,dueMinOre:sumOre(due.map(e=>e.minOre)),dueMaxOre:sumOre(due.map(e=>e.maxOre)),incomeUpsideOre,scenarios,warnings:[...new Set(warnings)],commitments,accounts};
+ return {cashOre,balanceStale,events:scheduled,optionalEvents:optional,points,payday,paydayOre,afterPaydayOre,lowestBeforePaydayOre:low,endOre:points.at(-1)?.afterOre??cashOre,dueMinOre:sumOre(due.map(e=>e.minOre)),dueMaxOre:sumOre(due.map(e=>e.maxOre)),incomeUpsideOre,scenarios,warnings:[...new Set(warnings)],commitments,accounts};
 }
 
 export type SpendingRow={id:string;date:string;name:string;category:string;label:string;group:SpendingGroup;amountOre:number;direction:"income"|"expense";note?:string};
@@ -243,7 +243,8 @@ export function workspaceSpending(snapshot:FinanceSnapshot,month:string,judgemen
    if(!amountOre)return;
    if(group==="Needs review"&&t.direction==="expense")review.add(t.id);
    const name=judgements.labels["transaction:"+t.id]?.label??string(obj(t.metadata).short_label)??string(obj(t.metadata).display_name)??shortName(t.counterparty||t.description);
-   rows.push({id,date:t.transaction_date,name,category,label:category==="debt-repayments"?"Debt repayments":categories.get(category)??category,group,amountOre,direction:t.direction});
+   const normalizedCategory=group==="Debt repayments"&&category==="debt"?"debt-repayments":category;
+   rows.push({id,date:t.transaction_date,name,category:normalizedCategory,label:normalizedCategory==="debt-repayments"?"Debt repayments":categories.get(normalizedCategory)??normalizedCategory,group,amountOre,direction:t.direction});
  }
  for(const t of classified){
    const role=t.accounting_role;
@@ -272,4 +273,184 @@ export function workspaceSpending(snapshot:FinanceSnapshot,month:string,judgemen
 export function payoffSelection(cash:number|null,items:readonly {id:string;amountOre:number}[],picked:ReadonlySet<string>){
  const selected=sumOre(items.filter(i=>picked.has(i.id)).map(i=>i.amountOre));
  return {selectedOre:selected,leftOre:cash===null?null:checkedAdd(cash,-selected)};
+}
+
+export const REGULAR_FIXED_GROUPS: readonly SpendingGroup[] = ["Housing & bills", "Subscriptions", "Debt repayments"];
+export const EVERYDAY_GROUPS: readonly SpendingGroup[] = ["Everyday"];
+export type SpendingScope = "all" | "fixed" | "everyday";
+
+export function groupInScope(group: SpendingGroup, scope: SpendingScope): boolean {
+  if (scope === "all") return true;
+  if (scope === "fixed") return REGULAR_FIXED_GROUPS.includes(group);
+  return EVERYDAY_GROUPS.includes(group);
+}
+
+export type EverydayDailyPace = {
+  everydayOre: number;
+  prevEverydayOre: number;
+  dailyOre: number;
+  prevDailyOre: number;
+  changePct: number | null;
+};
+
+export function everydayDailyPace(
+  current: ReturnType<typeof workspaceSpending>,
+  prev: ReturnType<typeof workspaceSpending>,
+  elapsedDays: number,
+  prevMonthDays: number,
+): EverydayDailyPace {
+  const everydayOre = current.groups.find((g) => g.name === "Everyday")?.amountOre ?? 0;
+  const prevEverydayOre = prev.groups.find((g) => g.name === "Everyday")?.amountOre ?? 0;
+  const dailyOre = Math.round(everydayOre / Math.max(1, elapsedDays));
+  const prevDailyOre = Math.round(prevEverydayOre / Math.max(1, prevMonthDays));
+  const changePct = prevDailyOre > 0 ? Math.round(((dailyOre - prevDailyOre) / prevDailyOre) * 100) : null;
+  return { everydayOre, prevEverydayOre, dailyOre, prevDailyOre, changePct };
+}
+
+export type ForecastWhatIf = {
+  id: string;
+  kind: "include" | "exclude" | "upside";
+  label: string;
+  detail: string;
+  minDeltaOre: number;
+  maxDeltaOre: number;
+  scenarioKey?: ScenarioKey;
+  eventIds: string[];
+  addEvents: WorkspaceEvent[];
+};
+
+/** Derive live, deterministic What-If toggles strictly from real recorded scenarios and DB-typed forecast events. */
+export function buildForecastWhatIfs(data: WorkspaceForecast): ForecastWhatIf[] {
+  const items: ForecastWhatIf[] = [];
+  const scenarioMeta: Record<ScenarioKey, { prefix: string }> = {
+    rent: { prefix: "Include optional rent" },
+    csn: { prefix: "Include optional income" },
+    small: { prefix: "Include optional small bills" },
+  };
+  for (const key of ["rent", "csn", "small"] as const) {
+    const bucket = data.optionalEvents.filter((e) => e.scenario === key);
+    if (!bucket.length) continue;
+    const isInflow = key === "csn";
+    const names = [...new Set(bucket.map((e) => e.name))];
+    const label = names.length === 1 ? names[0]! : scenarioMeta[key].prefix;
+    const minDeltaOre = sumOre(bucket.map((e) => (isInflow ? e.minOre : -e.maxOre)));
+    const maxDeltaOre = sumOre(bucket.map((e) => (isInflow ? e.maxOre : -e.minOre)));
+    items.push({
+      id: "scenario:" + key,
+      kind: "include",
+      label,
+      detail: bucket.length + " recorded optional event" + (bucket.length === 1 ? "" : "s"),
+      minDeltaOre,
+      maxDeltaOre,
+      scenarioKey: key,
+      eventIds: bucket.map((e) => e.id),
+      addEvents: bucket.map((e) => (isInflow ? { ...e, amountOre: e.maxOre > 0 ? e.maxOre : e.amountOre } : e)),
+    });
+  }
+  const incomeUpsideEvents = data.events
+    .filter((e) => e.amountOre > 0 && e.maxOre > e.minOre)
+    .map((e) => ({
+      ...e,
+      id: e.id + ":range-upside",
+      name: e.name + " (upper range)",
+      detail: e.detail + " · upper recorded range",
+      amountOre: checkedAdd(e.maxOre, -e.minOre),
+      minOre: 0,
+      maxOre: checkedAdd(e.maxOre, -e.minOre),
+    }));
+  if (incomeUpsideEvents.length > 0 && !items.some((i) => i.scenarioKey === "csn")) {
+    const upsideOre = sumOre(incomeUpsideEvents.map((e) => e.amountOre));
+    items.push({
+      id: "upside:income",
+      kind: "upside",
+      label: "Income at upper recorded range",
+      detail: incomeUpsideEvents.length + " income event" + (incomeUpsideEvents.length === 1 ? "" : "s") + " with range",
+      minDeltaOre: upsideOre,
+      maxDeltaOre: upsideOre,
+      eventIds: incomeUpsideEvents.map((e) => e.id),
+      addEvents: incomeUpsideEvents,
+    });
+  }
+  const assumptionInflows = data.events.filter((e) => e.source === "assumption" && e.amountOre > 0);
+  for (const e of assumptionInflows.slice(0, 2)) {
+    items.push({
+      id: "defer:" + e.id,
+      kind: "exclude",
+      label: "If " + e.name + " is delayed",
+      detail: "Recorded assumption · " + e.date,
+      minDeltaOre: -e.amountOre,
+      maxDeltaOre: -e.amountOre,
+      eventIds: [e.id],
+      addEvents: [],
+    });
+  }
+  const subEvents = data.events.filter((e) => e.source === "subscription" && e.amountOre < 0);
+  if (subEvents.length > 0) {
+    const savedOre = sumOre(subEvents.map((e) => -e.amountOre));
+    items.push({
+      id: "pause:subscriptions",
+      kind: "exclude",
+      label: "Pause active subscriptions",
+      detail: subEvents.length + " scheduled renewal" + (subEvents.length === 1 ? "" : "s"),
+      minDeltaOre: savedOre,
+      maxDeltaOre: savedOre,
+      eventIds: subEvents.map((e) => e.id),
+      addEvents: [],
+    });
+  }
+  const largeAssumptionOutflows = data.events
+    .filter((e) => e.source === "assumption" && e.amountOre <= -200000)
+    .sort((a, b) => a.amountOre - b.amountOre || a.date.localeCompare(b.date));
+  for (const e of largeAssumptionOutflows.slice(0, 2)) {
+    items.push({
+      id: "defer:" + e.id,
+      kind: "exclude",
+      label: "Defer " + e.name,
+      detail: "Recorded assumption · " + e.date,
+      minDeltaOre: -e.amountOre,
+      maxDeltaOre: -e.amountOre,
+      eventIds: [e.id],
+      addEvents: [],
+    });
+  }
+  return items;
+}
+
+export function applyForecastWhatIfs(
+  data: WorkspaceForecast,
+  whatIfs: readonly ForecastWhatIf[],
+  activeIds: ReadonlySet<string>,
+): WorkspaceForecast & { activeCount: number; endDeltaOre: number } {
+  const active = whatIfs.filter((w) => activeIds.has(w.id));
+  if (!active.length) return { ...data, activeCount: 0, endDeltaOre: 0 };
+  const excludedIds = new Set<string>();
+  const added: WorkspaceEvent[] = [];
+  for (const item of active) {
+    if (item.kind === "exclude") {
+      for (const id of item.eventIds) excludedIds.add(id);
+    } else {
+      added.push(...item.addEvents);
+    }
+  }
+  const events = [...data.events.filter((e) => !excludedIds.has(e.id)), ...added];
+  const points = runningBalance(data.cashOre, events);
+  const payday = events.filter((e) => e.amountOre > 0).map((e) => e.date).sort()[0] ?? null;
+  const paydayOre = payday ? sumOre(events.filter((e) => e.date === payday && e.amountOre > 0).map((e) => e.amountOre)) : null;
+  const before = points.filter((p) => payday === null || p.date < payday || (p.date === payday && p.amountOre < 0));
+  const lowestBeforePaydayOre = data.cashOre === null ? null : Math.min(data.cashOre, ...before.map((p) => p.afterOre!));
+  const afterPaydayOre = payday ? (points.filter((p) => p.date === payday).at(-1)?.afterOre ?? null) : null;
+  const endOre = points.at(-1)?.afterOre ?? data.cashOre;
+  const endDeltaOre = endOre !== null && data.endOre !== null ? checkedAdd(endOre, -data.endOre) : 0;
+  return {
+    ...data,
+    events,
+    points,
+    payday,
+    paydayOre,
+    afterPaydayOre,
+    lowestBeforePaydayOre,
+    endOre,
+    activeCount: active.length,
+    endDeltaOre,
+  };
 }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Money Monkeys",
     "slug": "money-monkeys",
-    "version": "2.11.0",
+    "version": "2.12.0",
     "scheme": "money-monkeys",
     "platforms": [
       "ios",

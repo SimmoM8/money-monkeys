@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
+import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
 import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart } from "./charts";
 import { Hero, Segmented, Stat, Stack, Timeline, Note, Warnings, DebtSummary, type Page, type Navigate } from "./parts";
 import { Editor } from "../CatalogScreen";
@@ -45,49 +45,562 @@ function Home({snapshot,today,extras,judgements,onNavigate,onManage}:ViewProps){
  <Warnings warnings={data.warnings}/>
  </section><aside className="rd-side"><DebtSummary rows={owedRows} total={ledger.totals.owedOre-ledger.totals.familyOre} family={familyRows} reviewCount={ledger.items.filter(d=>d.status==="needs_review"||d.remainingOre===null).length} onNavigate={onNavigate}/><Note extras={extras} page="home" month={today.slice(0,7)} onManage={()=>onManage("planning")}/></aside></div>;
 }
-function Spending({snapshot,today,extras,judgements,onManage}:ViewProps){
- const current=today.slice(0,7),months=Array.from({length:6},(_,i)=>shiftMonth(current,i-5));
- const [month,setMonth]=useState(()=>months.includes(hash().get("month")??"")?hash().get("month")!:shiftMonth(current,-1));
- const selected=months.includes(month)?month:current;
- const [cat,setCat]=useState<string|null>(()=>hash().get("cat"));
- const [mode,setMode]=useState<"out"|"in"|"all">("out");
- const stats=useMemo(()=>months.map(m=>workspaceSpending(snapshot,m,judgements)),[snapshot,judgements,current]);
- const data=stats.find(m=>m.month===selected)!;
- const prev=workspaceSpending(snapshot,shiftMonth(selected,-1),judgements);
- const isCurrent=selected===current,days=isCurrent?Number(today.slice(8)):Number(monthBounds(selected).end.slice(8));
- const everyday=data.groups.find(g=>g.name==="Everyday")?.amountOre??0;
- const incomeGroups=[...new Set(data.rows.filter(r=>r.direction==="income").map(r=>r.category))].map(key=>({key,label:data.rows.find(r=>r.category===key)?.label??key,amount:sumOre(data.rows.filter(r=>r.category===key&&r.direction==="income").map(r=>r.amountOre))}));
- const selectedCat=data.cats.find(c=>c.key===cat),visible=data.rows.filter(r=>(!cat||r.category===cat)&&(mode==="all"||r.direction===(mode==="out"?"expense":"income")));
- const dates=[...new Set(visible.map(r=>r.date))];
- const top=[...data.groups].sort((a,b)=>b.amountOre-a.amountOre)[0];
- const change=prev.outOre>0?Math.round((data.outOre-prev.outOre)/prev.outOre*100):null;
- const selectMonth=(value:string)=>{setMonth(value);setCat(null);};
- const rentShift=snapshot.transactions.some(t=>t.bill_id&&t.occurrence_date&&t.occurrence_date.slice(0,7)!==t.transaction_date.slice(0,7)&&(t.occurrence_date.slice(0,7)===selected||t.transaction_date.slice(0,7)===selected));
- return <div className="rd-main"><section><Hero kicker={"Spending · "+monthLabel(selected)+(isCurrent?" so far":"")} control={<Segmented value={selected} options={months.map(m=>({value:m,label:monthLabel(m,"short")}))} onChange={selectMonth} label="Month"/>}>In {monthLabel(selected)}{isCurrent?" so far":""}, {whole(data.outOre)} went out{top&&top.amountOre>data.outOre/2&&top.name!=="Needs review"?", mostly "+top.name.toLowerCase():""}.</Hero>
- {data.unresolvedCount>0&&<p className="rd-review-flag">Incomplete · {data.unresolvedCount} movements or group assignments need review.</p>}<div className="rd-strip"><Stat label="Money out" value={money(data.outOre)} detail={data.unresolvedCount?"Reviewed cash activity · incomplete":"Confirmed transfers excluded"}/><Stat label="Money in" value={signed(data.inOre)} positive detail={incomeGroups.length?incomeGroups.map(g=><span className="rd-block" key={g.key}>{whole(g.amount)} {g.label}</span>):"No recorded income"}/><Stat label="Everyday spending" value={money(everyday)} detail={"About "+whole(Math.round(everyday/Math.max(1,days)))+" a day"}/><Stat label="Compared with last month" value={isCurrent&&days<7?"Too early":change===null?"—":(change>0?"+":"")+String(change).replace("-","−")+"%"} detail={isCurrent?"Partial month · "+days+" days so far":rentShift?"A linked bill was paid in a different month.":whole(prev.outOre)+" in "+monthLabel(prev.month)}/></div>
- <SpendingChart months={stats} selected={selected} current={current} onSelect={selectMonth}/>
- <div className="rd-listhead rd-spending-head"><h2>{selectedCat?selectedCat.label:"Transactions"} in {monthLabel(selected)}</h2><Segmented value={mode} options={[{value:"out",label:"Money out"},{value:"in",label:"Money in"},{value:"all",label:"All"}] as const} onChange={setMode} label="Transaction direction"/>{cat&&<button className="rd-link" onClick={()=>setCat(null)}>Clear filter</button>}<span className="rd-head-spacer"/></div>
- <div>{dates.map(date=>{const rows=visible.filter(r=>r.date===date);return <div className="rd-day" key={date}><div>{dateLabel(date)}<small>{new Intl.DateTimeFormat("en-GB",{weekday:"short",timeZone:"UTC"}).format(new Date(date+"T00:00:00Z"))} · {signed(sumOre(rows.map(r=>r.direction==="income"?r.amountOre:-r.amountOre)))}</small></div><div>{rows.map(r=><div className="rd-tx" key={r.id}><span>{r.name}{r.note&&<small>{r.note}</small>}</span><span className="rd-tx-cat"><i style={{background:COLORS[data.groups.findIndex(g=>g.name===r.group)]}}/>{r.label}</span><strong className={r.direction==="income"||r.amountOre<0?"rd-positive":""}>{signed(r.direction==="income"?r.amountOre:-r.amountOre)}</strong></div>)}</div></div>;})}{!visible.length&&<p className="rd-foot">Nothing here for this filter.</p>}</div>
- <p className="rd-foot">{data.transferCount} confirmed transfer entries ({money(data.transfersOre)} moved out) and {money(data.settlementsOre)} in recorded obligation settlements are separate from economic spending. Cash activity counts each cash-side payment once; true economic spend: {money(data.trueSpendOre)}.</p>
- <Warnings warnings={[...data.warnings,...(data.unresolvedCount>0?["Review movements: "+money(data.unresolvedExpenseOre)+" out / "+money(data.unresolvedIncomeOre)+" in. These amounts may include ungrouped payments already shown above."]:[]),...(snapshot.undatedObligationLines?.length?[snapshot.undatedObligationLines.length+" obligation lines have no reliable purchase date and are omitted from monthly spending."]:[])]}/>
- </section><aside className="rd-side"><h2>Where it went</h2><div className="rd-big">{money(data.outOre)}</div><p className="rd-kicker">Reviewed cash out in {monthLabel(selected)}{data.unresolvedCount?" · incomplete":""}</p><Stack rows={data.groups.map((g,i)=>({id:g.name,label:g.name,amountOre:g.amountOre,color:COLORS[i]!}))}/>{data.groups.map((g,i)=>{const cats=data.cats.filter(c=>c.group===g.name);return cats.length>0&&<div key={g.name}>{!(cats.length===1&&(cats[0]?.label===g.name||g.name==="Debt repayments"))&&<div className="rd-group-heading"><b>{g.name}</b><span>{money(g.amountOre)}</span></div>}{cats.map(c=><button key={c.key} className={"rd-category"+(cat===c.key?" selected":"")+(cat&&cat!==c.key?" dim":"")} aria-pressed={cat===c.key} onClick={()=>{setCat(cat===c.key?null:c.key);setMode("out");}}><span><i style={{background:COLORS[i]}}/>{c.label}<b>{money(c.amountOre)}</b></span><svg viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="2" rx="1" fill="#eef0f3"/><rect width={Math.min(100,Math.max(0,c.amountOre/(data.outOre||1)*100))} height="2" rx="1" fill={COLORS[i]}/></svg><small>{c.count} entries · {Math.round(c.amountOre/(data.outOre||1)*100)}%</small></button>)}</div>;})}<Note extras={extras} page="spending" month={selected} onManage={()=>onManage("planning")}/></aside></div>;
+const scopeOptions = [
+  { value: "all", label: "All" },
+  { value: "fixed", label: "Regular & Fixed" },
+  { value: "everyday", label: "Everyday" },
+] as const;
+
+function Spending({ snapshot, today, extras, judgements, onManage }: ViewProps) {
+  const current = today.slice(0, 7);
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(current, i - 5));
+  const [month, setMonth] = useState(() =>
+    months.includes(hash().get("month") ?? "") ? hash().get("month")! : shiftMonth(current, -1),
+  );
+  const selected = months.includes(month) ? month : current;
+  const [scope, setScope] = useState<SpendingScope>("all");
+  const [activeGroup, setActiveGroup] = useState<SpendingGroup | null>(null);
+  const [cat, setCat] = useState<string | null>(() => hash().get("cat"));
+  const [mode, setMode] = useState<"out" | "in" | "all">("out");
+
+  const stats = useMemo(() => months.map((m) => workspaceSpending(snapshot, m, judgements)), [snapshot, judgements, current]);
+  const data = stats.find((m) => m.month === selected)!;
+  const prev = useMemo(() => workspaceSpending(snapshot, shiftMonth(selected, -1), judgements), [snapshot, selected, judgements]);
+
+  const isCurrent = selected === current;
+  const days = isCurrent ? Number(today.slice(8)) : Number(monthBounds(selected).end.slice(8));
+  const prevDays = Number(monthBounds(prev.month).end.slice(8));
+  const pace = everydayDailyPace(data, prev, days, prevDays);
+
+  const fixedGroups = data.groups.filter((g) => REGULAR_FIXED_GROUPS.includes(g.name));
+  const fixedOre = sumOre(fixedGroups.map((g) => g.amountOre));
+  const everydayOre = pace.everydayOre;
+  const reviewOre = data.groups.find((g) => g.name === "Needs review")?.amountOre ?? 0;
+  const reviewedTotalOre = Math.max(1, fixedOre + everydayOre + reviewOre);
+  const fixedPct = Math.round((fixedOre / reviewedTotalOre) * 100);
+  const everydayPct = Math.round((everydayOre / reviewedTotalOre) * 100);
+
+  const scopeOutOre = scope === "all" ? data.outOre : scope === "fixed" ? fixedOre : everydayOre;
+  const scopeLabel = scope === "all" ? "Money out" : scope === "fixed" ? "Regular & fixed" : "Everyday spending";
+
+  const incomeGroups = [...new Set(data.rows.filter((r) => r.direction === "income").map((r) => r.category))].map((key) => ({
+    key,
+    label: data.rows.find((r) => r.category === key)?.label ?? key,
+    amount: sumOre(data.rows.filter((r) => r.category === key && r.direction === "income").map((r) => r.amountOre)),
+  }));
+
+  const selectedCat = data.cats.find((c) => c.key === cat);
+  const visible = data.rows.filter((r) => {
+    if (mode !== "all" && r.direction !== (mode === "out" ? "expense" : "income")) return false;
+    if (r.direction === "expense") {
+      if (!groupInScope(r.group, scope)) return false;
+      if (activeGroup && r.group !== activeGroup) return false;
+      if (cat && r.category !== cat) return false;
+    } else if (cat || activeGroup) {
+      return false;
+    }
+    return true;
+  });
+  const dates = [...new Set(visible.map((r) => r.date))];
+  const top = [...data.groups].sort((a, b) => b.amountOre - a.amountOre)[0];
+  const everydayCats = data.cats.filter((c) => c.group === "Everyday");
+
+  const selectMonth = (value: string) => {
+    setMonth(value);
+    setCat(null);
+    setActiveGroup(null);
+  };
+  const selectScope = (next: SpendingScope) => {
+    setScope(next);
+    if (activeGroup && !groupInScope(activeGroup, next)) setActiveGroup(null);
+    if (cat) {
+      const c = data.cats.find((item) => item.key === cat);
+      if (c && !groupInScope(c.group, next)) setCat(null);
+    }
+  };
+  const pickGroup = (g: SpendingGroup) => {
+    setCat(null);
+    setActiveGroup((prevGroup) => (prevGroup === g ? null : g));
+    setMode("out");
+  };
+  const pickCat = (key: string) => {
+    setActiveGroup(null);
+    setCat((prevCat) => (prevCat === key ? null : key));
+    setMode("out");
+  };
+  const clearFilters = () => {
+    setCat(null);
+    setActiveGroup(null);
+  };
+
+  const paceDiffText =
+    isCurrent && days < 3
+      ? "Early in " + monthLabel(selected)
+      : pace.prevDailyOre > 0 && pace.changePct !== null
+        ? "vs. " + whole(pace.prevDailyOre) + "/day in " + monthLabel(prev.month, "short") + " (" + (pace.changePct > 0 ? "+" : "") + String(pace.changePct).replace("-", "−") + "%)"
+        : "No everyday spend in " + monthLabel(prev.month, "short");
+
+  const sidebarGroups = data.groups.filter((g) => groupInScope(g.name, scope));
+  const activeFilterLabel = selectedCat?.label ?? activeGroup ?? null;
+
+  return (
+    <div className="rd-main">
+      <section>
+        <Hero
+          kicker={"Spending · " + monthLabel(selected) + (isCurrent ? " so far" : "")}
+          control={
+            <div className="rd-hero-controls">
+              <Segmented value={scope} options={scopeOptions} onChange={selectScope} label="Spending scope" />
+              <Segmented
+                value={selected}
+                options={months.map((m) => ({ value: m, label: monthLabel(m, "short") }))}
+                onChange={selectMonth}
+                label="Month"
+              />
+            </div>
+          }
+        >
+          In {monthLabel(selected)}
+          {isCurrent ? " so far" : ""}, {whole(scopeOutOre)} went{" "}
+          {scope === "fixed"
+            ? "to regular & fixed costs"
+            : scope === "everyday"
+              ? "to everyday spending"
+              : "out" + (top && top.amountOre > data.outOre / 2 && top.name !== "Needs review" ? ", mostly " + top.name.toLowerCase() : "")}
+          .
+        </Hero>
+        {data.unresolvedCount > 0 && (
+          <p className="rd-review-flag">Incomplete · {data.unresolvedCount} movements or group assignments need review.</p>
+        )}
+
+        <div className="rd-strip">
+          <Stat
+            label={scopeLabel}
+            value={money(scopeOutOre)}
+            detail={
+              scope === "all"
+                ? data.unresolvedCount
+                  ? "Reviewed cash activity · incomplete"
+                  : "Confirmed transfers excluded"
+                : Math.round((scopeOutOre / Math.max(1, data.outOre)) * 100) + "% of reviewed outflows"
+            }
+          />
+          <Stat
+            label="Everyday daily pace"
+            value={whole(pace.dailyOre) + "/day"}
+            detail={paceDiffText}
+          />
+          <Stat
+            label="Fixed vs. Everyday"
+            value={fixedPct + "% · " + everydayPct + "%"}
+            detail={whole(fixedOre) + " fixed · " + whole(everydayOre) + " everyday"}
+          />
+          <Stat
+            label="Money in"
+            value={signed(data.inOre)}
+            positive
+            detail={
+              incomeGroups.length
+                ? incomeGroups.map((g) => (
+                    <span className="rd-block" key={g.key}>
+                      {whole(g.amount)} {g.label}
+                    </span>
+                  ))
+                : "No recorded income"
+            }
+          />
+        </div>
+
+        <div className="rd-split-wrap" aria-label="Regular and fixed vs everyday spending split">
+          <div className="rd-split-bar" role="img" aria-label={"Regular & Fixed " + fixedPct + "%, Everyday " + everydayPct + "%"}>
+            {fixedOre > 0 && <span className="rd-split-fixed" style={{ flexGrow: fixedOre }} />}
+            {everydayOre > 0 && <span className="rd-split-everyday" style={{ flexGrow: everydayOre }} />}
+            {reviewOre > 0 && <span className="rd-split-review" style={{ flexGrow: reviewOre }} />}
+          </div>
+          <div className="rd-split-grid">
+            <div className={"rd-split-card" + (scope === "fixed" ? " active" : "")}>
+              <div className="rd-split-head">
+                <button className="rd-split-title" onClick={() => selectScope(scope === "fixed" ? "all" : "fixed")}>
+                  <i className="rd-dot-fixed" />
+                  <span>Regular &amp; Fixed</span>
+                  <small>{fixedPct}% of outflows</small>
+                </button>
+                <strong>{money(fixedOre)}</strong>
+              </div>
+              <div className="rd-split-rows">
+                {fixedGroups.map((g) => {
+                  const pct = fixedOre > 0 ? Math.round((g.amountOre / fixedOre) * 100) : 0;
+                  const isActive = activeGroup === g.name;
+                  return (
+                    <button
+                      key={g.name}
+                      className={"rd-split-row" + (isActive ? " selected" : "")}
+                      aria-pressed={isActive}
+                      onClick={() => pickGroup(g.name)}
+                    >
+                      <span>{g.name}</span>
+                      <span className="rd-split-mini">
+                        <i style={{ width: Math.min(100, pct) + "%" }} />
+                      </span>
+                      <b>{whole(g.amountOre)}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={"rd-split-card" + (scope === "everyday" ? " active" : "")}>
+              <div className="rd-split-head">
+                <button className="rd-split-title" onClick={() => selectScope(scope === "everyday" ? "all" : "everyday")}>
+                  <i className="rd-dot-everyday" />
+                  <span>Everyday &amp; Flexible</span>
+                  <small>{whole(pace.dailyOre)}/day · {paceDiffText}</small>
+                </button>
+                <strong>{money(everydayOre)}</strong>
+              </div>
+              <div className="rd-split-rows">
+                {everydayCats.slice(0, 4).map((c) => {
+                  const pct = everydayOre > 0 ? Math.round((c.amountOre / everydayOre) * 100) : 0;
+                  const isActive = cat === c.key;
+                  return (
+                    <button
+                      key={c.key}
+                      className={"rd-split-row" + (isActive ? " selected" : "")}
+                      aria-pressed={isActive}
+                      onClick={() => pickCat(c.key)}
+                    >
+                      <span>{c.label}</span>
+                      <span className="rd-split-mini rd-split-mini-ev">
+                        <i style={{ width: Math.min(100, pct) + "%" }} />
+                      </span>
+                      <b>{whole(c.amountOre)}</b>
+                    </button>
+                  );
+                })}
+                {everydayCats.length === 0 && <p className="rd-foot">No everyday spending recorded in {monthLabel(selected)}.</p>}
+              </div>
+            </div>
+          </div>
+          {reviewOre > 0 && (
+            <p className="rd-split-review-note">
+              {money(reviewOre)} is flagged as <b>Needs review</b> and is kept separate from Fixed and Everyday until classified.
+            </p>
+          )}
+        </div>
+
+        <SpendingChart
+          months={stats}
+          selected={selected}
+          current={current}
+          onSelect={selectMonth}
+          scope={scope}
+          activeGroup={activeGroup}
+          activeCat={cat}
+        />
+
+        <div className="rd-listhead rd-spending-head">
+          <h2>
+            {activeFilterLabel ? activeFilterLabel : scope === "fixed" ? "Regular & fixed transactions" : scope === "everyday" ? "Everyday transactions" : "Transactions"} in{" "}
+            {monthLabel(selected)}
+          </h2>
+          <Segmented
+            value={mode}
+            options={[
+              { value: "out", label: "Money out" },
+              { value: "in", label: "Money in" },
+              { value: "all", label: "All" },
+            ] as const}
+            onChange={setMode}
+            label="Transaction direction"
+          />
+          {activeFilterLabel && (
+            <button className="rd-filter-pill" onClick={clearFilters}>
+              {activeFilterLabel} ×
+            </button>
+          )}
+          <span className="rd-head-spacer" />
+        </div>
+
+        <div>
+          {dates.map((date) => {
+            const rows = visible.filter((r) => r.date === date);
+            return (
+              <div className="rd-day" key={date}>
+                <div>
+                  {dateLabel(date)}
+                  <small>
+                    {new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"))} ·{" "}
+                    {signed(sumOre(rows.map((r) => (r.direction === "income" ? r.amountOre : -r.amountOre))))}
+                  </small>
+                </div>
+                <div>
+                  {rows.map((r) => (
+                    <div className="rd-tx" key={r.id}>
+                      <span>
+                        {r.name}
+                        {r.note && <small>{r.note}</small>}
+                      </span>
+                      <span className="rd-tx-cat">
+                        <i style={{ background: COLORS[data.groups.findIndex((g) => g.name === r.group)] }} />
+                        {r.label}
+                      </span>
+                      <strong className={r.direction === "income" || r.amountOre < 0 ? "rd-positive" : ""}>
+                        {signed(r.direction === "income" ? r.amountOre : -r.amountOre)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {!visible.length && <p className="rd-foot">Nothing here for this filter.</p>}
+        </div>
+
+        <p className="rd-foot">
+          {data.transferCount} confirmed transfer entries ({money(data.transfersOre)} moved out) and {money(data.settlementsOre)} in recorded
+          obligation settlements are separate from economic spending. Cash activity counts each cash-side payment once; true economic spend:{" "}
+          {money(data.trueSpendOre)}.
+        </p>
+        <Warnings
+          warnings={[
+            ...data.warnings,
+            ...(data.unresolvedCount > 0
+              ? [
+                  "Review movements: " +
+                    money(data.unresolvedExpenseOre) +
+                    " out / " +
+                    money(data.unresolvedIncomeOre) +
+                    " in. These amounts may include ungrouped payments already shown above.",
+                ]
+              : []),
+            ...(snapshot.undatedObligationLines?.length
+              ? [snapshot.undatedObligationLines.length + " obligation lines have no reliable purchase date and are omitted from monthly spending."]
+              : []),
+          ]}
+        />
+      </section>
+
+      <aside className="rd-side">
+        <h2>Where it went</h2>
+        <div className="rd-big">{money(scopeOutOre)}</div>
+        <p className="rd-kicker">
+          {scope === "all" ? "Reviewed cash out" : scope === "fixed" ? "Regular & fixed" : "Everyday"} in {monthLabel(selected)}
+          {data.unresolvedCount ? " · incomplete" : ""}
+        </p>
+        <Stack
+          rows={sidebarGroups.map((g) => ({
+            id: g.name,
+            label: g.name,
+            amountOre: g.amountOre,
+            color: COLORS[data.groups.findIndex((x) => x.name === g.name)]!,
+          }))}
+          onSelect={(id) => pickGroup(id as SpendingGroup)}
+        />
+        {sidebarGroups.map((g) => {
+          const colorIdx = data.groups.findIndex((x) => x.name === g.name);
+          const cats = data.cats.filter((c) => c.group === g.name);
+          return (
+            cats.length > 0 && (
+              <div key={g.name}>
+                {!(cats.length === 1 && (cats[0]?.label === g.name || g.name === "Debt repayments")) && (
+                  <button
+                    className={"rd-group-heading rd-group-btn" + (activeGroup === g.name ? " selected" : "")}
+                    aria-pressed={activeGroup === g.name}
+                    onClick={() => pickGroup(g.name)}
+                  >
+                    <b>{g.name}</b>
+                    <span>{money(g.amountOre)}</span>
+                  </button>
+                )}
+                {cats.map((c) => (
+                  <button
+                    key={c.key}
+                    className={
+                      "rd-category" +
+                      (cat === c.key ? " selected" : "") +
+                      ((cat && cat !== c.key) || (activeGroup && activeGroup !== g.name) ? " dim" : "")
+                    }
+                    aria-pressed={cat === c.key}
+                    onClick={() => pickCat(c.key)}
+                  >
+                    <span>
+                      <i style={{ background: COLORS[colorIdx] }} />
+                      {c.label}
+                      <b>{money(c.amountOre)}</b>
+                    </span>
+                    <svg viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true">
+                      <rect width="100" height="2" rx="1" fill="#eef0f3" />
+                      <rect
+                        width={Math.min(100, Math.max(0, (c.amountOre / (scopeOutOre || 1)) * 100))}
+                        height="2"
+                        rx="1"
+                        fill={COLORS[colorIdx]}
+                      />
+                    </svg>
+                    <small>
+                      {c.count} {c.count === 1 ? "entry" : "entries"} · {Math.round((c.amountOre / (scopeOutOre || 1)) * 100)}%
+                    </small>
+                  </button>
+                ))}
+              </div>
+            )
+          );
+        })}
+        <Note extras={extras} page="spending" month={selected} onManage={() => onManage("planning")} />
+      </aside>
+    </div>
+  );
 }
-const scenarioLabels={rent:"Pay rent now",csn:"CSN catch-up arrives",small:"Include subscriptions and small bills"};
-function Forecast({snapshot,today,extras,judgements,onManage}:ViewProps){
- const [period,setPeriod]=useState<"month"|"next">(()=>hash().get("range")==="jan"?"next":"month");
- const [options,setOptions]=useState(()=>({rent:hash().has("rent"),csn:hash().has("csn"),small:hash().has("subs")}));
- const expanded=useExpanded(),through=monthEnd(today,period==="next"?1:0);
- const data=workspaceForecast(snapshot,today,through,judgements,extras,options);
- const end=data.endOre,full=end===null?null:checkedAdd(end,data.scenarios.csn.maxOre);
- const currentMonthEnd=workspaceForecast(snapshot,today,monthEnd(today),judgements,extras,options).endOre;
- return <div className="rd-main"><section><Hero kicker={"Forecast · "+dateLabel(today)+" to "+dateLabel(through)} control={<Segmented value={period} options={[{value:"month",label:"Through "+monthLabel(today)},{value:"next",label:"Through "+monthLabel(monthEnd(today,1))}] as const} onChange={setPeriod} label="Forecast horizon"/>}>{end===null?"Cash balance is needed for your forecast.":end<0?<>{options.csn||!data.scenarios.csn.count?"Scheduled balance: ": "Without CSN, "}{monthLabel(through)} ends about <em className="rd-negative rd-nowrap">{whole(-end)}</em> below zero.</>:<>{monthLabel(through)} ends with about <em>{whole(end)}</em> on the scheduled line.</>}</Hero>
- {data.warnings.length>0&&<p className="rd-review-flag">Provisional · {data.warnings.length} items need review.</p>}<StepChart data={data} today={today} through={through} csn={options.csn} onSelect={expanded.select}/>
- {period==="next"&&<p className="rd-foot">Next-month rent and bills are included only where recorded; any missing commitments are not on the line yet.</p>}
- <Timeline rows={data.points} today={today} opened={expanded.opened} onToggle={expanded.toggle} onManage={()=>onManage("bills")} header="Day by day" groupEnd/>
- <Warnings warnings={data.warnings}/><button className="rd-link" onClick={()=>onManage("forecast")}>Open 12-month forecast →</button>
- </section><aside className="rd-side"><h2>What if…</h2>{(["rent","csn","small"] as const).map(key=>{const s=data.scenarios[key];return <button key={key} className="rd-switch-row" role="switch" aria-checked={options[key]} disabled={!s.count} onClick={()=>setOptions(o=>({...o,[key]:!o[key]}))}><span>{key==="rent"?"Pay "+monthLabel(today)+" rent, part 1 now":scenarioLabels[key]}<small>{s.count?s.count+" recorded event"+(s.count===1?"":"s"):"No recorded scenario"}</small></span><b>{s.count?(key==="csn"?"+":"−")+range(s.minOre,s.maxOre):"—"}</b><span className={"rd-toggle"+(options[key]?" on":"")}/></button>;})}
- <div className="rd-results">{[{label:"Lowest before payday",amount:data.lowestBeforePaydayOre},{label:"After payday"+(data.payday?" · "+dateLabel(data.payday):""),amount:data.afterPaydayOre},{label:dateLabel(monthEnd(today)),amount:currentMonthEnd},...(period==="next"?[{label:dateLabel(through),amount:end}]:[]),...(options.csn&&data.scenarios.csn.count?[{label:"If full CSN catch-up arrives",amount:full}]:[])].map(r=><div key={r.label}><span>{r.label}</span><b className={r.amount!==null&&r.amount<0?"rd-negative":""}>{money(r.amount)}</b></div>)}</div>
- <Note extras={extras} page="forecast" month={today.slice(0,7)} onManage={()=>onManage("planning")}/></aside></div>;
+
+const horizonOptions = [
+  { value: "1", label: "1M" },
+  { value: "2", label: "2M" },
+  { value: "3", label: "3M" },
+  { value: "4", label: "4M" },
+  { value: "5", label: "5M" },
+  { value: "6", label: "6M" },
+] as const;
+type HorizonKey = (typeof horizonOptions)[number]["value"];
+
+function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) {
+  const [horizon, setHorizon] = useState<HorizonKey>(() => {
+    const r = hash().get("range");
+    if (r === "1" || r === "2" || r === "3" || r === "4" || r === "5" || r === "6") return r;
+    if (r === "jan") return "2";
+    return "2";
+  });
+  const [activeWhatIfs, setActiveWhatIfs] = useState<Set<string>>(() => new Set());
+  const expanded = useExpanded();
+  const monthsCount = Number(horizon);
+  const through = monthEnd(today, monthsCount - 1);
+
+  const baseData = useMemo(
+    () => workspaceForecast(snapshot, today, through, judgements, extras, { rent: false, csn: false, small: false }),
+    [snapshot, today, through, judgements, extras],
+  );
+  const whatIfs = useMemo(() => buildForecastWhatIfs(baseData), [baseData]);
+  const data = useMemo(() => applyForecastWhatIfs(baseData, whatIfs, activeWhatIfs), [baseData, whatIfs, activeWhatIfs]);
+
+  const currentMonthEnd = useMemo(() => {
+    const cmBase = workspaceForecast(snapshot, today, monthEnd(today), judgements, extras, { rent: false, csn: false, small: false });
+    const cmWhatIfs = buildForecastWhatIfs(cmBase);
+    return applyForecastWhatIfs(cmBase, cmWhatIfs, activeWhatIfs).endOre;
+  }, [snapshot, today, judgements, extras, activeWhatIfs]);
+
+  const end = data.endOre;
+  const toggleWhatIf = (id: string) =>
+    setActiveWhatIfs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="rd-main">
+      <section>
+        <Hero
+          kicker={"Forecast · " + dateLabel(today) + " to " + dateLabel(through)}
+          control={<Segmented value={horizon} options={horizonOptions} onChange={setHorizon} label="Forecast horizon (months)" />}
+        >
+          {end === null ? (
+            "Cash balance is needed for your forecast."
+          ) : end < 0 ? (
+            <>
+              {monthLabel(through)} ends about <em className="rd-negative rd-nowrap">{whole(-end)}</em> below zero
+              {data.activeCount > 0 ? " in this what-if" : ""}.
+            </>
+          ) : (
+            <>
+              {monthLabel(through)} ends with about <em className="rd-positive rd-nowrap">{whole(end)}</em>{" "}
+              {data.activeCount > 0 ? "in this what-if" : "on the scheduled line"}.
+            </>
+          )}
+        </Hero>
+
+        {data.activeCount > 0 && (
+          <div className="rd-whatif-banner">
+            <span>
+              What-if active ({data.activeCount}) ·{" "}
+              <strong className={data.endDeltaOre >= 0 ? "rd-positive" : "rd-negative"}>{signed(data.endDeltaOre)}</strong> vs. baseline
+            </span>
+            <button className="rd-link" onClick={() => setActiveWhatIfs(new Set())}>
+              Reset
+            </button>
+          </div>
+        )}
+        {data.warnings.length > 0 && <p className="rd-review-flag">Provisional · {data.warnings.length} items need review.</p>}
+
+        <StepChart data={data} today={today} through={through} csn={false} onSelect={expanded.select} />
+        {monthsCount > 1 && (
+          <p className="rd-foot">
+            Future months include only recorded recurring bills, subscriptions, debt schedules, income, and accountant assumptions through{" "}
+            {dateLabel(through)}.
+          </p>
+        )}
+        <Timeline rows={data.points} today={today} opened={expanded.opened} onToggle={expanded.toggle} onManage={() => onManage("bills")} header="Day by day" groupEnd />
+        <Warnings warnings={data.warnings} />
+        <button className="rd-link" onClick={() => onManage("forecast")}>
+          Open 12-month forecast →
+        </button>
+      </section>
+
+      <aside className="rd-side">
+        <div className="rd-side-head">
+          <h2>What if…</h2>
+          {data.activeCount > 0 && (
+            <button className="rd-link" onClick={() => setActiveWhatIfs(new Set())}>
+              Reset
+            </button>
+          )}
+        </div>
+        {whatIfs.length > 0 ? (
+          whatIfs.map((w) => {
+            const on = activeWhatIfs.has(w.id);
+            const deltaText =
+              w.minDeltaOre === w.maxDeltaOre
+                ? signed(w.maxDeltaOre)
+                : (w.maxDeltaOre >= 0 ? "+" : "−") + range(Math.abs(w.minDeltaOre), Math.abs(w.maxDeltaOre));
+            return (
+              <button
+                key={w.id}
+                className={"rd-switch-row" + (on ? " is-on" : "")}
+                role="switch"
+                aria-checked={on}
+                onClick={() => toggleWhatIf(w.id)}
+              >
+                <span>
+                  {w.label}
+                  <small>{w.detail}</small>
+                </span>
+                <b className={w.maxDeltaOre > 0 ? "rd-positive" : w.maxDeltaOre < 0 ? "rd-negative" : ""}>{deltaText}</b>
+                <span className={"rd-toggle" + (on ? " on" : "")} />
+              </button>
+            );
+          })
+        ) : (
+          <p className="rd-foot">No optional scenarios or deferrable items recorded in this horizon.</p>
+        )}
+
+        <div className="rd-results">
+          {[
+            { label: "Lowest before payday", amount: data.lowestBeforePaydayOre },
+            { label: "After payday" + (data.payday ? " · " + dateLabel(data.payday) : ""), amount: data.afterPaydayOre },
+            { label: dateLabel(monthEnd(today)), amount: currentMonthEnd },
+            ...(monthsCount > 1 ? [{ label: dateLabel(through), amount: end }] : []),
+          ].map((r) => (
+            <div key={r.label}>
+              <span>{r.label}</span>
+              <b className={r.amount !== null && r.amount < 0 ? "rd-negative" : r.amount !== null && r.amount > 0 ? "rd-positive" : ""}>
+                {money(r.amount)}
+              </b>
+            </div>
+          ))}
+        </div>
+        <Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
+      </aside>
+    </div>
+  );
 }
 function Debts({snapshot,today,extras,judgements,onManage,repository,busy,run}:ViewProps){
  const data=buildDebtLedger(snapshot,judgements,today);
