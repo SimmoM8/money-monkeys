@@ -116,6 +116,21 @@ export type ForecastMonthlySnapshot = Omit<CatalogOwned,"metadata"> & {
   expected_start_balance_ore:AmountOre|null; expected_end_balance_ore:AmountOre|null;
   locked_at:Timestamp; note:string|null; rationale:string; created_by:"grok"|"user"; author_label?:string|null;
 };
+export type SavingsGoalKind = "goal"|"mission"|"wishlist";
+export type SavingsGoalStatus = "active"|"paused"|"completed"|"archived";
+export type SavingsGoal = Omit<CatalogOwned,"metadata"> & {
+  name:string; kind:SavingsGoalKind; status:SavingsGoalStatus; target_ore:AmountOre; saved_ore:AmountOre;
+  priority:number; target_date:DateOnly|null; note:string|null; rationale:string|null; created_by:"grok"|"user"; author_label?:string|null;
+};
+export type MonthlyBudget = Omit<CatalogOwned,"metadata"> & {
+  year_month:string; income_ore:AmountOre; fixed_bills_ore:AmountOre; debt_repayments_ore:AmountOre;
+  planned_savings_ore:AmountOre; everyday_budget_ore:AmountOre; note:string|null; rationale:string;
+  created_by:"grok"|"user"; author_label?:string|null;
+};
+export type BudgetCategoryTarget = Omit<CatalogOwned,"metadata"> & {
+  year_month:string; category_key:string; target_ore:AmountOre; note:string|null; rationale:string;
+  created_by:"grok"|"user"; author_label?:string|null;
+};
 type CatalogInsert<T extends CatalogOwned> = Omit<T, keyof CatalogOwned> & Partial<CatalogOwned>;
 type CatalogUpdate<T extends CatalogOwned> = Partial<Omit<T, keyof CatalogOwned>>;
 export type IncomeSourceInsert = CatalogInsert<IncomeSource>;
@@ -160,6 +175,9 @@ export type Database = {
       invoice_period_resolutions: {Row:InvoicePeriodResolution;Insert:never;Update:never;Relationships:[]};
       forecast_monthly_plans: {Row:ForecastMonthlyPlan;Insert:never;Update:never;Relationships:[]};
       forecast_monthly_snapshots: {Row:ForecastMonthlySnapshot;Insert:never;Update:never;Relationships:[]};
+      savings_goals: {Row:SavingsGoal;Insert:never;Update:never;Relationships:[]};
+      monthly_budgets: {Row:MonthlyBudget;Insert:never;Update:never;Relationships:[]};
+      budget_category_targets: {Row:BudgetCategoryTarget;Insert:never;Update:never;Relationships:[]};
       accountant_changes: {Row:AccountantChange;Insert:never;Update:never;Relationships:[]};
       obligations: {Row:Obligation;Insert:never;Update:never;Relationships:[]};
       obligation_revisions: {Row:ObligationRevision;Insert:never;Update:never;Relationships:[]};
@@ -208,6 +226,13 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      upsert_savings_goal:{Args:{p_row:Json};Returns:Json};
+      delete_savings_goal:{Args:{p_id:string};Returns:Json};
+      reorder_savings_goals:{Args:{p_ids:string[]};Returns:Json};
+      upsert_monthly_budget:{Args:{p_row:Json};Returns:Json};
+      delete_monthly_budget:{Args:{p_year_month:string;p_rationale:string};Returns:Json};
+      upsert_budget_category_target:{Args:{p_row:Json};Returns:Json};
+      delete_budget_category_target:{Args:{p_year_month:string;p_category_key:string;p_rationale:string};Returns:Json};
       upsert_forecast_monthly_plan:{Args:{p_row:Json};Returns:Json};
       delete_forecast_monthly_plan:{Args:{p_year_month:string;p_rationale:string};Returns:Json};
       upsert_forecast_monthly_snapshot:{Args:{p_row:Json};Returns:Json};

@@ -253,3 +253,61 @@ describe("v2.13 forecast-plan and forecast-snapshot CLI commands", () => {
     });
   });
 });
+
+describe("v2.14 savings and budget CLI commands", () => {
+  it("parses savings list, add, promote, reorder, and delete commands", () => {
+    expect(parseV2(["savings", "list"])).toEqual({ kind: "savings-list" });
+    expect(parseV2(["savings", "add", "--name", "Emergency buffer", "--target", "15000", "--saved", "3000", "--kind", "goal", "--priority", "1"])).toEqual({
+      kind: "savings-add",
+      name: "Emergency buffer",
+      kindVal: "goal",
+      targetOre: 1500000,
+      savedOre: 300000,
+      priority: 1,
+    });
+    expect(parseV2(["savings", "promote", "--id", id, "--kind", "mission"])).toEqual({
+      kind: "savings-promote",
+      id,
+      kindVal: "mission",
+    });
+    expect(parseV2(["savings", "reorder", "--ids", id])).toEqual({ kind: "savings-reorder", ids: [id] });
+    expect(parseV2(["savings", "delete", "--id", id])).toEqual({ kind: "savings-delete", id });
+  });
+
+  it("parses budget list, show, set, delete, category-set, and category-delete commands", () => {
+    expect(parseV2(["budget", "list"])).toEqual({ kind: "budget-list" });
+    expect(parseV2(["budget", "show", "--month", "2027-01"])).toEqual({ kind: "budget-show", month: "2027-01" });
+    expect(parseV2(["budget", "set", "--month", "2027-01", "--income", "28000", "--fixed", "9000", "--debt", "4000", "--savings", "5000", "--everyday", "10000", "--rationale", "Jan baseline"])).toEqual({
+      kind: "budget-set",
+      month: "2027-01",
+      incomeOre: 2800000,
+      fixedOre: 900000,
+      debtOre: 400000,
+      savingsOre: 500000,
+      everydayOre: 1000000,
+      rationale: "Jan baseline",
+    });
+    expect(parseV2(["budget", "category-set", "--month", "2027-01", "--category", "groceries", "--target", "3500", "--rationale", "Food"])).toEqual({
+      kind: "budget-category-set",
+      month: "2027-01",
+      categoryKey: "groceries",
+      targetOre: 350000,
+      rationale: "Food",
+    });
+    expect(parseV2(["budget", "category-delete", "--month", "2027-01", "--category", "groceries", "--rationale", "Dropped"])).toEqual({
+      kind: "budget-category-delete",
+      month: "2027-01",
+      categoryKey: "groceries",
+      rationale: "Dropped",
+    });
+  });
+
+  it("executes savings and budget RPCs cleanly", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { id, ok: true }, error: null });
+    const client = { rpc } as unknown as MoneyMonkeysClient;
+    await executeV2(parseV2(["savings", "add", "--name", "Buffer", "--target", "10000"])!, client, id, "2026-12-25");
+    expect(rpc).toHaveBeenLastCalledWith("upsert_savings_goal", expect.objectContaining({ p_row: expect.objectContaining({ name: "Buffer", target_ore: 1000000, created_by: "grok" }) }));
+    await executeV2(parseV2(["budget", "set", "--month", "2027-01", "--income", "28000", "--fixed", "9000", "--debt", "4000", "--savings", "5000", "--everyday", "10000", "--rationale", "Jan baseline"])!, client, id, "2026-12-25");
+    expect(rpc).toHaveBeenLastCalledWith("upsert_monthly_budget", expect.objectContaining({ p_row: expect.objectContaining({ year_month: "2027-01", income_ore: 2800000, created_by: "grok" }) }));
+  });
+});

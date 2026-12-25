@@ -3,7 +3,7 @@ import { type WorkspaceExtras, workspaceNote, type WorkspacePoint, type Workspac
 import { COLORS, dateLabel, money, signed } from "./charts";
 import { NoteMarkdown, parseNoteBlocks, truncateNoteBlocks } from "./markdown";
 
-export type Page="home"|"spending"|"forecast"|"debts";
+export type Page="home"|"spending"|"forecast"|"debts"|"savings"|"budget";
 export type Navigate=(page:Page)=>void;
 export function Segmented<T extends string>({value,options,onChange,label}:{value:T;options:readonly {value:T;label:string;disabled?:boolean}[];onChange:(value:T)=>void;label:string}){return <div className="rd-seg" role="group" aria-label={label}>{options.map(o=><button key={o.value} aria-pressed={value===o.value} disabled={o.disabled} onClick={()=>onChange(o.value)}>{o.label}</button>)}</div>;}
 export function Hero({kicker,children,control}:{kicker:string;children:ReactNode;control?:ReactNode}){return <div className="rd-hero"><div><p className="rd-kicker">{kicker}</p><h1>{children}</h1></div>{control}</div>;}

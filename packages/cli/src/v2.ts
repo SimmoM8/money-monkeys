@@ -32,6 +32,18 @@ export type V2Command =
  | {kind:"forecast-snapshot-list"}
  | {kind:"forecast-snapshot-lock";month:string;inOre?:number;outOre?:number;fromPlan:boolean;startBalanceOre?:number;endBalanceOre?:number;note?:string;rationale:string}
  | {kind:"forecast-snapshot-delete";month:string;rationale:string}
+ | {kind:"savings-list"}
+ | {kind:"savings-add";name:string;kindVal:"goal"|"mission"|"wishlist";targetOre:number;savedOre:number;priority:number;targetDate?:string;note?:string;rationale?:string}
+ | {kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;note?:string;rationale?:string}
+ | {kind:"savings-promote";id:string;kindVal:"goal"|"mission";rationale?:string}
+ | {kind:"savings-reorder";ids:string[]}
+ | {kind:"savings-delete";id:string}
+ | {kind:"budget-list"}
+ | {kind:"budget-show";month:string}
+ | {kind:"budget-set";month:string;incomeOre:number;fixedOre:number;debtOre:number;savingsOre:number;everydayOre:number;note?:string;rationale:string}
+ | {kind:"budget-delete";month:string;rationale:string}
+ | {kind:"budget-category-set";month:string;categoryKey:string;targetOre:number;note?:string;rationale:string}
+ | {kind:"budget-category-delete";month:string;categoryKey:string;rationale:string}
  | {kind:"forecast-snapshot-compare";months:number}
  | { kind:"reconcile-run"; dryRun:boolean }
  | { kind:"reconcile-report"; month?:string }
@@ -72,6 +84,8 @@ export const V2_HELP = [
  "income override --id UUID --month YYYY-MM --rationale TEXT [--amount SEK] [--amount-max SEK] [--date YYYY-MM-DD] [--uncertain true|false] [--skip true|false] [--note TEXT]",
  "forecast-plan list | set --month YYYY-MM --in SEK --out SEK --rationale TEXT [--note TEXT] | delete --month YYYY-MM --rationale TEXT",
  "forecast-snapshot list | lock --month YYYY-MM --rationale TEXT (--in SEK --out SEK | --from-plan) [--start-balance SEK] [--end-balance SEK] [--note TEXT] | delete --month YYYY-MM --rationale TEXT | compare [--months 1..12]",
+ "savings list | add --name TEXT --target SEK [--saved SEK] [--kind goal|mission|wishlist] [--priority N] [--target-date YYYY-MM-DD] [--note TEXT] [--rationale TEXT] | update --id UUID [...] | promote --id UUID [--kind goal|mission] [--rationale TEXT] | reorder --ids UUID,UUID | delete --id UUID",
+ "budget list | show [--month YYYY-MM] | set --month YYYY-MM --income SEK --fixed SEK --debt SEK --savings SEK --everyday SEK --rationale TEXT [--note TEXT] | delete --month YYYY-MM --rationale TEXT | category-set --month YYYY-MM --category KEY --target SEK --rationale TEXT [--note TEXT] | category-delete --month YYYY-MM --category KEY --rationale TEXT",
  "income overrides | income override-clear --id UUID --month YYYY-MM --rationale TEXT",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
@@ -93,7 +107,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  if(top==="debts"&&!(["list","show","upsert","settle","link-invoices"].includes(args[0]??"")))return null;
  if(top==="income"&&!(["override","overrides","override-clear"].includes(args[0]??"")))return null;
  if(top&&["categories","bills","subscriptions"].includes(top)&&args[0]!=="bulk"&&!(top==="bills"&&args[0]==="settle"))return null;
- if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts","income","forecast-plan","forecast-snapshot"].includes(top))return null;
+ if(!top||!["query","export","summary","create","update","remove","bank","review","rules","suggestions","links","reconcile","documents","obligations","assumptions","categorise","categories","bills","subscriptions","transfers","spend","debts","income","forecast-plan","forecast-snapshot","savings","budget"].includes(top))return null;
  if(argv.filter(x=>x==="--json").length>1)throw new Error("Duplicate --json.");
  function take(){const value=args.shift();if(!value||value.startsWith("--"))throw new Error("Missing argument.");return value;}
  function options(allowed:string[],switches:string[]=[]){
@@ -291,7 +305,84 @@ export function parseV2(argv:readonly string[]):V2Command|null {
  if(top==="rules"&&action==="add"){const flags=options(["pattern","category","priority"]);const raw=flags.get("priority")??"0";if(!/^-?\d+$/.test(raw))throw new Error("Invalid priority.");return {kind:"rules-add",pattern:required(flags.get("pattern")),category:required(flags.get("category")),priority:Number(raw)};}
  if(top==="suggestions"&&action==="list"){options([]);return {kind:"suggestions-list"};}
  if(top==="suggestions"&&action==="accept"){const id=take();options([]);return {kind:"suggestions-accept",id};}
- if(top==="forecast-plan"){
+ if(top==="savings"){
+   const reqKind=(v:string|undefined,def:"goal"|"mission"|"wishlist"="goal")=>{const k=(v??def);if(k!=="goal"&&k!=="mission"&&k!=="wishlist")throw new Error("Invalid savings kind.");return k;};
+   const reqStatus=(v:string)=>{if(v!=="active"&&v!=="paused"&&v!=="completed"&&v!=="archived")throw new Error("Invalid savings status.");return v;};
+   if(action==="list"){options([]);return {kind:"savings-list"};}
+   if(action==="add"){
+     const flags=options(["name","target","saved","kind","priority","target-date","note","rationale"]);
+     const name=required(flags.get("name")).trim();if(!name)throw new Error("Missing --name.");
+     const targetOre=parseSek(required(flags.get("target")));
+     const savedOre=flags.get("saved")!==undefined?parseSek(flags.get("saved")!):0;
+     const priority=flags.get("priority")!==undefined?Number(flags.get("priority")):0;
+     if(!Number.isInteger(priority)||priority<0)throw new Error("Invalid --priority.");
+     const targetDate=flags.get("target-date");if(targetDate&&!/^\d{4}-\d{2}-\d{2}$/.test(targetDate))throw new Error("Invalid --target-date.");
+     return {kind:"savings-add",name,kindVal:reqKind(flags.get("kind")),targetOre,savedOre,priority,...(targetDate?{targetDate}:{}),...(flags.get("note")?{note:flags.get("note")!.trim()}:{}),...(flags.get("rationale")?{rationale:flags.get("rationale")!.trim()}:{})};
+   }
+   if(action==="update"){
+     const flags=options(["id","name","target","saved","kind","status","priority","target-date","note","rationale"]);
+     const id=requireId(required(flags.get("id")));
+     const out:{kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;note?:string;rationale?:string}={kind:"savings-update",id};
+     if(flags.get("name")!==undefined)out.name=flags.get("name")!.trim();
+     if(flags.get("kind")!==undefined)out.kindVal=reqKind(flags.get("kind"));
+     if(flags.get("status")!==undefined)out.status=reqStatus(flags.get("status")!);
+     if(flags.get("target")!==undefined)out.targetOre=parseSek(flags.get("target")!);
+     if(flags.get("saved")!==undefined)out.savedOre=parseSek(flags.get("saved")!);
+     if(flags.get("priority")!==undefined){const p=Number(flags.get("priority"));if(!Number.isInteger(p)||p<0)throw new Error("Invalid --priority.");out.priority=p;}
+     if(flags.get("target-date")!==undefined)out.targetDate=flags.get("target-date")!;
+     if(flags.get("note")!==undefined)out.note=flags.get("note")!.trim();
+     if(flags.get("rationale")!==undefined)out.rationale=flags.get("rationale")!.trim();
+     return out;
+   }
+   if(action==="promote"){
+     const flags=options(["id","kind","rationale"]);
+     const k=flags.get("kind")??"goal";if(k!=="goal"&&k!=="mission")throw new Error("Promote kind must be goal or mission.");
+     return {kind:"savings-promote",id:requireId(required(flags.get("id"))),kindVal:k,...(flags.get("rationale")?{rationale:flags.get("rationale")!.trim()}:{})};
+   }
+   if(action==="reorder"){
+     const flags=options(["ids"]);
+     const ids=required(flags.get("ids")).split(",").map(s=>requireId(s.trim()));
+     if(!ids.length)throw new Error("Missing --ids.");
+     return {kind:"savings-reorder",ids};
+   }
+   if(action==="delete"){
+     const flags=options(["id"]);
+     return {kind:"savings-delete",id:requireId(required(flags.get("id")))};
+   }
+   throw new Error("Unknown command.");
+ }
+ if(top==="budget"){
+   const reqMonth=(v:string|undefined)=>{const m=required(v);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw new Error("Invalid --month (expected YYYY-MM).");return m;};
+   const reqRat=(v:string|undefined)=>{const r=required(v).trim();if(!r||r.length>2000)throw new Error("Invalid --rationale.");return r;};
+   if(action==="list"){options([]);return {kind:"budget-list"};}
+   if(action==="show"){
+     const flags=options(["month"]);
+     const month=flags.get("month")?reqMonth(flags.get("month")):"";
+     return {kind:"budget-show",month};
+   }
+   if(action==="set"){
+     const flags=options(["month","income","fixed","debt","savings","everyday","note","rationale"]);
+     const noteVal=flags.get("note")?.trim();
+     return {kind:"budget-set",month:reqMonth(flags.get("month")),incomeOre:parseSek(required(flags.get("income"))),fixedOre:parseSek(required(flags.get("fixed"))),debtOre:parseSek(required(flags.get("debt"))),savingsOre:parseSek(required(flags.get("savings"))),everydayOre:parseSek(required(flags.get("everyday"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
+   }
+   if(action==="delete"){
+     const flags=options(["month","rationale"]);
+     return {kind:"budget-delete",month:reqMonth(flags.get("month")),rationale:reqRat(flags.get("rationale"))};
+   }
+   if(action==="category-set"){
+     const flags=options(["month","category","target","note","rationale"]);
+     const categoryKey=required(flags.get("category")).trim();if(!categoryKey)throw new Error("Missing --category.");
+     const noteVal=flags.get("note")?.trim();
+     return {kind:"budget-category-set",month:reqMonth(flags.get("month")),categoryKey,targetOre:parseSek(required(flags.get("target"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
+   }
+   if(action==="category-delete"){
+     const flags=options(["month","category","rationale"]);
+     const categoryKey=required(flags.get("category")).trim();if(!categoryKey)throw new Error("Missing --category.");
+     return {kind:"budget-category-delete",month:reqMonth(flags.get("month")),categoryKey,rationale:reqRat(flags.get("rationale"))};
+   }
+   throw new Error("Unknown command.");
+ }
+  if(top==="forecast-plan"){
    const reqMonth=(v:string|undefined)=>{const m=required(v);if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw new Error("Invalid month (expected YYYY-MM).");return m;};
    const reqRat=(v:string|undefined)=>{const r=required(v).trim();if(!r||r.length>2000)throw new Error("Rationale is required (1–2000 characters).");return r;};
    if(action==="list"){options([]);return {kind:"forecast-plan-list"};}
@@ -453,7 +544,69 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    if(result.error||result.data===null)throw new Error("Accountant write failed. Check values, permissions and migration.");
    return result.data;
  }
- case "forecast-plan-list":{
+ case "savings-list":{
+   const rows=await data.read("savings_goals");
+   return {rows};
+ }
+ case "savings-add":{
+   const result=await client.rpc("upsert_savings_goal",{p_row:{name:command.name,kind:command.kindVal,status:"active",target_ore:command.targetOre,saved_ore:command.savedOre,priority:command.priority,target_date:command.targetDate??null,note:command.note??null,rationale:command.rationale??null,created_by:"grok"}});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not create savings goal.");
+   return result.data;
+ }
+ case "savings-update":{
+   const existing=(await data.read("savings_goals") as unknown as Array<{id:string;name:string;kind:string;status:string;target_ore:number;saved_ore:number;priority:number;target_date:string|null;note:string|null;rationale:string|null}>).find(r=>r.id===command.id);
+   if(!existing)throw new Error("Savings goal not found.");
+   const result=await client.rpc("upsert_savings_goal",{p_row:{id:command.id,name:command.name??existing.name,kind:command.kindVal??existing.kind,status:command.status??existing.status,target_ore:command.targetOre??existing.target_ore,saved_ore:command.savedOre??existing.saved_ore,priority:command.priority??existing.priority,target_date:command.targetDate!==undefined?command.targetDate:existing.target_date,note:command.note!==undefined?command.note:existing.note,rationale:command.rationale!==undefined?command.rationale:existing.rationale,created_by:"grok"}});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not update savings goal.");
+   return result.data;
+ }
+ case "savings-promote":{
+   const existing=(await data.read("savings_goals") as unknown as Array<{id:string;name:string;status:string;target_ore:number;saved_ore:number;priority:number;target_date:string|null;note:string|null;rationale:string|null}>).find(r=>r.id===command.id);
+   if(!existing)throw new Error("Savings goal not found.");
+   const result=await client.rpc("upsert_savings_goal",{p_row:{id:command.id,name:existing.name,kind:command.kindVal,status:"active",target_ore:existing.target_ore,saved_ore:existing.saved_ore,priority:existing.priority,target_date:existing.target_date,note:existing.note,rationale:command.rationale??existing.rationale,created_by:"grok"}});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not promote wishlist item.");
+   return result.data;
+ }
+ case "savings-reorder":{
+   const result=await client.rpc("reorder_savings_goals",{p_ids:command.ids});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not reorder savings goals.");
+   return result.data;
+ }
+ case "savings-delete":{
+   const result=await client.rpc("delete_savings_goal",{p_id:command.id});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not delete savings goal.");
+   return result.data;
+ }
+ case "budget-list":{
+   const [budgets,targets]=await Promise.all([data.read("monthly_budgets"),data.read("budget_category_targets")]);
+   return {budgets,targets};
+ }
+ case "budget-show":{
+   const month=command.month||today.slice(0,7);
+   const [budgets,targets]=await Promise.all([data.read("monthly_budgets"),data.read("budget_category_targets")]);
+   return {month,budget:(budgets as Array<{year_month?:string}>).find(b=>b.year_month===month)??null,targets:(targets as Array<{year_month?:string}>).filter(t=>t.year_month===month)};
+ }
+ case "budget-set":{
+   const result=await client.rpc("upsert_monthly_budget",{p_row:{year_month:command.month,income_ore:command.incomeOre,fixed_bills_ore:command.fixedOre,debt_repayments_ore:command.debtOre,planned_savings_ore:command.savingsOre,everyday_budget_ore:command.everydayOre,note:command.note??null,rationale:command.rationale,created_by:"grok"}});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not save monthly budget.");
+   return result.data;
+ }
+ case "budget-delete":{
+   const result=await client.rpc("delete_monthly_budget",{p_year_month:command.month,p_rationale:command.rationale});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not delete monthly budget.");
+   return result.data;
+ }
+ case "budget-category-set":{
+   const result=await client.rpc("upsert_budget_category_target",{p_row:{year_month:command.month,category_key:command.categoryKey,target_ore:command.targetOre,note:command.note??null,rationale:command.rationale,created_by:"grok"}});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not save budget category target.");
+   return result.data;
+ }
+ case "budget-category-delete":{
+   const result=await client.rpc("delete_budget_category_target",{p_year_month:command.month,p_category_key:command.categoryKey,p_rationale:command.rationale});
+   if(result.error||result.data===null)throw new Error(result.error?.message||"Could not delete budget category target.");
+   return result.data;
+ }
+  case "forecast-plan-list":{
    const rows=(await data.read("forecast_monthly_plans")).sort((a,b)=>String(a.year_month).localeCompare(String(b.year_month)));
    const snapshot=await createFinanceRepository(client,userId).load();
    const startBalanceOre=planningBalance(snapshot,today)?.amount_ore??null;

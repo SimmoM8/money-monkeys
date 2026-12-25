@@ -31,6 +31,11 @@ function mockRepository(bills: Bill[] = [bill], transactions: Transaction[] = [t
     deleteTransaction: vi.fn<FinanceRepository["deleteTransaction"]>().mockResolvedValue(undefined),
     recordPayment: vi.fn<FinanceRepository["recordPayment"]>().mockResolvedValue(undefined),
     markUnpaid: vi.fn<FinanceRepository["markUnpaid"]>().mockResolvedValue(undefined),
+    saveSavingsGoal: vi.fn<FinanceRepository["saveSavingsGoal"]>().mockResolvedValue({}),
+    deleteSavingsGoal: vi.fn<FinanceRepository["deleteSavingsGoal"]>().mockResolvedValue({}),
+    reorderSavingsGoals: vi.fn<FinanceRepository["reorderSavingsGoals"]>().mockResolvedValue({}),
+    saveMonthlyBudget: vi.fn<FinanceRepository["saveMonthlyBudget"]>().mockResolvedValue({}),
+    saveBudgetCategoryTarget: vi.fn<FinanceRepository["saveBudgetCategoryTarget"]>().mockResolvedValue({}),
   } satisfies FinanceRepository;
 }
 

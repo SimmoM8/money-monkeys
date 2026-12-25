@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.0 — 2026-12-25
+
+- **Savings & Goals page (no tables):** Active Goals & Missions and Wishlist tabs with one-click promotion from Wishlist to Active Goal, priority-order waterfall hit-date forecasting, interactive 12-month Savings Trajectory SVG chart with milestone markers, auto-calculated monthly savings rate from the recorded monthly budget baseline, cash balance reconciliation, and inline create/edit/reorder/delete controls.
+- **Budgeting page (no tables):** Top check-in hero with live Safe-to-spend this week and Safe per day, top-down monthly money map (Income → Fixed bills & rent → Debt repayments → Planned savings → Safe-to-spend everyday), interactive What-if tweaks to shift SEK toward savings or debt with live recalculation and save/reset, and live everyday category progress bars backed by Spending actuals (including unbudgeted spend rows and inline target editing).
+- **Supabase & CLI:** Added additive migration `20261225020000_v2_14_savings_budgeting.sql` (`savings_goals`, `monthly_budgets`, `budget_category_targets` + owner RLS + 7 RPCs) and `mm savings` / `mm budget` CLI commands for Accountant.
+
 ## 2.13.0 — 12-month rolling balance & Expected vs. Actual
 
 - Forecast sub-tabs: Detailed 1–6 months, 12-month balance, and Expected vs. Actual (strictly no tables).

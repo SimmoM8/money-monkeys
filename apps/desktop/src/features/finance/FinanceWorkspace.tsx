@@ -15,7 +15,7 @@ import UpdateBanner from "../updater/UpdateBanner";
 import { updateInProgress } from "../updater/updater-controller";
 import type { AppUpdater } from "../updater/use-app-updater";
 type ManagementScreen = "overview" | "bills" | "cash-flow" | "categories" | "subscriptions" | "debts" | "income" | "forecast" | "bank" | "planning" | "review";
-const TABS:readonly {id:Page;label:string}[]=[{id:"home",label:"Home"},{id:"spending",label:"Spending"},{id:"forecast",label:"Forecast"},{id:"debts",label:"Debts"}];
+const TABS:readonly {id:Page;label:string}[]=[{id:"home",label:"Home"},{id:"spending",label:"Spending"},{id:"forecast",label:"Forecast"},{id:"debts",label:"Debts"},{id:"savings",label:"Savings"},{id:"budget",label:"Budget"}];
 const MANAGEMENT:readonly {id:ManagementScreen;label:string}[]=[{id:"bank",label:"Banks & accounts"},{id:"review",label:"Review"},{id:"bills",label:"Bills & payments"},{id:"cash-flow",label:"Transactions & editing"},{id:"subscriptions",label:"Subscriptions"},{id:"income",label:"Income sources"},{id:"planning",label:"Plans, notes & goals"},{id:"categories",label:"Categories"},{id:"forecast",label:"12-month forecast"},{id:"overview",label:"Detailed overview"}];
 function pageFromHash():Page{const page=new URLSearchParams(location.hash.slice(1)).get("page");return TABS.find(t=>t.id===page)?.id??"home";}
 type Props = {
