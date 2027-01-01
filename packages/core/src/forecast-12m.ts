@@ -1,4 +1,4 @@
-import type { ForecastMonthlyPlan, ForecastMonthlySnapshot } from "./database";
+import type { ForecastMonthlyPlan, ForecastMonthlySnapshot, MonthlyBudget } from "./database";
 import type { FinanceSnapshot } from "./finance-repository";
 import { shiftMonth } from "./dates";
 import { checkedAdd } from "./money";
@@ -10,6 +10,8 @@ export type RollingBalanceMonth = {
   startBalanceOre: number | null;
   expectedInOre: number | null;
   expectedOutOre: number | null;
+  plannedSavingsOre: number;
+  source: "budget" | "plan" | "missing";
   netOre: number | null;
   endBalanceOre: number | null;
   note: string | null;
@@ -41,6 +43,8 @@ export function buildRolling12MonthBalance(input: {
   startMonth: string;
   startBalanceOre: number | null;
   plans: readonly ForecastMonthlyPlan[];
+  budgets?: readonly MonthlyBudget[];
+  rolloverOre?: number;
   monthCount?: number;
 }): Rolling12MonthBalance {
   const count = Math.max(1, Math.min(24, input.monthCount ?? 12));
@@ -48,9 +52,19 @@ export function buildRolling12MonthBalance(input: {
   for (const plan of input.plans) {
     byMonth.set(plan.year_month, plan);
   }
+  const budgetByMonth = new Map<string, MonthlyBudget>();
+  for (const b of input.budgets ?? []) {
+    budgetByMonth.set(b.year_month, b);
+  }
+  const latestBudgetBefore = (ym: string): MonthlyBudget | null => {
+    const exact = budgetByMonth.get(ym);
+    if (exact) return exact;
+    const prior = [...budgetByMonth.values()].filter((b) => b.year_month <= ym).sort((a, b) => b.year_month.localeCompare(a.year_month))[0];
+    return prior ?? null;
+  };
 
   const months: RollingBalanceMonth[] = [];
-  let running = input.startBalanceOre;
+  let running = input.startBalanceOre !== null && input.rolloverOre ? checkedAdd(input.startBalanceOre, input.rolloverOre) : input.startBalanceOre;
   let recordedCount = 0;
   let totalInOre = 0;
   let totalOutOre = 0;
@@ -60,13 +74,27 @@ export function buildRolling12MonthBalance(input: {
 
   for (let i = 0; i < count; i++) {
     const yearMonth = shiftMonth(input.startMonth, i);
+    const exactBudget = budgetByMonth.get(yearMonth);
     const plan = byMonth.get(yearMonth);
+    const fallbackBudget = !exactBudget && !plan ? latestBudgetBefore(yearMonth) : null;
+    const budget = exactBudget ?? fallbackBudget;
     const startBalanceOre = running;
 
-    if (plan) {
+    if (budget || plan) {
       recordedCount++;
-      const expectedInOre = plan.expected_in_ore;
-      const expectedOutOre = plan.expected_out_ore;
+      const useBudget = !!exactBudget || (!plan && !!fallbackBudget);
+      const plannedSavingsOre = useBudget && budget ? budget.planned_savings_ore : 0;
+      const expectedInOre = useBudget && budget ? budget.income_ore : plan!.expected_in_ore;
+      const expectedOutOre = useBudget && budget
+        ? checkedAdd(
+            checkedAdd(checkedAdd(budget.rent_ore ?? 0, budget.fixed_bills_ore), checkedAdd(budget.debt_repayments_ore, budget.family_repayments_ore ?? 0)),
+            checkedAdd(budget.everyday_budget_ore, budget.planned_savings_ore),
+          )
+        : plan!.expected_out_ore;
+      const source: "budget" | "plan" = useBudget ? "budget" : "plan";
+      const noteVal = useBudget && budget ? budget.note : plan!.note;
+      const ratVal = useBudget && budget ? budget.rationale : plan!.rationale;
+      const updVal = useBudget && budget ? budget.updated_at : plan!.updated_at;
       const netOre = checkedAdd(expectedInOre, -expectedOutOre);
       const endBalanceOre = startBalanceOre !== null ? checkedAdd(startBalanceOre, netOre) : null;
       running = endBalanceOre;
@@ -87,11 +115,13 @@ export function buildRolling12MonthBalance(input: {
         startBalanceOre,
         expectedInOre,
         expectedOutOre,
+        plannedSavingsOre,
+        source,
         netOre,
         endBalanceOre,
-        note: plan.note ?? null,
-        rationale: plan.rationale,
-        updatedAt: plan.updated_at,
+        note: noteVal ?? null,
+        rationale: ratVal,
+        updatedAt: updVal,
       });
     } else {
       months.push({
@@ -100,6 +130,8 @@ export function buildRolling12MonthBalance(input: {
         startBalanceOre,
         expectedInOre: null,
         expectedOutOre: null,
+        plannedSavingsOre: 0,
+        source: "missing",
         netOre: null,
         endBalanceOre: running,
         note: null,

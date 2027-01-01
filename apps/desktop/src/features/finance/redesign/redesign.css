@@ -319,3 +319,23 @@
   .rd-shell .rd-tabs button{padding:5px 7px;font-size:11.5px;}
   .rd-formula-eq{margin-left:0;}
 }
+
+/* v2.15 Unified Budget, Goals, Rollover & Home/Forecast cards */
+.rd-rollover-card,.rd-order-banner,.rd-home-budget-card{border:1px solid var(--rd-line);border-radius:12px;padding:14px 16px;background:#fff;display:grid;gap:8px;margin-top:14px;}
+.rd-rollover-card.is-surplus{border-color:#b7e4cf;background:#f5fcf8;}
+.rd-rollover-card.is-shortfall{border-color:#f5c2bd;background:#fff7f6;}
+.rd-rollover-sugs{display:grid;gap:6px;padding-top:4px;border-top:1px solid var(--rd-line);}
+.rd-sug-list{display:flex;flex-wrap:wrap;gap:8px;}
+.rd-sug-chip{border:1px solid var(--rd-line);border-radius:8px;padding:7px 10px;background:#fff;display:grid;gap:2px;font-size:12.5px;}
+.rd-sug-chip small{font-size:11.5px;color:var(--rd-muted);}
+.rd-order-banner{margin-top:0;background:#fafbfd;}
+.rd-order-banner p{margin:0;font-size:12.5px;color:var(--rd-secondary);}
+.rd-goal-dates{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--rd-secondary);}
+.rd-goal-dates b{color:var(--rd-text);}
+.rd-goal-share-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.rd-map-right{text-align:right;white-space:nowrap;}
+.rd-map-right small{display:block;font-size:11.5px;color:var(--rd-muted);}
+.rd-home-budget-card{margin-top:0;margin-bottom:14px;}
+.rd-home-budget-rows{display:grid;gap:6px;font-size:12.5px;}
+.rd-home-budget-rows>div{display:flex;justify-content:space-between;gap:10px;}
+.rd-home-budget-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--rd-line);font-size:11.5px;color:var(--rd-muted);}

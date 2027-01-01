@@ -8,7 +8,7 @@ export type { Bill, BillInsert, BillUpdate, BillRecurrence, BillStatus, Transact
 export { createSupabaseClient, processLock } from "./supabase";
 export type { MoneyMonkeysClient, SupabaseOptions, Session, User } from "./supabase";
 
-export { parseSek, formatSek, sekInput, checkedAdd } from "./money";
+export { parseSek, parseNonNegativeSek, formatSek, sekInput, checkedAdd } from "./money";
 export { daysInMonth, isDateOnly, requireDate, monthBounds, swedenToday, addDays, occurrenceInMonth, shiftMonth } from "./dates";
 export { occurrenceDates, buildOccurrences, compareOccurrences, dueLabel, upcomingOccurrences, paymentForOccurrence } from "./bills";
 export type { BillOccurrence } from "./bills";
@@ -24,7 +24,7 @@ export type { Category, CategoryKind, CategoryInsert, CategoryUpdate, Subscripti
 export { CATALOG_FIELDS, catalogDraft, parseCatalog, parseBalance, categoryKey, categoryLabel, subscriptionTotals, payoffMonths, debtTotals, debtDueDate, categoryTotals } from "./catalog";
 export type { CatalogSection, CatalogRow, CatalogDraft, CatalogWrite, CatalogSnapshot, CatalogField } from "./catalog";
 
-export type { IncomeSource, IncomeSourceInsert, IncomeSourceUpdate, IncomeOccurrenceOverride, InvoicePeriodResolution, ForecastMonthlyPlan, ForecastMonthlySnapshot, SavingsGoal, SavingsGoalKind, SavingsGoalStatus, MonthlyBudget, BudgetCategoryTarget } from "./database";
+export type { IncomeSource, IncomeSourceInsert, IncomeSourceUpdate, IncomeOccurrenceOverride, InvoicePeriodResolution, ForecastMonthlyPlan, ForecastMonthlySnapshot, SavingsGoal, SavingsGoalKind, SavingsGoalStatus, WantedDatePrecision, MonthlyBudget, BudgetCategoryTarget } from "./database";
 export { buildForecast, requireForecastMonths, DEFAULT_FORECAST_MONTHS, MAX_FORECAST_MONTHS } from "./forecast";
 export type { ForecastInput, ForecastItem, ForecastMonth } from "./forecast";
 

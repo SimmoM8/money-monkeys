@@ -11,6 +11,19 @@ export function parseSek(input: string): number {
   return Number(ore);
 }
 
+/** Parse SEK allowing 0 (e.g. 0 kr savings, debt, rent or fixed budget buckets). */
+export function parseNonNegativeSek(input: string): number {
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(input.trim());
+  if (!match) throw new Error("Enter a non-negative amount with up to two decimals.");
+  const whole = BigInt(match[1]!);
+  const fraction = BigInt((match[2] ?? "").padEnd(2, "0"));
+  const ore = whole * 100n + fraction;
+  if (ore < 0n || ore > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Amount must be zero or positive and within the supported range.");
+  }
+  return Number(ore);
+}
+
 export function checkedAdd(a: number, b: number): number {
   const sum = a + b;
   if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(sum)) {

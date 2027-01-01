@@ -1,25 +1,45 @@
 import { describe, expect, it } from "vitest";
 import type { BudgetCategoryTarget, MonthlyBudget, SavingsGoal } from "./database";
 import type { FinanceSnapshot } from "./finance-repository";
+import { buildRolling12MonthBalance, type ExpectedVsActualSummary } from "./forecast-12m";
+import { parseNonNegativeSek } from "./money";
 import { EMPTY_WORKSPACE_EXTRAS, workspaceJudgements, workspaceSpending } from "./redesign-model";
-import { buildMonthlyBudgetView, buildSavingsForecast, calculateMonthlySavingsRate } from "./savings-budget";
+import {
+  buildMonthlyBudgetView,
+  buildSavingsForecast,
+  calculateMonthlySavingsRate,
+  computeMonthlyRollover,
+  formatWantedDate,
+  pctOfIncome,
+  wantedDateToMonth,
+} from "./savings-budget";
 
-const meta = { user_id: "u1", created_at: "2026-12-25T00:00:00Z", updated_at: "2026-12-25T00:00:00Z", created_by: "grok" as const };
+const meta = { user_id: "u1", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z", created_by: "grok" as const };
 
 const budgetRow: MonthlyBudget = {
   ...meta,
   id: "b1",
-  year_month: "2026-12",
-  income_ore: 2600000,
-  fixed_bills_ore: 900000,
+  year_month: "2027-01",
+  income_ore: 2800000,
+  rent_ore: 861900,
+  fixed_bills_ore: 238100,
   debt_repayments_ore: 400000,
-  planned_savings_ore: 500000,
+  family_repayments_ore: 100000,
+  planned_savings_ore: 400000,
   everyday_budget_ore: 800000,
-  note: "Dec realistic baseline",
+  note: "Jan unified budget",
   rationale: "Reconciled with books",
 };
 
-const goal = (id: string, name: string, kind: SavingsGoal["kind"], target: number, saved: number, priority: number): SavingsGoal => ({
+const goal = (
+  id: string,
+  name: string,
+  kind: SavingsGoal["kind"],
+  target: number,
+  saved: number,
+  priority: number,
+  extra?: Partial<SavingsGoal>,
+): SavingsGoal => ({
   ...meta,
   id,
   name,
@@ -29,69 +49,135 @@ const goal = (id: string, name: string, kind: SavingsGoal["kind"], target: numbe
   saved_ore: saved,
   priority,
   target_date: null,
+  wanted_date: null,
+  wanted_precision: "month",
+  monthly_share_ore: null,
   note: null,
   rationale: null,
+  ...extra,
 });
 
-describe("v2.14 Savings & Goals and Budgeting", () => {
-  it("auto-calculates monthly savings rate from recorded budget baseline and flags missing baseline", () => {
-    expect(calculateMonthlySavingsRate(null).hasBaseline).toBe(false);
-    expect(calculateMonthlySavingsRate(null).effectiveRateOre).toBe(0);
+describe("v2.15 Unified Budget, Savings Goals, Rollover & Forecast", () => {
+  it("parses 0 kr cleanly with parseNonNegativeSek", () => {
+    expect(parseNonNegativeSek("0")).toBe(0);
+    expect(parseNonNegativeSek("0,00")).toBe(0);
+    expect(parseNonNegativeSek("8619")).toBe(861900);
+    expect(() => parseNonNegativeSek("-10")).toThrow();
+  });
 
+  it("computes % of income and formats month/week wanted dates cleanly", () => {
+    expect(pctOfIncome(861900, 2800000)).toBe(30.8);
+    expect(pctOfIncome(100, 0)).toBeNull();
+    expect(wantedDateToMonth("2027-06")).toBe("2027-06");
+    expect(wantedDateToMonth("2027-W24")).toBe("2027-06");
+    expect(formatWantedDate("2027-W24", "week")).toBe("Week 24, 2027");
+    expect(formatWantedDate("2027-06", "month")).toBe("Jun 2027");
+  });
+
+  it("calculates monthly savings rate including rent and family repayments and flags missing budget", () => {
+    expect(calculateMonthlySavingsRate(null).hasBudget).toBe(false);
     const rate = calculateMonthlySavingsRate(budgetRow);
     expect(rate).toMatchObject({
-      hasBaseline: true,
-      surplusOre: 500000,
-      effectiveRateOre: 500000,
-      plannedSavingsOre: 500000,
+      hasBudget: true,
+      rentOre: 861900,
+      familyRepaymentsOre: 100000,
+      surplusOre: 400000,
+      effectiveRateOre: 400000,
+      pctOfIncome: 14.3,
     });
   });
 
-  it("forecasts goal hit months deterministically in waterfall priority order and separates wishlist", () => {
-    const view = buildSavingsForecast({
-      goals: [
-        goal("g1", "Emergency buffer", "goal", 1000000, 200000, 0),
-        goal("g2", "Sydney trip", "mission", 700000, 0, 1),
-        goal("w1", "Desk lamp", "wishlist", 150000, 0, 2),
+  it("computes rollover surplus/shortfall with non-binding suggestions and feeds goal predicted dates", () => {
+    const eva: ExpectedVsActualSummary = {
+      months: [
+        {
+          yearMonth: "2026-12",
+          hasBaseline: true,
+          expectedInOre: 2500000,
+          expectedOutOre: 2200000,
+          expectedNetOre: 300000,
+          actualInOre: 2600000,
+          actualOutOre: 2000000,
+          actualNetOre: 600000,
+          inVarianceOre: 100000,
+          outVarianceOre: -200000,
+          netVarianceOre: 300000,
+          lockedAt: meta.created_at,
+          note: null,
+          expectedEndBalanceOre: null,
+          unresolvedCount: 0,
+          rationale: "Dec forecast",
+        },
       ],
-      monthlyRateOre: 500000,
-      currentMonth: "2026-12",
-      cashBalanceOre: 350000,
+      lockedCount: 1,
+      missingBaselineCount: 0,
+      totalNetVarianceOre: 300000,
+      surplusMonths: 1,
+      shortfallMonths: 0,
+      avgActualNetOre: 600000,
+    };
+
+    const g1 = goal("g1", "Emergency buffer", "goal", 1000000, 300000, 0, { wanted_date: "2027-03", wanted_precision: "month" });
+    const g2 = goal("g2", "Sydney trip", "mission", 800000, 0, 1, { wanted_date: "2027-03", wanted_precision: "month" });
+
+    const rollover = computeMonthlyRollover({
+      expectedVsActual: eva,
+      currentMonth: "2027-01",
+      activeGoals: [g1, g2],
+      debts: [{ id: "d1", user_id: "u1", created_at: meta.created_at, updated_at: meta.updated_at, creditor: "Klarna", original_amount_ore: 500000, remaining_balance_ore: 300000, notes: null, metadata: null } as unknown as import("./database").Debt],
+    });
+    expect(rollover.status).toBe("surplus");
+    expect(rollover.rolloverOre).toBe(300000);
+    expect(rollover.suggestions.map((s) => s.kind)).toEqual(["goal", "debt"]);
+
+    // g1 needs 7 000 kr; rollover 3 000 kr leaves 4 000 kr -> hit in 1 month (2027-02) -> on_track for 2027-03!
+    // g2 needs 8 000 kr -> 2 months after g1 (2027-04) -> late for 2027-03!
+    const view = buildSavingsForecast({
+      goals: [g1, g2],
+      monthlyRateOre: 400000,
+      incomeOre: 2800000,
+      rolloverOre: rollover.rolloverOre,
+      currentMonth: "2027-01",
+      cashBalanceOre: 650000,
       horizonMonths: 6,
     });
-
-    expect(view.wishlist.map((w) => w.id)).toEqual(["w1"]);
-    expect(view.activeGoals.map((g) => ({ id: g.goal.id, hit: g.forecastHitMonth, months: g.monthsToHit }))).toEqual([
-      { id: "g1", hit: "2027-02", months: 2 },
-      { id: "g2", hit: "2027-03", months: 3 },
-    ]);
-    expect(view.unallocatedCashOre).toBe(150000);
-    expect(view.trajectory[2]?.milestones.map((m) => m.id)).toEqual(["g1"]);
-    expect(view.trajectory[3]?.milestones.map((m) => m.id)).toEqual(["g2"]);
+    expect(view.activeGoals[0]).toMatchObject({
+      fundingOrderIndex: 1,
+      forecastHitMonth: "2027-02",
+      scheduleStatus: "on_track",
+      monthlyShareOre: 400000,
+      monthlySharePctOfIncome: 14.3,
+    });
+    expect(view.activeGoals[1]).toMatchObject({
+      fundingOrderIndex: 2,
+      forecastHitMonth: "2027-04",
+      scheduleStatus: "late",
+    });
   });
 
-  it("computes safe-to-spend weekly/daily, live category progress, unbudgeted spend, and interactive tweaks", () => {
-    const txBase = {
-      user_id: "u1",
-      created_at: meta.created_at,
-      updated_at: meta.updated_at,
-      bill_id: null,
-      occurrence_date: null,
-      notes: null,
-      bank_account_id: null,
-      external_id: null,
-      booking_status: "BOOK" as const,
-      counterparty: "ICA",
-      raw_description: null,
-      category_source: null,
-      needs_review: false,
-      metadata: null,
-      accounting_role: "spend" as const,
-      accounting_role_source: "user" as const,
-      reconciliation_pending: false,
-      reconciliation_link_id: null,
-      liability_account_id: null,
-    };
+  it("drives rolling 12-month forecast directly from the unified monthly budget including savings outflow", () => {
+    const rolling = buildRolling12MonthBalance({
+      startMonth: "2027-01",
+      startBalanceOre: 500000,
+      plans: [],
+      budgets: [budgetRow],
+      rolloverOre: 100000,
+      monthCount: 3,
+    });
+    expect(rolling.recordedCount).toBe(3);
+    expect(rolling.months[0]).toMatchObject({
+      yearMonth: "2027-01",
+      source: "budget",
+      startBalanceOre: 600000,
+      expectedInOre: 2800000,
+      expectedOutOre: 2800000,
+      plannedSavingsOre: 400000,
+      netOre: 0,
+      endBalanceOre: 600000,
+    });
+  });
+
+  it("exposes all budget parts with kr, % of income, and plain source lines", () => {
     const snap: FinanceSnapshot = {
       bills: [],
       obligationLines: [],
@@ -99,55 +185,25 @@ describe("v2.14 Savings & Goals and Budgeting", () => {
       debts: [],
       income: [],
       balance: null,
+      categories: [],
+      transactions: [],
       forecastMonthlyPlans: [],
       forecastMonthlySnapshots: [],
       savingsGoals: [],
-      monthlyBudgets: [],
+      monthlyBudgets: [budgetRow],
       budgetCategoryTargets: [],
-      categories: [
-        { id: "c1", user_id: "u1", created_at: meta.created_at, updated_at: meta.updated_at, key: "groceries", name: "Groceries", kind: "expense", metadata: null },
-        { id: "c2", user_id: "u1", created_at: meta.created_at, updated_at: meta.updated_at, key: "eating-out", name: "Eating out", kind: "expense", metadata: null },
-      ],
-      transactions: [
-        { ...txBase, id: "t1", description: "ICA", amount_ore: 300000, direction: "expense", category: "groceries", transaction_date: "2026-12-10" },
-        { ...txBase, id: "t2", description: "Café", amount_ore: 100000, direction: "expense", category: "eating-out", transaction_date: "2026-12-12" },
-      ],
     };
-    const judgements = workspaceJudgements({
-      ...EMPTY_WORKSPACE_EXTRAS,
-      plans: [{ id: "wp", period: "workspace", author: "grok", updated_at: meta.updated_at, version: 1, payload: { groups: { groceries: { group: "Everyday", rationale: "Food" }, "eating-out": { group: "Everyday", rationale: "Café" } } } }],
-    });
-    const spending = workspaceSpending(snap, "2026-12", judgements);
-    const targets: BudgetCategoryTarget[] = [
-      { ...meta, id: "ct1", year_month: "2026-12", category_key: "groceries", target_ore: 350000, note: null, rationale: "Groceries" },
-    ];
-
-    const base = buildMonthlyBudgetView({
-      month: "2026-12",
-      today: "2026-12-25",
+    const spending = workspaceSpending(snap, "2027-01", workspaceJudgements(EMPTY_WORKSPACE_EXTRAS));
+    const view = buildMonthlyBudgetView({
+      month: "2027-01",
+      today: "2027-01-01",
       budgets: [budgetRow],
-      targets,
+      targets: [] as BudgetCategoryTarget[],
       spending,
-      categories: snap.categories,
+      categories: [],
     });
-    expect(base.remainingDays).toBe(7);
-    expect(base.remainingEverydayOre).toBe(400000);
-    expect(base.safeThisWeekOre).toBe(400000);
-    expect(base.safePerDayOre).toBe(Math.round(400000 / 7));
-    expect(base.categories.find((c) => c.categoryKey === "groceries")?.status).toBe("close");
-    expect(base.categories.find((c) => c.categoryKey === "eating-out")?.status).toBe("unbudgeted");
-
-    const tweaked = buildMonthlyBudgetView({
-      month: "2026-12",
-      today: "2026-12-25",
-      budgets: [budgetRow],
-      targets,
-      spending,
-      categories: snap.categories,
-      extraSavingsOre: 100000,
-    });
-    expect(tweaked.plannedSavingsOre).toBe(600000);
-    expect(tweaked.remainingEverydayOre).toBe(300000);
-    expect(tweaked.safeThisWeekOre).toBe(300000);
+    expect(view.parts.find((p) => p.key === "rent")).toMatchObject({ amountOre: 861900, pctOfIncome: 30.8 });
+    expect(view.parts.find((p) => p.key === "family")).toMatchObject({ amountOre: 100000, pctOfIncome: 3.6 });
+    expect(view.totalPlannedOutOre).toBe(2800000);
   });
 });

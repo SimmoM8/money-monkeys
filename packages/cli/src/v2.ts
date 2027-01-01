@@ -1,7 +1,7 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
 import { buildDebtLedger, buildExpectedVsActual, buildRolling12MonthBalance, planningBalance, parseCurrentBalance, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus, type ForecastMonthlyPlan, type ForecastMonthlySnapshot } from "@money-monkeys/core";
-import { parseSek, createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
+import { parseSek,parseNonNegativeSek, createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
 export type V2Command =
@@ -33,14 +33,14 @@ export type V2Command =
  | {kind:"forecast-snapshot-lock";month:string;inOre?:number;outOre?:number;fromPlan:boolean;startBalanceOre?:number;endBalanceOre?:number;note?:string;rationale:string}
  | {kind:"forecast-snapshot-delete";month:string;rationale:string}
  | {kind:"savings-list"}
- | {kind:"savings-add";name:string;kindVal:"goal"|"mission"|"wishlist";targetOre:number;savedOre:number;priority:number;targetDate?:string;note?:string;rationale?:string}
- | {kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;note?:string;rationale?:string}
+ | {kind:"savings-add";name:string;kindVal:"goal"|"mission"|"wishlist";targetOre:number;savedOre:number;priority:number;targetDate?:string;wantedDate?:string;wantedPrecision?:"day"|"week"|"month";monthlyShareOre?:number;note?:string;rationale?:string}
+ | {kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;wantedDate?:string;wantedPrecision?:"day"|"week"|"month";monthlyShareOre?:number|null;note?:string;rationale?:string}
  | {kind:"savings-promote";id:string;kindVal:"goal"|"mission";rationale?:string}
  | {kind:"savings-reorder";ids:string[]}
  | {kind:"savings-delete";id:string}
  | {kind:"budget-list"}
  | {kind:"budget-show";month:string}
- | {kind:"budget-set";month:string;incomeOre:number;fixedOre:number;debtOre:number;savingsOre:number;everydayOre:number;note?:string;rationale:string}
+ | {kind:"budget-set";month:string;incomeOre:number;rentOre:number;fixedOre:number;debtOre:number;familyOre:number;savingsOre:number;everydayOre:number;note?:string;rationale:string}
  | {kind:"budget-delete";month:string;rationale:string}
  | {kind:"budget-category-set";month:string;categoryKey:string;targetOre:number;note?:string;rationale:string}
  | {kind:"budget-category-delete";month:string;categoryKey:string;rationale:string}
@@ -84,8 +84,8 @@ export const V2_HELP = [
  "income override --id UUID --month YYYY-MM --rationale TEXT [--amount SEK] [--amount-max SEK] [--date YYYY-MM-DD] [--uncertain true|false] [--skip true|false] [--note TEXT]",
  "forecast-plan list | set --month YYYY-MM --in SEK --out SEK --rationale TEXT [--note TEXT] | delete --month YYYY-MM --rationale TEXT",
  "forecast-snapshot list | lock --month YYYY-MM --rationale TEXT (--in SEK --out SEK | --from-plan) [--start-balance SEK] [--end-balance SEK] [--note TEXT] | delete --month YYYY-MM --rationale TEXT | compare [--months 1..12]",
- "savings list | add --name TEXT --target SEK [--saved SEK] [--kind goal|mission|wishlist] [--priority N] [--target-date YYYY-MM-DD] [--note TEXT] [--rationale TEXT] | update --id UUID [...] | promote --id UUID [--kind goal|mission] [--rationale TEXT] | reorder --ids UUID,UUID | delete --id UUID",
- "budget list | show [--month YYYY-MM] | set --month YYYY-MM --income SEK --fixed SEK --debt SEK --savings SEK --everyday SEK --rationale TEXT [--note TEXT] | delete --month YYYY-MM --rationale TEXT | category-set --month YYYY-MM --category KEY --target SEK --rationale TEXT [--note TEXT] | category-delete --month YYYY-MM --category KEY --rationale TEXT",
+ "savings list | add --name TEXT --target SEK [--saved SEK] [--kind goal|mission|wishlist] [--priority N] [--wanted YYYY-MM|YYYY-Www|YYYY-MM-DD] [--wanted-precision month|week|day] [--monthly-share SEK] [--target-date YYYY-MM-DD] [--note TEXT] [--rationale TEXT] | update --id UUID [...] | promote --id UUID [--kind goal|mission] [--rationale TEXT] | reorder --ids UUID,UUID | delete --id UUID",
+ "budget list | show [--month YYYY-MM] | set --month YYYY-MM --income SEK [--rent SEK] --fixed SEK --debt SEK [--family SEK] --savings SEK --everyday SEK --rationale TEXT [--note TEXT] (0 kr allowed) | delete --month YYYY-MM --rationale TEXT | category-set --month YYYY-MM --category KEY --target SEK --rationale TEXT [--note TEXT] | category-delete --month YYYY-MM --category KEY --rationale TEXT",
  "income overrides | income override-clear --id UUID --month YYYY-MM --rationale TEXT",
  "export [--from YYYY-MM-DD] [--to YYYY-MM-DD]",
  "query TABLE [--where field=op:value ...] [--select field,field] [--order field:asc|desc] [--limit N]",
@@ -309,27 +309,35 @@ export function parseV2(argv:readonly string[]):V2Command|null {
    const reqKind=(v:string|undefined,def:"goal"|"mission"|"wishlist"="goal")=>{const k=(v??def);if(k!=="goal"&&k!=="mission"&&k!=="wishlist")throw new Error("Invalid savings kind.");return k;};
    const reqStatus=(v:string)=>{if(v!=="active"&&v!=="paused"&&v!=="completed"&&v!=="archived")throw new Error("Invalid savings status.");return v;};
    if(action==="list"){options([]);return {kind:"savings-list"};}
+   const reqWanted=(v:string)=>{if(!/^(\d{4}-(0[1-9]|1[0-2])(-\d{2})?|\d{4}-W(0[1-9]|[1-4]\d|5[0-3]))$/.test(v))throw new Error("Invalid --wanted (expected YYYY-MM, YYYY-Www, or YYYY-MM-DD).");return v;};
+   const reqPrec=(v:string)=>{if(v!=="day"&&v!=="week"&&v!=="month")throw new Error("Invalid --wanted-precision.");return v;};
    if(action==="add"){
-     const flags=options(["name","target","saved","kind","priority","target-date","note","rationale"]);
+     const flags=options(["name","target","saved","kind","priority","target-date","wanted","wanted-precision","monthly-share","note","rationale"]);
      const name=required(flags.get("name")).trim();if(!name)throw new Error("Missing --name.");
      const targetOre=parseSek(required(flags.get("target")));
-     const savedOre=flags.get("saved")!==undefined?parseSek(flags.get("saved")!):0;
+     const savedOre=flags.get("saved")!==undefined?parseNonNegativeSek(flags.get("saved")!):0;
      const priority=flags.get("priority")!==undefined?Number(flags.get("priority")):0;
      if(!Number.isInteger(priority)||priority<0)throw new Error("Invalid --priority.");
      const targetDate=flags.get("target-date");if(targetDate&&!/^\d{4}-\d{2}-\d{2}$/.test(targetDate))throw new Error("Invalid --target-date.");
-     return {kind:"savings-add",name,kindVal:reqKind(flags.get("kind")),targetOre,savedOre,priority,...(targetDate?{targetDate}:{}),...(flags.get("note")?{note:flags.get("note")!.trim()}:{}),...(flags.get("rationale")?{rationale:flags.get("rationale")!.trim()}:{})};
+     const wantedDate=flags.get("wanted")?reqWanted(flags.get("wanted")!.trim()):undefined;
+     const wantedPrecision=flags.get("wanted-precision")?reqPrec(flags.get("wanted-precision")!.trim()):undefined;
+     const monthlyShareOre=flags.get("monthly-share")!==undefined?parseNonNegativeSek(flags.get("monthly-share")!):undefined;
+     return {kind:"savings-add",name,kindVal:reqKind(flags.get("kind")),targetOre,savedOre,priority,...(targetDate?{targetDate}:{}),...(wantedDate?{wantedDate}:{}),...(wantedPrecision?{wantedPrecision}:{}),...(monthlyShareOre!==undefined?{monthlyShareOre}:{}),...(flags.get("note")?{note:flags.get("note")!.trim()}:{}),...(flags.get("rationale")?{rationale:flags.get("rationale")!.trim()}:{})};
    }
    if(action==="update"){
-     const flags=options(["id","name","target","saved","kind","status","priority","target-date","note","rationale"]);
+     const flags=options(["id","name","target","saved","kind","status","priority","target-date","wanted","wanted-precision","monthly-share","note","rationale"]);
      const id=requireId(required(flags.get("id")));
-     const out:{kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;note?:string;rationale?:string}={kind:"savings-update",id};
+     const out:{kind:"savings-update";id:string;name?:string;kindVal?:"goal"|"mission"|"wishlist";status?:"active"|"paused"|"completed"|"archived";targetOre?:number;savedOre?:number;priority?:number;targetDate?:string;wantedDate?:string;wantedPrecision?:"day"|"week"|"month";monthlyShareOre?:number|null;note?:string;rationale?:string}={kind:"savings-update",id};
      if(flags.get("name")!==undefined)out.name=flags.get("name")!.trim();
      if(flags.get("kind")!==undefined)out.kindVal=reqKind(flags.get("kind"));
      if(flags.get("status")!==undefined)out.status=reqStatus(flags.get("status")!);
      if(flags.get("target")!==undefined)out.targetOre=parseSek(flags.get("target")!);
-     if(flags.get("saved")!==undefined)out.savedOre=parseSek(flags.get("saved")!);
+     if(flags.get("saved")!==undefined)out.savedOre=parseNonNegativeSek(flags.get("saved")!);
      if(flags.get("priority")!==undefined){const p=Number(flags.get("priority"));if(!Number.isInteger(p)||p<0)throw new Error("Invalid --priority.");out.priority=p;}
      if(flags.get("target-date")!==undefined)out.targetDate=flags.get("target-date")!;
+     if(flags.get("wanted")!==undefined)out.wantedDate=reqWanted(flags.get("wanted")!.trim());
+     if(flags.get("wanted-precision")!==undefined)out.wantedPrecision=reqPrec(flags.get("wanted-precision")!.trim());
+     if(flags.get("monthly-share")!==undefined)out.monthlyShareOre=flags.get("monthly-share")!.trim()===""?null:parseNonNegativeSek(flags.get("monthly-share")!);
      if(flags.get("note")!==undefined)out.note=flags.get("note")!.trim();
      if(flags.get("rationale")!==undefined)out.rationale=flags.get("rationale")!.trim();
      return out;
@@ -361,9 +369,9 @@ export function parseV2(argv:readonly string[]):V2Command|null {
      return {kind:"budget-show",month};
    }
    if(action==="set"){
-     const flags=options(["month","income","fixed","debt","savings","everyday","note","rationale"]);
+     const flags=options(["month","income","rent","fixed","debt","family","savings","everyday","note","rationale"]);
      const noteVal=flags.get("note")?.trim();
-     return {kind:"budget-set",month:reqMonth(flags.get("month")),incomeOre:parseSek(required(flags.get("income"))),fixedOre:parseSek(required(flags.get("fixed"))),debtOre:parseSek(required(flags.get("debt"))),savingsOre:parseSek(required(flags.get("savings"))),everydayOre:parseSek(required(flags.get("everyday"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
+     return {kind:"budget-set",month:reqMonth(flags.get("month")),incomeOre:parseNonNegativeSek(required(flags.get("income"))),rentOre:flags.get("rent")!==undefined?parseNonNegativeSek(flags.get("rent")!):0,fixedOre:parseNonNegativeSek(required(flags.get("fixed"))),debtOre:parseNonNegativeSek(required(flags.get("debt"))),familyOre:flags.get("family")!==undefined?parseNonNegativeSek(flags.get("family")!):0,savingsOre:parseNonNegativeSek(required(flags.get("savings"))),everydayOre:parseNonNegativeSek(required(flags.get("everyday"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
    }
    if(action==="delete"){
      const flags=options(["month","rationale"]);
@@ -373,7 +381,7 @@ export function parseV2(argv:readonly string[]):V2Command|null {
      const flags=options(["month","category","target","note","rationale"]);
      const categoryKey=required(flags.get("category")).trim();if(!categoryKey)throw new Error("Missing --category.");
      const noteVal=flags.get("note")?.trim();
-     return {kind:"budget-category-set",month:reqMonth(flags.get("month")),categoryKey,targetOre:parseSek(required(flags.get("target"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
+     return {kind:"budget-category-set",month:reqMonth(flags.get("month")),categoryKey,targetOre:parseNonNegativeSek(required(flags.get("target"))),rationale:reqRat(flags.get("rationale")),...(noteVal?{note:noteVal}:{})};
    }
    if(action==="category-delete"){
      const flags=options(["month","category","rationale"]);
@@ -549,14 +557,14 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    return {rows};
  }
  case "savings-add":{
-   const result=await client.rpc("upsert_savings_goal",{p_row:{name:command.name,kind:command.kindVal,status:"active",target_ore:command.targetOre,saved_ore:command.savedOre,priority:command.priority,target_date:command.targetDate??null,note:command.note??null,rationale:command.rationale??null,created_by:"grok"}});
+   const result=await client.rpc("upsert_savings_goal",{p_row:{name:command.name,kind:command.kindVal,status:"active",target_ore:command.targetOre,saved_ore:command.savedOre,priority:command.priority,target_date:command.targetDate??null,wanted_date:command.wantedDate??null,...(command.wantedPrecision?{wanted_precision:command.wantedPrecision}:{}),...(command.monthlyShareOre!==undefined?{monthly_share_ore:command.monthlyShareOre}:{}),note:command.note??null,rationale:command.rationale??null,created_by:"grok"}});
    if(result.error||result.data===null)throw new Error(result.error?.message||"Could not create savings goal.");
    return result.data;
  }
  case "savings-update":{
-   const existing=(await data.read("savings_goals") as unknown as Array<{id:string;name:string;kind:string;status:string;target_ore:number;saved_ore:number;priority:number;target_date:string|null;note:string|null;rationale:string|null}>).find(r=>r.id===command.id);
+   const existing=(await data.read("savings_goals") as unknown as Array<{id:string;name:string;kind:string;status:string;target_ore:number;saved_ore:number;priority:number;target_date:string|null;wanted_date?:string|null;wanted_precision?:string;monthly_share_ore?:number|null;note:string|null;rationale:string|null}>).find(r=>r.id===command.id);
    if(!existing)throw new Error("Savings goal not found.");
-   const result=await client.rpc("upsert_savings_goal",{p_row:{id:command.id,name:command.name??existing.name,kind:command.kindVal??existing.kind,status:command.status??existing.status,target_ore:command.targetOre??existing.target_ore,saved_ore:command.savedOre??existing.saved_ore,priority:command.priority??existing.priority,target_date:command.targetDate!==undefined?command.targetDate:existing.target_date,note:command.note!==undefined?command.note:existing.note,rationale:command.rationale!==undefined?command.rationale:existing.rationale,created_by:"grok"}});
+   const result=await client.rpc("upsert_savings_goal",{p_row:{id:command.id,name:command.name??existing.name,kind:command.kindVal??existing.kind,status:command.status??existing.status,target_ore:command.targetOre??existing.target_ore,saved_ore:command.savedOre??existing.saved_ore,priority:command.priority??existing.priority,target_date:command.targetDate!==undefined?command.targetDate:existing.target_date,wanted_date:command.wantedDate!==undefined?command.wantedDate:(existing.wanted_date??null),...(command.wantedPrecision?{wanted_precision:command.wantedPrecision}:existing.wanted_precision?{wanted_precision:existing.wanted_precision}:{}),monthly_share_ore:command.monthlyShareOre!==undefined?command.monthlyShareOre:(existing.monthly_share_ore??null),note:command.note!==undefined?command.note:existing.note,rationale:command.rationale!==undefined?command.rationale:existing.rationale,created_by:"grok"}});
    if(result.error||result.data===null)throw new Error(result.error?.message||"Could not update savings goal.");
    return result.data;
  }
@@ -587,7 +595,7 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
    return {month,budget:(budgets as Array<{year_month?:string}>).find(b=>b.year_month===month)??null,targets:(targets as Array<{year_month?:string}>).filter(t=>t.year_month===month)};
  }
  case "budget-set":{
-   const result=await client.rpc("upsert_monthly_budget",{p_row:{year_month:command.month,income_ore:command.incomeOre,fixed_bills_ore:command.fixedOre,debt_repayments_ore:command.debtOre,planned_savings_ore:command.savingsOre,everyday_budget_ore:command.everydayOre,note:command.note??null,rationale:command.rationale,created_by:"grok"}});
+   const result=await client.rpc("upsert_monthly_budget",{p_row:{year_month:command.month,income_ore:command.incomeOre,rent_ore:command.rentOre,fixed_bills_ore:command.fixedOre,debt_repayments_ore:command.debtOre,family_repayments_ore:command.familyOre,planned_savings_ore:command.savingsOre,everyday_budget_ore:command.everydayOre,note:command.note??null,rationale:command.rationale,created_by:"grok"}});
    if(result.error||result.data===null)throw new Error(result.error?.message||"Could not save monthly budget.");
    return result.data;
  }

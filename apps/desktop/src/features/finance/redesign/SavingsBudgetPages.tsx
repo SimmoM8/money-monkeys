@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
 import {
+  buildExpectedVsActual,
   buildMonthlyBudgetView,
   buildSavingsForecast,
   calculateMonthlySavingsRate,
+  computeMonthlyRollover,
+  parseNonNegativeSek,
   parseSek,
   selectBudgetForMonth,
   shiftMonth,
@@ -12,12 +15,15 @@ import {
   type FinanceSnapshot,
   type SavingsGoal,
   type SavingsGoalKind,
+  type WantedDatePrecision,
   type WorkspaceExtras,
 } from "@money-monkeys/core";
 import { monthLabel, SavingsTrajectoryChart, whole } from "./charts";
 import type { Page } from "./parts";
+
 const kr = whole;
 const monthName = (ym: string) => monthLabel(ym, "short") + " " + ym.slice(0, 4);
+const pctText = (pct: number | null) => (pct === null ? "—" : `${pct}% of income`);
 
 type SharedProps = {
   snapshot: FinanceSnapshot;
@@ -35,7 +41,9 @@ type GoalFormState = {
   kind: SavingsGoalKind;
   targetSek: string;
   savedSek: string;
-  targetDate: string;
+  wantedDate: string;
+  wantedPrecision: WantedDatePrecision;
+  monthlyShareSek: string;
   note: string;
 };
 
@@ -44,33 +52,61 @@ const EMPTY_GOAL_FORM = (kind: SavingsGoalKind): GoalFormState => ({
   kind,
   targetSek: "",
   savedSek: "0",
-  targetDate: "",
+  wantedDate: "",
+  wantedPrecision: "month",
+  monthlyShareSek: "",
   note: "",
 });
 
-export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, onNavigate }: SharedProps) {
+export function SavingsPage({ snapshot, repository, today, extras, busy, run: rawRun, onNavigate }: SharedProps) {
   const run = (fn: () => Promise<unknown>) => rawRun(async () => { await fn(); });
   const currentMonth = today.slice(0, 7);
   const [tab, setTab] = useState<"active" | "wishlist">("active");
   const [form, setForm] = useState<GoalFormState | null>(null);
   const [formError, setFormError] = useState("");
 
+  const judgements = useMemo(() => workspaceJudgements(extras, currentMonth), [extras, currentMonth]);
   const budgets = snapshot.monthlyBudgets ?? [];
   const goals = snapshot.savingsGoals ?? [];
   const currentBudget = useMemo(() => selectBudgetForMonth(budgets, currentMonth), [budgets, currentMonth]);
   const rate = useMemo(() => calculateMonthlySavingsRate(currentBudget), [currentBudget]);
   const cashOre = snapshot.balance?.amount_ore ?? null;
 
+  const expectedVsActual = useMemo(
+    () =>
+      buildExpectedVsActual({
+        snapshot,
+        judgements,
+        currentMonth,
+        snapshots: snapshot.forecastMonthlySnapshots ?? [],
+        monthCount: 6,
+      }),
+    [snapshot, judgements, currentMonth],
+  );
+
+  const rollover = useMemo(
+    () =>
+      computeMonthlyRollover({
+        expectedVsActual,
+        currentMonth,
+        activeGoals: goals,
+        debts: snapshot.debts,
+      }),
+    [expectedVsActual, currentMonth, goals, snapshot.debts],
+  );
+
   const forecast = useMemo(
     () =>
       buildSavingsForecast({
         goals,
-        monthlyRateOre: rate.hasBaseline ? rate.effectiveRateOre : null,
+        monthlyRateOre: rate.hasBudget ? rate.effectiveRateOre : null,
+        incomeOre: rate.incomeOre,
+        rolloverOre: rollover.rolloverOre,
         currentMonth,
         cashBalanceOre: cashOre,
         horizonMonths: 12,
       }),
-    [goals, rate.hasBaseline, rate.effectiveRateOre, currentMonth, cashOre],
+    [goals, rate.hasBudget, rate.effectiveRateOre, rate.incomeOre, rollover.rolloverOre, currentMonth, cashOre],
   );
 
   async function submitGoal(e: React.FormEvent) {
@@ -79,15 +115,25 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
     const name = form.name.trim();
     if (!name) { setFormError("Enter a name."); return; }
     let targetOre = 0, savedOre = 0;
+    let monthlyShareOre: number | null = null;
     try {
       targetOre = parseSek(form.targetSek);
-      savedOre = form.savedSek.trim() ? parseSek(form.savedSek) : 0;
+      savedOre = form.savedSek.trim() ? parseNonNegativeSek(form.savedSek) : 0;
+      if (form.monthlyShareSek.trim()) {
+        monthlyShareOre = parseNonNegativeSek(form.monthlyShareSek);
+      }
     } catch {
-      setFormError("Enter valid SEK amounts.");
+      setFormError("Enter valid SEK amounts (0 is allowed for saved and monthly share).");
       return;
     }
-    if (targetOre <= 0) { setFormError("Target must be greater than 0 kr."); return; }
-    if (savedOre < 0) { setFormError("Saved amount cannot be negative."); return; }
+    const wantedDate = form.wantedDate.trim() || null;
+    if (wantedDate && !/^(\d{4}-(0[1-9]|1[0-2])(-\d{2})?|\d{4}-W(0[1-9]|[1-4]\d|5[0-3]))$/.test(wantedDate)) {
+      setFormError("Wanted date must be YYYY-MM (e.g. 2027-06), YYYY-Www (e.g. 2027-W24), or YYYY-MM-DD.");
+      return;
+    }
+    const wantedPrecision: WantedDatePrecision = wantedDate
+      ? (/^\d{4}-W/.test(wantedDate) ? "week" : /^\d{4}-\d{2}-\d{2}$/.test(wantedDate) ? "day" : "month")
+      : form.wantedPrecision;
     setFormError("");
     const ok = await run(() =>
       repository.saveSavingsGoal({
@@ -98,7 +144,9 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
         target_ore: targetOre,
         saved_ore: savedOre,
         priority: form.id ? (goals.find((g) => g.id === form.id)?.priority ?? goals.length) : goals.length,
-        target_date: form.targetDate.trim() || null,
+        wanted_date: wantedDate,
+        wanted_precision: wantedPrecision,
+        monthly_share_ore: monthlyShareOre,
         note: form.note.trim() || null,
       }),
     );
@@ -113,7 +161,9 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
       kind: g.kind,
       targetSek: String(Math.round(g.target_ore / 100)),
       savedSek: String(Math.round(g.saved_ore / 100)),
-      targetDate: g.target_date ?? "",
+      wantedDate: g.wanted_date ?? g.target_date ?? "",
+      wantedPrecision: g.wanted_precision ?? "month",
+      monthlyShareSek: g.monthly_share_ore !== undefined && g.monthly_share_ore !== null ? String(Math.round(g.monthly_share_ore / 100)) : "",
       note: g.note ?? "",
     });
   }
@@ -128,7 +178,9 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
         target_ore: g.target_ore,
         saved_ore: g.saved_ore,
         priority: forecast.activeGoals.length,
-        target_date: g.target_date,
+        wanted_date: g.wanted_date ?? g.target_date ?? null,
+        wanted_precision: g.wanted_precision ?? "month",
+        monthly_share_ore: g.monthly_share_ore ?? null,
         note: g.note,
       }),
     );
@@ -145,7 +197,9 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
         target_ore: g.target_ore,
         saved_ore: g.saved_ore,
         priority: g.priority,
-        target_date: g.target_date,
+        wanted_date: g.wanted_date ?? g.target_date ?? null,
+        wanted_precision: g.wanted_precision ?? "month",
+        monthly_share_ore: g.monthly_share_ore ?? null,
         note: g.note,
       }),
     );
@@ -167,13 +221,13 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
           <h1 className="rd-big">{kr(forecast.totalSavedOre)}</h1>
           <p className="rd-sub">
             {forecast.totalTargetOre > 0
-              ? `${forecast.overallPct}% of ${kr(forecast.totalTargetOre)} across ${forecast.activeGoals.length} active ${forecast.activeGoals.length === 1 ? "goal" : "goals"}`
-              : "Track savings goals, missions, and wishlist items with live hit-date forecasts."}
+              ? `${forecast.overallPct}% of ${kr(forecast.totalTargetOre)} saved across ${forecast.activeGoals.length} active ${forecast.activeGoals.length === 1 ? "goal" : "goals"}`
+              : "Track your savings goals and wishlist with predicted dates from your real budget."}
           </p>
         </div>
         <div className="rd-sb-actions">
           <div className="rd-seg" role="tablist" aria-label="Savings view">
-            <button role="tab" aria-selected={tab === "active"} className={tab === "active" ? "is-on" : ""} onClick={() => setTab("active")}>Active Goals &amp; Missions ({forecast.activeGoals.length})</button>
+            <button role="tab" aria-selected={tab === "active"} className={tab === "active" ? "is-on" : ""} onClick={() => setTab("active")}>Active Goals ({forecast.activeGoals.length})</button>
             <button role="tab" aria-selected={tab === "wishlist"} className={tab === "wishlist" ? "is-on" : ""} onClick={() => setTab("wishlist")}>Wishlist ({forecast.wishlist.length})</button>
           </div>
           <button className="rd-primary-btn" disabled={busy} onClick={() => { setFormError(""); setForm(EMPTY_GOAL_FORM(tab === "wishlist" ? "wishlist" : "goal")); }}>
@@ -184,51 +238,81 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
 
       <div className="rd-strip">
         <div className="rd-stat">
-          <span>Auto monthly rate</span>
-          <strong className={rate.hasBaseline && rate.effectiveRateOre > 0 ? "is-pos" : ""}>
-            {rate.hasBaseline ? `+${kr(rate.effectiveRateOre)}/mo` : "No baseline"}
+          <span>Monthly savings</span>
+          <strong className={rate.hasBudget && rate.effectiveRateOre > 0 ? "is-pos" : ""}>
+            {rate.hasBudget ? `${kr(rate.effectiveRateOre)}/mo` : "Not set"}
           </strong>
-          <small>{rate.hasBaseline ? `From ${monthName(rate.yearMonth!)} budget` : "Set in Budgeting"}</small>
+          <small>{rate.hasBudget ? `${pctText(rate.pctOfIncome)} · from ${monthName(rate.yearMonth!)} budget` : "Set your monthly budget"}</small>
         </div>
         <div className="rd-stat">
-          <span>Remaining to target</span>
+          <span>Last month rollover</span>
+          <strong className={rollover.rolloverOre > 0 ? "is-pos" : rollover.rolloverOre < 0 ? "is-neg" : ""}>
+            {rollover.hasSourceMonth ? `${rollover.rolloverOre > 0 ? "+" : ""}${kr(rollover.rolloverOre)}` : "None yet"}
+          </strong>
+          <small>{rollover.hasSourceMonth ? `From ${monthName(rollover.sourceMonth!)} vs forecast` : "Needs a closed month forecast"}</small>
+        </div>
+        <div className="rd-stat">
+          <span>Left to reach targets</span>
           <strong>{kr(forecast.totalRemainingOre)}</strong>
-          <small>{forecast.activeGoals.length} active items</small>
+          <small>{forecast.activeGoals.length} active · {forecast.wishlist.length} on wishlist</small>
         </div>
         <div className="rd-stat">
           <span>Bank balance</span>
           <strong>{cashOre !== null ? kr(cashOre) : "Unavailable"}</strong>
-          <small>{forecast.unallocatedCashOre !== null ? `${kr(forecast.unallocatedCashOre)} unallocated` : "Sync bank to reconcile"}</small>
-        </div>
-        <div className="rd-stat">
-          <span>Wishlist queue</span>
-          <strong>{forecast.wishlist.length}</strong>
-          <small>One-click promote anytime</small>
+          <small>{forecast.unallocatedCashOre !== null ? `${kr(forecast.unallocatedCashOre)} outside goals` : "Sync bank to reconcile"}</small>
         </div>
       </div>
 
-      {rate.hasBaseline ? (
+      {rate.hasBudget ? (
         <div className="rd-formula-card">
-          <span className="rd-label">Auto-calculated monthly savings rate ({monthName(rate.yearMonth!)})</span>
+          <span className="rd-label">Where your monthly savings come from ({monthName(rate.yearMonth!)})</span>
           <div className="rd-formula-row">
             <span>Income <b>{kr(rate.incomeOre)}</b></span>
-            <span>− Fixed <b>{kr(rate.fixedBillsOre)}</b></span>
-            <span>− Debt <b>{kr(rate.debtRepaymentsOre)}</b></span>
+            {rate.rentOre > 0 && <span>− Rent <b>{kr(rate.rentOre)}</b></span>}
+            <span>− Fixed bills <b>{kr(rate.fixedBillsOre)}</b></span>
+            <span>− Debts <b>{kr(rate.debtRepaymentsOre)}</b></span>
+            {rate.familyRepaymentsOre > 0 && <span>− Family <b>{kr(rate.familyRepaymentsOre)}</b></span>}
             <span>− Everyday <b>{kr(rate.everydayBudgetOre)}</b></span>
-            <span className="rd-formula-eq">= <b className={rate.surplusOre >= 0 ? "is-pos" : "is-neg"}>{kr(rate.surplusOre)}/mo</b></span>
+            <span className="rd-formula-eq">= <b className={rate.effectiveRateOre > 0 ? "is-pos" : ""}>{kr(rate.effectiveRateOre)}/mo</b> ({pctText(rate.pctOfIncome)})</span>
           </div>
         </div>
       ) : (
         <div className="rd-notice-card">
-          <p><strong>No monthly budget baseline recorded yet.</strong> Savings hit-date forecasts stay blank until your Accountant (via <code>mm budget set</code>) or you record a monthly baseline in Budgeting.</p>
-          <button className="rd-link-btn" onClick={() => onNavigate("budget")}>Open Budgeting →</button>
+          <p><strong>No monthly budget saved yet.</strong> Goal predicted dates stay blank until your monthly budget is set in Budget or via <code>mm budget set</code>.</p>
+          <button className="rd-link-btn" onClick={() => onNavigate("budget")}>Open Budget →</button>
+        </div>
+      )}
+
+      {rollover.hasSourceMonth && rollover.rolloverOre !== 0 && (
+        <div className={"rd-rollover-card " + (rollover.status === "surplus" ? "is-surplus" : "is-shortfall")}>
+          <div className="rd-card-head">
+            <strong>
+              {rollover.status === "surplus"
+                ? `+${kr(rollover.rolloverOre)} surplus carried over from ${monthName(rollover.sourceMonth!)}`
+                : `${kr(rollover.rolloverOre)} shortfall from ${monthName(rollover.sourceMonth!)}`}
+            </strong>
+            <small>{rollover.sourceLine}</small>
+          </div>
+          {rollover.suggestions.length > 0 && (
+            <div className="rd-rollover-sugs">
+              <span className="rd-label">Suggested places for this surplus (you choose)</span>
+              <div className="rd-sug-list">
+                {rollover.suggestions.map((s) => (
+                  <div key={s.id} className="rd-sug-chip">
+                    <b>{s.label}</b>
+                    <small>{s.reason} · {kr(s.remainingOre)} left</small>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {form && (
         <form className="rd-inline-form" onSubmit={submitGoal}>
           <div className="rd-form-head">
-            <strong>{form.id ? "Edit item" : form.kind === "wishlist" ? "New wishlist item" : "New savings goal"}</strong>
+            <strong>{form.id ? "Edit goal" : form.kind === "wishlist" ? "New wishlist item" : "New savings goal"}</strong>
             <button type="button" className="rd-link-btn" onClick={() => setForm(null)}>Cancel</button>
           </div>
           {formError && <p className="rd-form-err" role="alert">{formError}</p>}
@@ -242,8 +326,9 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
               </select>
             </label>
             <label><span>Target (SEK)</span><input inputMode="numeric" value={form.targetSek} onChange={(e) => setForm({ ...form, targetSek: e.target.value })} placeholder="15000" required /></label>
-            <label><span>Saved so far (SEK)</span><input inputMode="numeric" value={form.savedSek} onChange={(e) => setForm({ ...form, savedSek: e.target.value })} placeholder="0" /></label>
-            <label><span>Target date (optional)</span><input type="date" value={form.targetDate} onChange={(e) => setForm({ ...form, targetDate: e.target.value })} /></label>
+            <label><span>Saved so far (SEK, 0 allowed)</span><input inputMode="numeric" value={form.savedSek} onChange={(e) => setForm({ ...form, savedSek: e.target.value })} placeholder="0" /></label>
+            <label><span>Wanted by (YYYY-MM or YYYY-Www)</span><input value={form.wantedDate} onChange={(e) => setForm({ ...form, wantedDate: e.target.value })} placeholder="e.g. 2027-06 or 2027-W24" /></label>
+            <label><span>Monthly share (SEK, optional)</span><input inputMode="numeric" value={form.monthlyShareSek} onChange={(e) => setForm({ ...form, monthlyShareSek: e.target.value })} placeholder="Auto by funding order" /></label>
             <label><span>Note (optional)</span><input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Context or milestone" /></label>
           </div>
           <div className="rd-form-foot">
@@ -254,40 +339,62 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
 
       {tab === "active" && <>
         <div className="rd-section-gap">
-          <span className="rd-label">Projected savings trajectory (12 months)</span>
+          <span className="rd-label">Projected savings path (12 months · includes budget savings &amp; rollover)</span>
           <SavingsTrajectoryChart points={forecast.trajectory} targetOre={forecast.totalTargetOre} />
         </div>
 
         <div className="rd-section-gap">
-          <span className="rd-label">Priority waterfall (funded top to bottom)</span>
+          <div className="rd-order-banner">
+            <span className="rd-label">Funding order</span>
+            <p>{forecast.fundingOrderRule} Use ↑ / ↓ on any goal to change order.</p>
+          </div>
           {forecast.activeGoals.length === 0 ? (
-            <p className="rd-empty">No active goals or missions yet. Add one above or promote an item from your Wishlist.</p>
+            <p className="rd-empty">No active goals yet. Add one above or promote an item from your Wishlist.</p>
           ) : (
             <div className="rd-goal-list">
               {forecast.activeGoals.map((item, idx) => (
                 <article key={item.goal.id} className="rd-goal-card">
                   <div className="rd-goal-top">
                     <div className="rd-goal-title">
-                      <span className="rd-prio">#{idx + 1}</span>
+                      <span className="rd-prio">#{item.fundingOrderIndex}</span>
                       <strong>{item.goal.name}</strong>
                       <span className="rd-pill-badge">{item.goal.kind === "mission" ? "Mission" : "Goal"}</span>
-                      {item.goal.status !== "active" && <span className="rd-pill-badge is-muted">{item.goal.status}</span>}
+                      <span className="rd-pill-badge is-muted">{item.goal.status}</span>
                     </div>
                     <div className="rd-goal-hit">
-                      {item.remainingOre === 0 ? (
+                      {item.scheduleStatus === "funded" ? (
                         <span className="rd-var-pill is-pos">Funded</span>
-                      ) : item.forecastHitMonth ? (
-                        <span className="rd-var-pill is-pos">Est. {monthName(item.forecastHitMonth)} · {item.monthsToHit} mo</span>
+                      ) : item.scheduleStatus === "on_track" ? (
+                        <span className="rd-var-pill is-pos">On track</span>
+                      ) : item.scheduleStatus === "late" ? (
+                        <span className="rd-var-pill is-neg">Late</span>
+                      ) : item.scheduleStatus === "no_wanted_date" ? (
+                        <span className="rd-var-pill is-pos">Est. {monthName(item.forecastHitMonth!)}</span>
                       ) : (
-                        <span className="rd-var-pill is-muted">Needs positive rate</span>
+                        <span className="rd-var-pill is-muted">Needs monthly savings</span>
                       )}
                     </div>
                   </div>
                   <div className="rd-prog-track" aria-label={`${item.pct}% funded`}>
                     <div className="rd-prog-fill" style={{ width: `${item.pct}%` }} />
                   </div>
+                  <div className="rd-goal-dates">
+                    <span><b>Wanted by:</b> {item.wantedDateLabel ?? "Not set"}</span>
+                    <span>
+                      <b>Predicted:</b>{" "}
+                      {item.remainingOre === 0
+                        ? "Reached"
+                        : item.forecastHitMonth
+                          ? `${monthName(item.forecastHitMonth)} (${item.monthsToHit === 0 ? "this month with rollover" : `${item.monthsToHit} mo`})`
+                          : "Not reachable at 0 kr/mo"}
+                    </span>
+                    <span>
+                      <b>Monthly share:</b> {kr(item.monthlyShareOre)}/mo
+                      {item.monthlySharePctOfIncome !== null ? ` (${item.monthlySharePctOfIncome}% of income)` : ""}
+                    </span>
+                  </div>
                   <div className="rd-goal-meta">
-                    <span><b>{kr(item.goal.saved_ore)}</b> of {kr(item.goal.target_ore)} ({item.pct}%) · {kr(item.remainingOre)} left</span>
+                    <span><b>{kr(item.goal.saved_ore)}</b> of {kr(item.goal.target_ore)} ({item.pct}% done) · {kr(item.remainingOre)} left</span>
                     <div className="rd-goal-btns">
                       <button disabled={busy || idx === 0} onClick={() => void reorder(idx, -1)} aria-label={`Move ${item.goal.name} up`}>↑</button>
                       <button disabled={busy || idx === forecast.activeGoals.length - 1} onClick={() => void reorder(idx, 1)} aria-label={`Move ${item.goal.name} down`}>↓</button>
@@ -308,7 +415,7 @@ export function SavingsPage({ snapshot, repository, today, busy, run: rawRun, on
         <div className="rd-section-gap">
           <span className="rd-label">Wishlist — promote any item to an active goal in one click</span>
           {forecast.wishlist.length === 0 ? (
-            <p className="rd-empty">Your wishlist is empty. Park future purchases or ideas here without cluttering active goals.</p>
+            <p className="rd-empty">Your wishlist is empty. Park future ideas here without cluttering active goals.</p>
           ) : (
             <div className="rd-goal-list">
               {forecast.wishlist.map((item) => (
@@ -344,12 +451,12 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
   const [month, setMonth] = useState(today.slice(0, 7));
   const [extraSavingsOre, setExtraSavingsOre] = useState(0);
   const [extraDebtOre, setExtraDebtOre] = useState(0);
-  const [editingBaseline, setEditingBaseline] = useState(false);
+  const [editingBudget, setEditingBudget] = useState(false);
   const [editingCat, setEditingCat] = useState<string | null>(null);
   const [catInputSek, setCatInputSek] = useState("");
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
 
-  const judgements = useMemo(() => workspaceJudgements(extras), [extras]);
+  const judgements = useMemo(() => workspaceJudgements(extras, month), [extras, month]);
   const spending = useMemo(() => workspaceSpending(snapshot, month, judgements), [snapshot, month, judgements]);
   const view = useMemo(
     () =>
@@ -366,59 +473,102 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
     [month, today, snapshot.monthlyBudgets, snapshot.budgetCategoryTargets, spending, snapshot.categories, extraSavingsOre, extraDebtOre],
   );
 
-  const [bForm, setBForm] = useState({ income: "", fixed: "", debt: "", savings: "", everyday: "", note: "" });
+  const expectedVsActual = useMemo(
+    () =>
+      buildExpectedVsActual({
+        snapshot,
+        judgements,
+        currentMonth: month,
+        snapshots: snapshot.forecastMonthlySnapshots ?? [],
+        monthCount: 6,
+      }),
+    [snapshot, judgements, month],
+  );
+
+  const rollover = useMemo(
+    () =>
+      computeMonthlyRollover({
+        expectedVsActual,
+        currentMonth: month,
+        activeGoals: snapshot.savingsGoals ?? [],
+        debts: snapshot.debts,
+      }),
+    [expectedVsActual, month, snapshot.savingsGoals, snapshot.debts],
+  );
+
+  const savingsForecast = useMemo(
+    () =>
+      buildSavingsForecast({
+        goals: snapshot.savingsGoals ?? [],
+        monthlyRateOre: view.hasBudget ? view.plannedSavingsOre : null,
+        incomeOre: view.incomeOre,
+        rolloverOre: rollover.rolloverOre,
+        currentMonth: month,
+        cashBalanceOre: snapshot.balance?.amount_ore ?? null,
+        horizonMonths: 12,
+      }),
+    [snapshot.savingsGoals, view.hasBudget, view.plannedSavingsOre, view.incomeOre, rollover.rolloverOre, month, snapshot.balance?.amount_ore],
+  );
+
+  const [bForm, setBForm] = useState({ income: "0", rent: "0", fixed: "0", debt: "0", family: "0", savings: "0", everyday: "0", note: "" });
   const [bError, setBError] = useState("");
 
-  function openBaselineEditor() {
+  function openBudgetEditor() {
     setBError("");
     setBForm({
       income: String(Math.round(view.incomeOre / 100)),
+      rent: String(Math.round(view.rentOre / 100)),
       fixed: String(Math.round(view.fixedBillsOre / 100)),
       debt: String(Math.round(view.debtRepaymentsOre / 100)),
+      family: String(Math.round(view.familyRepaymentsOre / 100)),
       savings: String(Math.round(view.plannedSavingsOre / 100)),
       everyday: String(Math.round(view.everydayBudgetOre / 100)),
       note: view.note ?? "",
     });
-    setEditingBaseline(true);
+    setEditingBudget(true);
   }
 
-  async function saveBaseline(e: React.FormEvent) {
+  async function saveBudget(e: React.FormEvent) {
     e.preventDefault();
     try {
       const ok = await run(() =>
         repository.saveMonthlyBudget({
           year_month: month,
-          income_ore: parseSek(bForm.income || "0"),
-          fixed_bills_ore: parseSek(bForm.fixed || "0"),
-          debt_repayments_ore: parseSek(bForm.debt || "0"),
-          planned_savings_ore: parseSek(bForm.savings || "0"),
-          everyday_budget_ore: parseSek(bForm.everyday || "0"),
+          income_ore: parseNonNegativeSek(bForm.income || "0"),
+          rent_ore: parseNonNegativeSek(bForm.rent || "0"),
+          fixed_bills_ore: parseNonNegativeSek(bForm.fixed || "0"),
+          debt_repayments_ore: parseNonNegativeSek(bForm.debt || "0"),
+          family_repayments_ore: parseNonNegativeSek(bForm.family || "0"),
+          planned_savings_ore: parseNonNegativeSek(bForm.savings || "0"),
+          everyday_budget_ore: parseNonNegativeSek(bForm.everyday || "0"),
           note: bForm.note.trim() || null,
-          rationale: "Updated monthly budget baseline in app",
+          rationale: "Updated monthly budget in app",
         }),
       );
       if (ok) {
-        setEditingBaseline(false);
+        setEditingBudget(false);
         setExtraSavingsOre(0);
         setExtraDebtOre(0);
       }
     } catch {
-      setBError("Enter valid SEK amounts.");
+      setBError("Enter valid SEK amounts (0 is allowed).");
     }
   }
 
   async function commitTweaks() {
-    if (!view.hasBaseline || (extraSavingsOre === 0 && extraDebtOre === 0)) return;
+    if (!view.hasBudget || (extraSavingsOre === 0 && extraDebtOre === 0)) return;
     const ok = await run(() =>
       repository.saveMonthlyBudget({
         year_month: month,
         income_ore: view.incomeOre,
+        rent_ore: view.rentOre,
         fixed_bills_ore: view.fixedBillsOre,
         debt_repayments_ore: view.debtRepaymentsOre,
+        family_repayments_ore: view.familyRepaymentsOre,
         planned_savings_ore: view.plannedSavingsOre,
         everyday_budget_ore: view.everydayBudgetOre,
         note: view.note,
-        rationale: `Adjusted budget in app (savings ${extraSavingsOre >= 0 ? "+" : ""}${Math.round(extraSavingsOre / 100)} kr, debt ${extraDebtOre >= 0 ? "+" : ""}${Math.round(extraDebtOre / 100)} kr)`,
+        rationale: `Adjusted monthly budget in app (savings ${extraSavingsOre >= 0 ? "+" : ""}${Math.round(extraSavingsOre / 100)} kr, debt ${extraDebtOre >= 0 ? "+" : ""}${Math.round(extraDebtOre / 100)} kr)`,
       }),
     );
     if (ok) {
@@ -429,8 +579,7 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
 
   async function saveCategoryTarget(categoryKey: string) {
     try {
-      const targetOre = parseSek(catInputSek);
-      if (targetOre < 0) return;
+      const targetOre = parseNonNegativeSek(catInputSek || "0");
       const ok = await run(() =>
         repository.saveBudgetCategoryTarget({
           year_month: month,
@@ -447,32 +596,25 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
 
   const hasTweaks = extraSavingsOre !== 0 || extraDebtOre !== 0;
   const elapsedPct = view.totalDays > 0 ? Math.min(100, Math.round((view.elapsedDays / view.totalDays) * 100)) : 0;
-  const moneyMapRows = [
-    { label: "Income", value: view.incomeOre, kind: "income" as const, note: view.isExactMonth ? monthName(month) : view.baselineMonth ? `Baseline from ${monthName(view.baselineMonth)}` : "" },
-    { label: "→ Fixed bills & rent", value: -view.fixedBillsOre, kind: "out" as const, note: "Regular fixed commitments" },
-    { label: "→ Debt repayments", value: -view.debtRepaymentsOre, kind: "out" as const, note: extraDebtOre !== 0 ? `Includes +${kr(extraDebtOre)} tweak` : "Scheduled debt payments" },
-    { label: "→ Planned savings", value: -view.plannedSavingsOre, kind: "sav" as const, note: extraSavingsOre !== 0 ? `Includes +${kr(extraSavingsOre)} tweak` : "Feeds Savings & Goals" },
-    { label: "→ Safe-to-spend everyday", value: view.everydayBudgetOre, kind: "everyday" as const, note: `${kr(view.spentEverydayOre)} spent · ${kr(view.remainingEverydayOre)} left` },
-  ];
 
   return <div className="rd-view rd-main">
     <section className="rd-col">
       <div className="rd-sb-head">
         <div>
-          <span className="rd-kicker">Budgeting · {monthName(month)}</span>
+          <span className="rd-kicker">Budget · {monthName(month)}</span>
           <div className="rd-checkin-hero">
             <div>
-              <span className="rd-label">Safe-to-spend this week</span>
-              <h1 className={"rd-big " + (view.hasBaseline ? (view.safeThisWeekOre >= 0 ? "is-pos" : "is-neg") : "")}>
-                {view.hasBaseline ? kr(view.safeThisWeekOre) : "—"}
+              <span className="rd-label">Safe to spend this week</span>
+              <h1 className={"rd-big " + (view.hasBudget ? (view.safeThisWeekOre >= 0 ? "is-pos" : "is-neg") : "")}>
+                {view.hasBudget ? kr(view.safeThisWeekOre) : "—"}
               </h1>
             </div>
             <div className="rd-checkin-day">
               <span className="rd-label">Safe per day</span>
-              <strong className={view.hasBaseline ? (view.safePerDayOre >= 0 ? "is-pos" : "is-neg") : ""}>
-                {view.hasBaseline ? `${kr(view.safePerDayOre)}/day` : "—"}
+              <strong className={view.hasBudget ? (view.safePerDayOre >= 0 ? "is-pos" : "is-neg") : ""}>
+                {view.hasBudget ? `${kr(view.safePerDayOre)}/day` : "—"}
               </strong>
-              <small>Day {view.elapsedDays} of {view.totalDays} · {view.remainingDays} {view.remainingDays === 1 ? "day" : "days"} left</small>
+              <small>Day {view.elapsedDays} of {view.totalDays} · {view.remainingDays} {view.remainingDays === 1 ? "day" : "days"} left · Remaining everyday ÷ days left</small>
             </div>
           </div>
           <div className="rd-prog-track rd-month-elapsed" aria-label={`${elapsedPct}% of month elapsed`}>
@@ -485,62 +627,102 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
             <span>{monthName(month)}</span>
             <button onClick={() => { setMonth(shiftMonth(month, 1)); setExtraSavingsOre(0); setExtraDebtOre(0); }} aria-label="Next month">›</button>
           </div>
-          <button className="rd-primary-btn" disabled={busy} onClick={openBaselineEditor}>
-            {view.hasBaseline ? "Edit baseline" : "+ Set baseline"}
+          <button className="rd-primary-btn" disabled={busy} onClick={openBudgetEditor}>
+            {view.hasBudget ? "Edit monthly budget" : "+ Set monthly budget"}
           </button>
         </div>
       </div>
 
-      {!view.hasBaseline && !editingBaseline && (
+      {!view.hasBudget && !editingBudget && (
         <div className="rd-notice-card">
-          <p><strong>No monthly budget baseline recorded for {monthName(month)}.</strong> Ask your Accountant to record it via <code>mm budget set</code>, or click <strong>+ Set baseline</strong> above.</p>
+          <p><strong>No monthly budget saved for {monthName(month)} yet.</strong> Set your numbers here or ask your Accountant to run <code>mm budget set</code> (0 kr is allowed for any bucket).</p>
         </div>
       )}
 
-      {editingBaseline && (
-        <form className="rd-inline-form" onSubmit={saveBaseline}>
+      {rollover.hasSourceMonth && rollover.rolloverOre !== 0 && (
+        <div className={"rd-rollover-card " + (rollover.status === "surplus" ? "is-surplus" : "is-shortfall")}>
+          <div className="rd-card-head">
+            <strong>
+              {rollover.status === "surplus"
+                ? `+${kr(rollover.rolloverOre)} carried over from ${monthName(rollover.sourceMonth!)}`
+                : `${kr(rollover.rolloverOre)} shortfall from ${monthName(rollover.sourceMonth!)}`}
+            </strong>
+            <small>{rollover.sourceLine}</small>
+          </div>
+          {rollover.suggestions.length > 0 && (
+            <div className="rd-rollover-sugs">
+              <span className="rd-label">Suggested places for this surplus (you choose)</span>
+              <div className="rd-sug-list">
+                {rollover.suggestions.map((s) => (
+                  <div key={s.id} className="rd-sug-chip">
+                    <b>{s.label}</b>
+                    <small>{s.reason} · {kr(s.remainingOre)} left</small>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {editingBudget && (
+        <form className="rd-inline-form" onSubmit={saveBudget}>
           <div className="rd-form-head">
-            <strong>Monthly budget baseline · {monthName(month)}</strong>
-            <button type="button" className="rd-link-btn" onClick={() => setEditingBaseline(false)}>Cancel</button>
+            <strong>Monthly budget · {monthName(month)}</strong>
+            <button type="button" className="rd-link-btn" onClick={() => setEditingBudget(false)}>Cancel</button>
           </div>
           {bError && <p className="rd-form-err" role="alert">{bError}</p>}
           <div className="rd-form-grid">
             <label><span>Income (SEK)</span><input inputMode="numeric" value={bForm.income} onChange={(e) => setBForm({ ...bForm, income: e.target.value })} required /></label>
-            <label><span>Fixed bills &amp; rent (SEK)</span><input inputMode="numeric" value={bForm.fixed} onChange={(e) => setBForm({ ...bForm, fixed: e.target.value })} required /></label>
-            <label><span>Debt repayments (SEK)</span><input inputMode="numeric" value={bForm.debt} onChange={(e) => setBForm({ ...bForm, debt: e.target.value })} required /></label>
-            <label><span>Planned savings (SEK)</span><input inputMode="numeric" value={bForm.savings} onChange={(e) => setBForm({ ...bForm, savings: e.target.value })} required /></label>
-            <label><span>Everyday budget (SEK)</span><input inputMode="numeric" value={bForm.everyday} onChange={(e) => setBForm({ ...bForm, everyday: e.target.value })} required /></label>
+            <label><span>Rent (SEK)</span><input inputMode="numeric" value={bForm.rent} onChange={(e) => setBForm({ ...bForm, rent: e.target.value })} required /></label>
+            <label><span>Fixed bills (SEK)</span><input inputMode="numeric" value={bForm.fixed} onChange={(e) => setBForm({ ...bForm, fixed: e.target.value })} required /></label>
+            <label><span>Scheduled debts (SEK)</span><input inputMode="numeric" value={bForm.debt} onChange={(e) => setBForm({ ...bForm, debt: e.target.value })} required /></label>
+            <label><span>Family repayments (SEK)</span><input inputMode="numeric" value={bForm.family} onChange={(e) => setBForm({ ...bForm, family: e.target.value })} required /></label>
+            <label><span>Savings (SEK, 0 allowed)</span><input inputMode="numeric" value={bForm.savings} onChange={(e) => setBForm({ ...bForm, savings: e.target.value })} required /></label>
+            <label><span>Everyday spending (SEK)</span><input inputMode="numeric" value={bForm.everyday} onChange={(e) => setBForm({ ...bForm, everyday: e.target.value })} required /></label>
             <label><span>Note (optional)</span><input value={bForm.note} onChange={(e) => setBForm({ ...bForm, note: e.target.value })} /></label>
           </div>
           <div className="rd-form-foot">
-            <button type="submit" className="rd-primary-btn" disabled={busy}>Save baseline</button>
+            <button type="submit" className="rd-primary-btn" disabled={busy}>Save monthly budget</button>
           </div>
         </form>
       )}
 
-      {view.hasBaseline && <>
+      {view.hasBudget && (
         <div className="rd-budget-grid">
           <div className="rd-map-card">
             <div className="rd-card-head">
-              <span className="rd-label">Monthly money map</span>
+              <span className="rd-label">Monthly money map (same numbers used in Forecast &amp; Home)</span>
               <button className="rd-link-btn" onClick={() => onNavigate("savings")}>View Savings &amp; Goals →</button>
             </div>
             <div className="rd-map-list">
-              {moneyMapRows.map((row) => (
-                <div key={row.label} className={"rd-map-row is-" + row.kind}>
+              {view.parts.map((part) => (
+                <div key={part.key} className={"rd-map-row is-" + part.key}>
                   <div>
-                    <strong>{row.label}</strong>
-                    <small>{row.note}</small>
+                    <strong>{part.key === "income" ? part.label : `→ ${part.label}`}</strong>
+                    <small>{part.source}</small>
+                    {part.key === "savings" && savingsForecast.activeGoals.length > 0 && (
+                      <div className="rd-goal-share-chips">
+                        {savingsForecast.activeGoals.map((g) => (
+                          <span key={g.goal.id} className="rd-pill-badge">
+                            #{g.fundingOrderIndex} {g.goal.name}: {kr(g.monthlyShareOre)} ({g.monthlySharePctOfIncome !== null ? `${g.monthlySharePctOfIncome}%` : "—"})
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <strong className={row.kind === "income" ? "is-pos" : row.kind === "everyday" ? (view.remainingEverydayOre >= 0 ? "is-pos" : "is-neg") : ""}>
-                    {row.value < 0 ? `−${kr(-row.value)}` : kr(row.value)}
-                  </strong>
+                  <div className="rd-map-right">
+                    <strong className={part.key === "income" ? "is-pos" : part.key === "everyday" ? (view.remainingEverydayOre >= 0 ? "is-pos" : "is-neg") : ""}>
+                      {part.key === "income" || part.key === "everyday" ? kr(part.amountOre) : `−${kr(part.amountOre)}`}
+                    </strong>
+                    <small>{pctText(part.pctOfIncome)}</small>
+                  </div>
                 </div>
               ))}
               {view.unallocatedOre !== 0 && (
                 <div className="rd-map-row is-muted">
-                  <div><strong>Unallocated buffer</strong><small>Income minus all planned buckets</small></div>
-                  <strong>{kr(view.unallocatedOre)}</strong>
+                  <div><strong>Unallocated</strong><small>Income minus all planned parts above</small></div>
+                  <div className="rd-map-right"><strong>{kr(view.unallocatedOre)}</strong></div>
                 </div>
               )}
             </div>
@@ -548,7 +730,7 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
 
           <div className="rd-tweak-card">
             <span className="rd-label">What-if / Adjust this month</span>
-            <p className="rd-sub-sm">Shift extra SEK from everyday spending toward savings or debt and watch your safe-to-spend update live.</p>
+            <p className="rd-sub-sm">Shift extra SEK from everyday spending toward savings or debt and watch your safe-to-spend and goal dates update live.</p>
             <div className="rd-tweak-control">
               <div className="rd-tweak-label"><span>Shift to Savings</span><b>{extraSavingsOre >= 0 ? "+" : ""}{kr(extraSavingsOre)}</b></div>
               <div className="rd-tweak-btns">
@@ -577,11 +759,11 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
             )}
           </div>
         </div>
-      </>}
+      )}
 
       <div className="rd-section-gap">
         <div className="rd-card-head">
-          <span className="rd-label">Everyday category progress (live from Spending)</span>
+          <span className="rd-label">Everyday categories (live reviewed Spending vs budget)</span>
           <small className="rd-muted-sm">{kr(view.spentEverydayOre)} spent of {kr(view.everydayBudgetOre)} everyday budget</small>
         </div>
         {view.categories.length === 0 ? (
@@ -604,7 +786,7 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
                   </div>
                   <div className="rd-cat-nums">
                     <b>{kr(cat.spentOre)}</b>
-                    <span> / {cat.budgetedOre > 0 ? kr(cat.budgetedOre) : "no target"}</span>
+                    <span> / {cat.budgetedOre > 0 ? `${kr(cat.budgetedOre)}${cat.pctOfIncome !== null ? ` (${cat.pctOfIncome}%)` : ""}` : "no target"}</span>
                   </div>
                 </div>
                 <div className="rd-prog-track">
