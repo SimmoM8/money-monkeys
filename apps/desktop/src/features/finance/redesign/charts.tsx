@@ -624,7 +624,8 @@ export function RollingBalanceChart({
                   items: [
                     { name: "Start balance", amountOre: m.startBalanceOre ?? 0 },
                     { name: "Expected in", amountOre: m.expectedInOre ?? 0 },
-                    { name: "Expected out", amountOre: -(m.expectedOutOre ?? 0) },
+                    { name: "Expected spending (excludes savings)", amountOre: -(m.expectedOutOre ?? 0) },
+                    ...(m.source === "budget" ? [{ name: "Savings set aside (still in account)", amountOre: m.plannedSavingsOre }] : []),
                   ],
                   deltaOre: m.netOre ?? 0,
                   balanceOre: end,

@@ -8,6 +8,7 @@ import {
   buildMonthlyBudgetView,
   buildSavingsForecast,
   calculateMonthlySavingsRate,
+  buildWorkspaceRollingBalance,
   computeMonthlyRollover,
   formatWantedDate,
   pctOfIncome,
@@ -130,8 +131,8 @@ describe("v2.15 Unified Budget, Savings Goals, Rollover & Forecast", () => {
     expect(rollover.rolloverOre).toBe(300000);
     expect(rollover.suggestions.map((s) => s.kind)).toEqual(["goal", "debt"]);
 
-    // g1 needs 7 000 kr; rollover 3 000 kr leaves 4 000 kr -> hit in 1 month (2027-02) -> on_track for 2027-03!
-    // g2 needs 8 000 kr -> 2 months after g1 (2027-04) -> late for 2027-03!
+    // g1 needs 7 000 kr; rollover 3 000 kr leaves 4 000 kr -> hit during January -> on_track for 2027-03!
+    // g2 needs 8 000 kr -> February and March (2027-03) -> on_track for 2027-03!
     const view = buildSavingsForecast({
       goals: [g1, g2],
       monthlyRateOre: 400000,
@@ -143,19 +144,21 @@ describe("v2.15 Unified Budget, Savings Goals, Rollover & Forecast", () => {
     });
     expect(view.activeGoals[0]).toMatchObject({
       fundingOrderIndex: 1,
-      forecastHitMonth: "2027-02",
+      forecastHitMonth: "2027-01",
       scheduleStatus: "on_track",
       monthlyShareOre: 400000,
       monthlySharePctOfIncome: 14.3,
     });
     expect(view.activeGoals[1]).toMatchObject({
       fundingOrderIndex: 2,
-      forecastHitMonth: "2027-04",
-      scheduleStatus: "late",
+      forecastHitMonth: "2027-03",
+      scheduleStatus: "on_track",
     });
+    expect(view.trajectory[0]!.milestones.map((m) => m.id)).toEqual(["g1"]);
+    expect(view.trajectory[0]!.cumulativeSavedOre).toBe(1000000);
   });
 
-  it("drives rolling 12-month forecast directly from the unified monthly budget including savings outflow", () => {
+  it("drives rolling 12-month forecast from the monthly budget and keeps savings in the account", () => {
     const rolling = buildRolling12MonthBalance({
       startMonth: "2027-01",
       startBalanceOre: 500000,
@@ -170,10 +173,57 @@ describe("v2.15 Unified Budget, Savings Goals, Rollover & Forecast", () => {
       source: "budget",
       startBalanceOre: 600000,
       expectedInOre: 2800000,
-      expectedOutOre: 2800000,
+      expectedOutOre: 2400000,
       plannedSavingsOre: 400000,
-      netOre: 0,
-      endBalanceOre: 600000,
+      cumulativeSavingsOre: 400000,
+      netOre: 400000,
+      endBalanceOre: 1000000,
+      endBalanceExcludingSavingsOre: 600000,
+    });
+    expect(rolling.months[1]).toMatchObject({
+      startBalanceOre: 1000000,
+      cumulativeSavingsOre: 800000,
+      endBalanceOre: 1400000,
+      endBalanceExcludingSavingsOre: 600000,
+    });
+  });
+
+  it("starts with January savings and advances every later goal in funding order", () => {
+    const goals = [
+      goal("licence", "Driving licence", "goal", 279000, 0, 1),
+      goal("wardrobe", "Wardrobe upgrade", "goal", 500000, 0, 1, { created_at: "2027-01-01T00:00:01Z" }),
+      goal("late", "Later goal", "goal", 1000000, 0, 2, { wanted_date: "2027-02", wanted_precision: "month" }),
+      goal("car", "Secondhand car", "goal", 3000000, 0, 3),
+    ];
+    const view = buildSavingsForecast({ goals, monthlyRateOre: 358537, currentMonth: "2027-01", cashBalanceOre: 4313548, horizonMonths: 12 });
+    expect(view.activeGoals.map((g) => [g.goal.id, g.forecastHitMonth, g.monthsToHit])).toEqual([
+      ["licence", "2027-01", 0],
+      ["wardrobe", "2027-03", 2],
+      ["late", "2027-05", 4],
+      ["car", "2028-02", 13],
+    ]);
+    expect(view.activeGoals[2]!.scheduleStatus).toBe("late");
+    expect(view.trajectory[0]).toMatchObject({ yearMonth: "2027-01", cumulativeSavedOre: 358537, milestones: [{ id: "licence", name: "Driving licence" }] });
+    expect(view.trajectory[2]!.milestones.map((m) => m.id)).toEqual(["wardrobe"]);
+  });
+
+  it("uses budget spending rather than an older plan and retains planned savings", () => {
+    const january = { ...budgetRow, income_ore: 3205700, rent_ore: 861900, fixed_bills_ore: 498916, debt_repayments_ore: 374841, family_repayments_ore: 500000, everyday_budget_ore: 611506, planned_savings_ore: 358537 };
+    const plan = { ...meta, id: "p1", year_month: "2027-01", expected_in_ore: 3205700, expected_out_ore: 2844263, breakdown: null, note: null, rationale: "Older plan" };
+    const snap = {
+      bills: [], obligationLines: [], subscriptions: [], debts: [], income: [], categories: [], transactions: [],
+      balance: { user_id: "u1", amount_ore: 4313548, as_of: "2027-01-01T03:00:00Z" },
+      monthlyBudgets: [january], forecastMonthlyPlans: [plan, { ...plan, id: "p2", year_month: "2027-02", expected_in_ore: 100000, expected_out_ore: 50000 }],
+    } as unknown as FinanceSnapshot;
+    const rolling = buildWorkspaceRollingBalance(snap, "2027-01-01", undefined, 2);
+    expect(rolling.months[0]).toMatchObject({
+      source: "budget", expectedInOre: 3205700, expectedOutOre: 2847163,
+      plannedSavingsOre: 358537, netOre: 358537, endBalanceOre: 4672085,
+      endBalanceExcludingSavingsOre: 4313548,
+    });
+    expect(rolling.months[1]).toMatchObject({
+      source: "plan", expectedOutOre: 50000, startBalanceOre: 4672085, endBalanceOre: 4722085,
+      cumulativeSavingsOre: 358537,
     });
   });
 

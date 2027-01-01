@@ -1,6 +1,6 @@
 import type { Json } from "@money-monkeys/core";
 import { readFile } from "node:fs/promises";
-import { buildDebtLedger, buildExpectedVsActual, buildRolling12MonthBalance, planningBalance, parseCurrentBalance, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus, type ForecastMonthlyPlan, type ForecastMonthlySnapshot } from "@money-monkeys/core";
+import { buildWorkspaceRollingBalance, buildDebtLedger, buildExpectedVsActual, buildRolling12MonthBalance, planningBalance, parseCurrentBalance, workspaceJudgements, EMPTY_WORKSPACE_EXTRAS, createFinanceRepository, parseBalance, type DebtStatus, type ForecastMonthlyPlan, type ForecastMonthlySnapshot } from "@money-monkeys/core";
 import { parseSek,parseNonNegativeSek, createObligationRepository, OBLIGATION_KINDS, OBLIGATION_STATUSES, validateObligationUpsert, type ObligationKind, type ObligationStatus, createDocumentRepository, requireMessageId, validateDocumentRange, DOCUMENT_INVALID, DATA_TABLES, dataTable, parseFilter, validateRead, validateWrite, jsonObject, dateFilters, summarize, requireId,
  suggestTransfers, createDataAccess, createBankRepository, createReconciliationRepository, transactionAccountingTotals, type LinkKind, type AccountingRole, type MoneyMonkeysClient, type DataTable, type ReadSpec, type SummaryBy, type DataRow } from "@money-monkeys/core";
 
@@ -617,8 +617,7 @@ export async function executeV2(command:V2Command,client:MoneyMonkeysClient,user
   case "forecast-plan-list":{
    const rows=(await data.read("forecast_monthly_plans")).sort((a,b)=>String(a.year_month).localeCompare(String(b.year_month)));
    const snapshot=await createFinanceRepository(client,userId).load();
-   const startBalanceOre=planningBalance(snapshot,today)?.amount_ore??null;
-   const rolling=buildRolling12MonthBalance({startMonth:today.slice(0,7),startBalanceOre,plans:rows as unknown as ForecastMonthlyPlan[]});
+   const rolling=buildWorkspaceRollingBalance(snapshot,today);
    return {rows,rolling};
  }
  case "forecast-plan-set":{
