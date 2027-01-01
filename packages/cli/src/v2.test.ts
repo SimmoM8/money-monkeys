@@ -281,8 +281,10 @@ describe("v2.14 savings and budget CLI commands", () => {
       kind: "budget-set",
       month: "2027-01",
       incomeOre: 2800000,
+      rentOre: 0,
       fixedOre: 900000,
       debtOre: 400000,
+      familyOre: 0,
       savingsOre: 500000,
       everydayOre: 1000000,
       rationale: "Jan baseline",
@@ -309,5 +311,44 @@ describe("v2.14 savings and budget CLI commands", () => {
     expect(rpc).toHaveBeenLastCalledWith("upsert_savings_goal", expect.objectContaining({ p_row: expect.objectContaining({ name: "Buffer", target_ore: 1000000, created_by: "grok" }) }));
     await executeV2(parseV2(["budget", "set", "--month", "2027-01", "--income", "28000", "--fixed", "9000", "--debt", "4000", "--savings", "5000", "--everyday", "10000", "--rationale", "Jan baseline"])!, client, id, "2026-12-25");
     expect(rpc).toHaveBeenLastCalledWith("upsert_monthly_budget", expect.objectContaining({ p_row: expect.objectContaining({ year_month: "2027-01", income_ore: 2800000, created_by: "grok" }) }));
+  });
+});
+
+describe("v2.15 zero-kr budget and unified savings/budget CLI flags", () => {
+  it("allows 0 kr for savings, debt, fixed, rent and family in mm budget set", () => {
+    expect(parseV2([
+      "budget", "set", "--month", "2027-01",
+      "--income", "28000", "--rent", "8619", "--fixed", "0",
+      "--debt", "0", "--family", "1000", "--savings", "0", "--everyday", "8000",
+      "--rationale", "Zero savings month",
+    ])).toEqual({
+      kind: "budget-set",
+      month: "2027-01",
+      incomeOre: 2800000,
+      rentOre: 861900,
+      fixedOre: 0,
+      debtOre: 0,
+      familyOre: 100000,
+      savingsOre: 0,
+      everydayOre: 800000,
+      rationale: "Zero savings month",
+    });
+  });
+
+  it("parses --wanted (month or week), --wanted-precision, --monthly-share, and --saved 0 in mm savings", () => {
+    expect(parseV2([
+      "savings", "add", "--name", "Buffer", "--target", "15000", "--saved", "0",
+      "--wanted", "2027-W24", "--wanted-precision", "week", "--monthly-share", "2500",
+    ])).toEqual({
+      kind: "savings-add",
+      name: "Buffer",
+      kindVal: "goal",
+      targetOre: 1500000,
+      savedOre: 0,
+      priority: 0,
+      wantedDate: "2027-W24",
+      wantedPrecision: "week",
+      monthlyShareOre: 250000,
+    });
   });
 });

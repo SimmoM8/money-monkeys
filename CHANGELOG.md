@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.15.0 — 2027-01-01
+
+- **One unified budget everywhere:** Rent (separate from fixed bills), fixed bills, scheduled debts, family repayments, everyday categories, and savings now show both kr and % of monthly income with plain source lines, and drive Budget, Savings Goals, Home, and the rolling 12-month Forecast from the same figures.
+- **0 kr budget & savings support:** Fixed `mm budget set`, `mm budget category-set`, `mm savings`, and app forms to accept `0` kr for savings, debt, rent, fixed bills, family repayments, and saved amounts.
+- **Rollover from Expected vs. Actual:** Closed months ending better than forecast carry the surplus into the next month as savings with non-binding suggested destinations (top active goal or extra debt payment); shortfalls are surfaced honestly too.
+- **Two dates per goal & visible funding order:** Added month/week/day wanted dates (`wanted_date`, `wanted_precision`), optional explicit `monthly_share_ore`, predicted achieve dates from real budget savings + rollover, on-track/late status badges, and an explicit funding-order banner.
+- **Plain labels throughout:** Removed "baseline" and internal jargon across Budget, Savings, Forecast, and Home (zero tables).
+
 ## 2.14.0 — 2026-12-25
 
 - **Savings & Goals page (no tables):** Active Goals & Missions and Wishlist tabs with one-click promotion from Wishlist to Active Goal, priority-order waterfall hit-date forecasting, interactive 12-month Savings Trajectory SVG chart with milestone markers, auto-calculated monthly savings rate from the recorded monthly budget baseline, cash balance reconciliation, and inline create/edit/reorder/delete controls.

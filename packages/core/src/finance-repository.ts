@@ -142,7 +142,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     if (data.length !== current.payments.length) throw new Error("Payments changed elsewhere. Refresh to see the current balance.");
   }
 
-  async function saveSavingsGoal(row: { id?: string; name: string; kind: "goal"|"mission"|"wishlist"; status?: "active"|"paused"|"completed"|"archived"; target_ore: number; saved_ore?: number; priority?: number; target_date?: string | null; note?: string | null; rationale?: string | null }) {
+  async function saveSavingsGoal(row: { id?: string; name: string; kind: "goal"|"mission"|"wishlist"; status?: "active"|"paused"|"completed"|"archived"; target_ore: number; saved_ore?: number; priority?: number; target_date?: string | null; wanted_date?: string | null; wanted_precision?: "day"|"week"|"month"; monthly_share_ore?: number | null; note?: string | null; rationale?: string | null }) {
     const { data, error } = await client.rpc("upsert_savings_goal", { p_row: { ...row, created_by: "user" } });
     if (error || !data) throw new Error(error?.message || "Could not save savings goal.");
     return data;
@@ -157,7 +157,7 @@ export function createFinanceRepository(client: MoneyMonkeysClient, userId: stri
     if (error || !data) throw new Error(error?.message || "Could not reorder savings goals.");
     return data;
   }
-  async function saveMonthlyBudget(row: { year_month: string; income_ore: number; fixed_bills_ore: number; debt_repayments_ore: number; planned_savings_ore: number; everyday_budget_ore: number; note?: string | null; rationale: string }) {
+  async function saveMonthlyBudget(row: { year_month: string; income_ore: number; rent_ore?: number; fixed_bills_ore: number; debt_repayments_ore: number; family_repayments_ore?: number; planned_savings_ore: number; everyday_budget_ore: number; note?: string | null; rationale: string }) {
     const { data, error } = await client.rpc("upsert_monthly_budget", { p_row: { ...row, created_by: "user" } });
     if (error || !data) throw new Error(error?.message || "Could not save monthly budget.");
     return data;

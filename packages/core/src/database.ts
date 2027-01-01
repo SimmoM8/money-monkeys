@@ -118,13 +118,15 @@ export type ForecastMonthlySnapshot = Omit<CatalogOwned,"metadata"> & {
 };
 export type SavingsGoalKind = "goal"|"mission"|"wishlist";
 export type SavingsGoalStatus = "active"|"paused"|"completed"|"archived";
+export type WantedDatePrecision = "day"|"week"|"month";
 export type SavingsGoal = Omit<CatalogOwned,"metadata"> & {
   name:string; kind:SavingsGoalKind; status:SavingsGoalStatus; target_ore:AmountOre; saved_ore:AmountOre;
-  priority:number; target_date:DateOnly|null; note:string|null; rationale:string|null; created_by:"grok"|"user"; author_label?:string|null;
+  priority:number; target_date:DateOnly|null; wanted_date?:string|null; wanted_precision?:WantedDatePrecision;
+  monthly_share_ore?:AmountOre|null; note:string|null; rationale:string|null; created_by:"grok"|"user"; author_label?:string|null;
 };
 export type MonthlyBudget = Omit<CatalogOwned,"metadata"> & {
-  year_month:string; income_ore:AmountOre; fixed_bills_ore:AmountOre; debt_repayments_ore:AmountOre;
-  planned_savings_ore:AmountOre; everyday_budget_ore:AmountOre; note:string|null; rationale:string;
+  year_month:string; income_ore:AmountOre; rent_ore?:AmountOre; fixed_bills_ore:AmountOre; debt_repayments_ore:AmountOre;
+  family_repayments_ore?:AmountOre; planned_savings_ore:AmountOre; everyday_budget_ore:AmountOre; note:string|null; rationale:string;
   created_by:"grok"|"user"; author_label?:string|null;
 };
 export type BudgetCategoryTarget = Omit<CatalogOwned,"metadata"> & {
