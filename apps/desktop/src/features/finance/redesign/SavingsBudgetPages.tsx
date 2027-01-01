@@ -385,7 +385,7 @@ export function SavingsPage({ snapshot, repository, today, extras, busy, run: ra
                       {item.remainingOre === 0
                         ? "Reached"
                         : item.forecastHitMonth
-                          ? `${monthName(item.forecastHitMonth)} (${item.monthsToHit === 0 ? "this month with rollover" : `${item.monthsToHit} mo`})`
+                          ? `${monthName(item.forecastHitMonth)} (${item.monthsToHit === 0 ? "this month" : `${item.monthsToHit} mo`})`
                           : "Not reachable at 0 kr/mo"}
                     </span>
                     <span>
@@ -604,7 +604,7 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
           <span className="rd-kicker">Budget · {monthName(month)}</span>
           <div className="rd-checkin-hero">
             <div>
-              <span className="rd-label">Safe to spend this week</span>
+              <span className="rd-label">Safe to spend this week (everyday budget only, excludes savings)</span>
               <h1 className={"rd-big " + (view.hasBudget ? (view.safeThisWeekOre >= 0 ? "is-pos" : "is-neg") : "")}>
                 {view.hasBudget ? kr(view.safeThisWeekOre) : "—"}
               </h1>
@@ -713,7 +713,7 @@ export function BudgetingPage({ snapshot, repository, today, extras, busy, run: 
                   </div>
                   <div className="rd-map-right">
                     <strong className={part.key === "income" ? "is-pos" : part.key === "everyday" ? (view.remainingEverydayOre >= 0 ? "is-pos" : "is-neg") : ""}>
-                      {part.key === "income" || part.key === "everyday" ? kr(part.amountOre) : `−${kr(part.amountOre)}`}
+                      {part.key === "income" || part.key === "everyday" || part.key === "savings" ? kr(part.amountOre) : `−${kr(part.amountOre)}`}
                     </strong>
                     <small>{pctText(part.pctOfIncome)}</small>
                   </div>

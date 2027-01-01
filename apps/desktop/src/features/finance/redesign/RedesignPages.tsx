@@ -1,5 +1,5 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, buildRolling12MonthBalance, buildExpectedVsActual, buildMonthlyBudgetView, buildSavingsForecast, computeMonthlyRollover, pctOfIncome, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
+import { checkedAdd, monthBounds, shiftMonth, sumOre, workspaceForecast, workspaceJudgements, workspaceSpending, payoffSelection, buildForecastWhatIfs, applyForecastWhatIfs, buildWorkspaceRollingBalance, buildExpectedVsActual, buildMonthlyBudgetView, buildSavingsForecast, computeMonthlyRollover, pctOfIncome, everydayDailyPace, groupInScope, REGULAR_FIXED_GROUPS, type SpendingGroup, type SpendingScope, type FinanceSnapshot, type WorkspaceExtras, type WorkspaceJudgements, type WorkspaceDebt, buildDebtLedger, debtUpcomingPayments, debtSchedule, planningBalance, type DebtLedgerItem, type Debt, type FinanceRepository } from "@money-monkeys/core";
 import { COLORS, dateLabel, monthLabel, money, signed, whole, StepChart, SpendingChart, DebtChart, RollingBalanceChart, ExpectedVsActualChart } from "./charts";
 import { BudgetingPage, SavingsPage } from "./SavingsBudgetPages";
 import { Hero, Segmented, Stat, Stack, Timeline, Note, Warnings, DebtSummary, type Page, type Navigate } from "./parts";
@@ -37,6 +37,7 @@ function Home({snapshot,today,extras,judgements,onNavigate,onManage}:ViewProps){
  const homeBudget=buildMonthlyBudgetView({month:homeMonth,today,budgets:snapshot.monthlyBudgets??[],targets:snapshot.budgetCategoryTargets??[],spending:homeSpending,categories:snapshot.categories});
  const homeEva=buildExpectedVsActual({snapshot,judgements,currentMonth:homeMonth,snapshots:snapshot.forecastMonthlySnapshots??[],monthCount:6});
  const homeRollover=computeMonthlyRollover({expectedVsActual:homeEva,currentMonth:homeMonth,activeGoals:snapshot.savingsGoals??[],debts:snapshot.debts});
+ const homeProjection=buildWorkspaceRollingBalance(snapshot,today,extras,1).months[0];
  const homeSavings=buildSavingsForecast({goals:snapshot.savingsGoals??[],monthlyRateOre:homeBudget.hasBudget?homeBudget.plannedSavingsOre:null,incomeOre:homeBudget.incomeOre,rolloverOre:homeRollover.rolloverOre,currentMonth:homeMonth,cashBalanceOre:cash,horizonMonths:12});
  return <div className="rd-main"><section>
  <Hero kicker="Where you stand" control={<Segmented value={mode} options={homeOptions.map(o=>o.value==="rent"?{...o,label:"+ "+monthLabel(today)+" rent",disabled:!data.scenarios.rent.count}:o.value==="csn"?{...o,disabled:!data.scenarios.csn.count}:o)} onChange={setMode} label="Cash scenario"/>}>
@@ -53,8 +54,9 @@ function Home({snapshot,today,extras,judgements,onNavigate,onManage}:ViewProps){
  </section><aside className="rd-side"><div className="rd-home-budget-card">
   <div className="rd-card-head"><strong>This month&apos;s budget &amp; goals</strong><button className="rd-link-btn" onClick={()=>onNavigate("budget")}>Budget →</button></div>
   {homeBudget.hasBudget ? <div className="rd-home-budget-rows">
-    <div><span>Safe per day</span><b className={homeBudget.safePerDayOre>=0?"is-pos":"is-neg"}>{whole(homeBudget.safePerDayOre)}/day</b></div>
-    <div><span>Planned savings outflow</span><b>{whole(homeBudget.plannedSavingsOre)}/mo{pctOfIncome(homeBudget.plannedSavingsOre,homeBudget.incomeOre)!==null?" ("+pctOfIncome(homeBudget.plannedSavingsOre,homeBudget.incomeOre)+"%)":""}</b></div>
+    <div><span>Safe to spend per day (everyday budget only, excludes savings)</span><b className={homeBudget.safePerDayOre>=0?"is-pos":"is-neg"}>{whole(homeBudget.safePerDayOre)}/day</b></div>
+    {homeProjection?.recorded&&<div><span>Projected account balance at end of {monthLabel(homeMonth)} (includes savings)</span><b>{money(homeProjection.endBalanceOre)}</b></div>}
+    <div><span>Savings set aside (stays in your account)</span><b>{whole(homeBudget.plannedSavingsOre)}/mo{pctOfIncome(homeBudget.plannedSavingsOre,homeBudget.incomeOre)!==null?" ("+pctOfIncome(homeBudget.plannedSavingsOre,homeBudget.incomeOre)+"%)":""}</b></div>
     {homeRollover.hasSourceMonth && homeRollover.rolloverOre!==0 && <div><span>Last month rollover</span><b className={homeRollover.rolloverOre>0?"is-pos":"is-neg"}>{homeRollover.rolloverOre>0?"+":""}{whole(homeRollover.rolloverOre)}</b></div>}
     <div><span>Active goals ({homeSavings.activeGoals.length})</span><b>{whole(homeSavings.totalSavedOre)} / {whole(homeSavings.totalTargetOre)} ({homeSavings.overallPct}%)</b></div>
   </div> : <p className="rd-sub-sm">No monthly budget saved yet. Set it in Budget so Home, Goals and Forecast share one set of numbers.</p>}
@@ -552,16 +554,8 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
   );
 
   const rolling12 = useMemo(
-    () =>
-      buildRolling12MonthBalance({
-        startMonth: today.slice(0, 7),
-        startBalanceOre: planningBalance(snapshot, today)?.amount_ore ?? null,
-        plans: snapshot.forecastMonthlyPlans ?? [],
-        budgets: snapshot.monthlyBudgets ?? [],
-        rolloverOre: fcRollover.rolloverOre,
-        monthCount: 12,
-      }),
-    [snapshot, today, fcRollover.rolloverOre],
+    () => buildWorkspaceRollingBalance(snapshot, today, extras, 12),
+    [snapshot, today, extras],
   );
   const [selected12m, setSelected12m] = useState<string | null>(null);
   const active12mMonth =
@@ -674,7 +668,7 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
                 >
                   <span className="rd-month-name">
                     <b>{monthLabel(m.yearMonth, "short")} {m.yearMonth.slice(0, 4)}</b>
-                    <small>{m.recorded ? (m.note ?? "Recorded plan") : "Not recorded yet"}</small>
+                    <small>{m.recorded ? (m.source === "budget" ? "Monthly budget" : "Forecast plan") + (m.source === "budget" ? " · Savings set aside " + whole(m.plannedSavingsOre) : "") + (m.note ? " · " + m.note : "") : "Not recorded yet"}</small>
                   </span>
                   <span className="rd-month-bars" aria-hidden="true">
                     {m.recorded ? (
@@ -704,13 +698,13 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
               <div className="rd-side-head">
                 <h2>{monthLabel(active12mMonth.yearMonth)} {active12mMonth.yearMonth.slice(0, 4)}</h2>
                 <span className={"rd-pill-badge" + (active12mMonth.recorded ? "" : " is-muted")}>
-                  {active12mMonth.recorded ? "Recorded" : "Not recorded"}
+                  {active12mMonth.recorded ? (active12mMonth.source === "budget" ? "Monthly budget" : "Forecast plan") : "Not recorded"}
                 </span>
               </div>
               <div className="rd-results">
                 <div><span>Start balance</span><b>{money(active12mMonth.startBalanceOre)}</b></div>
                 <div><span>Expected in</span><b className="rd-positive">{active12mMonth.expectedInOre !== null ? "+" + money(active12mMonth.expectedInOre) : "—"}</b></div>
-                <div><span>Expected out</span><b>{active12mMonth.expectedOutOre !== null ? "−" + money(active12mMonth.expectedOutOre) : "—"}</b></div>
+                <div><span>Expected spending (excludes savings set aside)</span><b>{active12mMonth.expectedOutOre !== null ? "−" + money(active12mMonth.expectedOutOre) : "—"}</b></div>
                 <div>
                   <span>Monthly net</span>
                   <b className={active12mMonth.netOre !== null ? (active12mMonth.netOre >= 0 ? "rd-positive" : "rd-negative") : ""}>
@@ -718,10 +712,18 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
                   </b>
                 </div>
                 <div>
-                  <span>End balance</span>
+                  <span>Account balance at month end (includes savings)</span>
                   <b className={active12mMonth.endBalanceOre !== null ? (active12mMonth.endBalanceOre < 0 ? "rd-negative" : "rd-positive") : ""}>
                     {money(active12mMonth.endBalanceOre)}
                   </b>
+                </div>
+                <div>
+                  <span>Savings set aside this month (stays in account)</span>
+                  <b>{active12mMonth.source === "budget" ? money(active12mMonth.plannedSavingsOre) : "Not recorded in this forecast"}</b>
+                </div>
+                <div>
+                  <span>Account balance minus projected savings set aside since {monthLabel(rolling12.startMonth, "short")}</span>
+                  <b>{money(active12mMonth.endBalanceExcludingSavingsOre ?? null)}</b>
                 </div>
               </div>
               {active12mMonth.recorded ? (
@@ -737,10 +739,10 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
           {fcBudget.hasBudget && <div className="rd-home-budget-card">
     <div className="rd-card-head"><strong>Monthly budget savings</strong></div>
     <div className="rd-home-budget-rows">
-      <div><span>Planned savings outflow</span><b>{whole(fcBudget.plannedSavingsOre)}/mo{pctOfIncome(fcBudget.plannedSavingsOre,fcBudget.incomeOre)!==null?" ("+pctOfIncome(fcBudget.plannedSavingsOre,fcBudget.incomeOre)+"%)":""}</b></div>
+      <div><span>Savings set aside (stays in your account)</span><b>{whole(fcBudget.plannedSavingsOre)}/mo{pctOfIncome(fcBudget.plannedSavingsOre,fcBudget.incomeOre)!==null?" ("+pctOfIncome(fcBudget.plannedSavingsOre,fcBudget.incomeOre)+"%)":""}</b></div>
       {fcRollover.hasSourceMonth && fcRollover.rolloverOre!==0 && <div><span>Carried rollover</span><b className={fcRollover.rolloverOre>0?"is-pos":"is-neg"}>{fcRollover.rolloverOre>0?"+":""}{whole(fcRollover.rolloverOre)}</b></div>}
     </div>
-    <small className="rd-muted-sm">From {fcBudget.budgetMonth} monthly budget · unified with Budget &amp; Savings.</small>
+    <small className="rd-muted-sm">From {fcBudget.budgetMonth} monthly budget. Savings remain in the projected account balance.</small>
   </div>}<Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
         </aside>
       </div>
@@ -1027,7 +1029,21 @@ function Forecast({ snapshot, today, extras, judgements, onManage }: ViewProps) 
             </div>
           ))}
         </div>
-        <Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
+        {rolling12.recordedCount > 0 && <div className="rd-home-budget-card">
+    <div className="rd-card-head"><strong>Projection from monthly budget</strong></div>
+    <div className="rd-home-budget-rows">
+      {rolling12.months.slice(0, monthsCount).map((m) => <div key={m.yearMonth} style={{ display: "grid" }}>
+        <strong>{monthLabel(m.yearMonth)} {m.yearMonth.slice(0, 4)}</strong>
+        {m.recorded ? <>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>Account balance at month end (includes savings)</span><b>{money(m.endBalanceOre)}</b></div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>Savings set aside this month</span><b>{m.source === "budget" ? money(m.plannedSavingsOre) : "Not recorded in forecast plan"}</b></div>
+          <small className="rd-muted-sm">{m.source === "budget" ? "From monthly budget" : "From forecast plan; no monthly budget for this month"}</small>
+        </> : <small>No monthly budget or forecast plan recorded.</small>}
+      </div>)}
+      <div><span>Safe to spend per day (everyday budget only, excludes savings)</span><b>{fcBudget.hasBudget ? whole(fcBudget.safePerDayOre) + "/day" : "—"}</b></div>
+    </div>
+    <small className="rd-muted-sm">Same budget projection as Home and the 12-month view. The day-by-day chart shows scheduled payments.</small>
+  </div>}<Note extras={extras} page="forecast" month={today.slice(0, 7)} onManage={() => onManage("planning")} />
       </aside>
     </div>
   );

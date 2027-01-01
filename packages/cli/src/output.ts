@@ -66,7 +66,15 @@ export function renderResult(result: Result, json: boolean): string {
           [row.source, row.name, row.dueDate, formatSek(row.amountOre), row.dueDateEstimated ? "Date unknown; reserved now" : row.overdue ? "Overdue" : "Due"])),
       ].join("\n");
     }
-    case "forecast": return ["Full calendar month projections (not actual transactions; unknown amounts excluded)", table(
+    case "forecast": return [...(result.data.rolling ? [
+      "Projected account balance from monthly budgets (or recorded forecast plans where no budget exists). Savings set aside remain in the account.",
+      table(["Month","Source","Income","Spending","Savings set aside","Account balance at month end","Account balance excluding projected savings"],
+        result.data.rolling.months.map(m=>[m.yearMonth,m.source==="budget"?"Monthly budget":m.source==="plan"?"Forecast plan":"Not recorded",
+          m.expectedInOre===null?"—":formatSek(m.expectedInOre),m.expectedOutOre===null?"—":formatSek(m.expectedOutOre),
+          m.source==="budget"?formatSek(m.plannedSavingsOre):"—",
+          m.endBalanceOre===null?"—":formatSek(m.endBalanceOre),
+          m.endBalanceExcludingSavingsOre==null?"—":formatSek(m.endBalanceExcludingSavingsOre)])),
+    ] : []), "Full calendar month projections of scheduled commitments (not actual transactions; unknown amounts excluded)", table(
       ["Month", "Certain income", "Uncertain (excluded)", "Known outflows", "Obligations", "Savings", "Cumulative"],
       result.data.months.map((row) => [row.month, formatSek(row.incomeOre), formatSek(row.uncertainIncomeOre),formatSek(row.expenseOre),formatSek(row.obligationsOre),formatSek(row.savingsOre), formatSek(row.cumulativeSavingsOre)])
     ),table(["Month","Scenario","Projected savings low","Projected savings high"],result.data.months.flatMap(row=>row.assumptionScenarios.map(a=>[row.month,a.confidence,formatSek(a.minProjectedOre!),formatSek(a.maxProjectedOre!)]))),...result.data.months.flatMap(row=>row.assumptions.map(a=>row.month+" · "+a.name+" · "+a.direction+" · "+a.confidence+" · "+formatSek(a.min_amount_ore)+"–"+formatSek(a.max_amount_ore))),...new Set(result.data.months.flatMap(row=>row.warnings.map(w=>w.message)))].join("\n");

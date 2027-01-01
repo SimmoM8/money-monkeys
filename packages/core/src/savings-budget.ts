@@ -1,6 +1,9 @@
 import type { BudgetCategoryTarget, Category, Debt, MonthlyBudget, SavingsGoal, WantedDatePrecision } from "./database";
 import { daysInMonth, shiftMonth } from "./dates";
-import type { ExpectedVsActualSummary } from "./forecast-12m";
+import { buildExpectedVsActual, buildRolling12MonthBalance, type ExpectedVsActualSummary, type Rolling12MonthBalance } from "./forecast-12m";
+import type { FinanceSnapshot } from "./finance-repository";
+import { planningBalance } from "./planning";
+import { EMPTY_WORKSPACE_EXTRAS, workspaceJudgements, type WorkspaceExtras } from "./redesign-model";
 import { checkedAdd } from "./money";
 import { sumOre, type workspaceSpending } from "./redesign-model";
 
@@ -344,7 +347,7 @@ export function buildSavingsForecast(input: {
   }
 
   if (rate > 0) {
-    for (let m = 1; m <= 120 && qIdx < queue.length; m++) {
+    for (let m = 0; m < 120 && qIdx < queue.length; m++) {
       let avail = rate;
       const ym = shiftMonth(input.currentMonth, m);
       while (avail > 0 && qIdx < queue.length) {
@@ -417,9 +420,10 @@ export function buildSavingsForecast(input: {
   const trajectory: SavingsTrajectoryPoint[] = [];
   for (let i = 0; i <= horizon; i++) {
     const ym = shiftMonth(input.currentMonth, i);
-    const cumulativeSavedOre = checkedAdd(checkedAdd(totalSavedOre, positiveRollover), i * rate);
+    // Each point is the projected end of that month, including the current month's savings.
+    const cumulativeSavedOre = checkedAdd(checkedAdd(totalSavedOre, positiveRollover), (i + 1) * rate);
     const milestones = activeGoals
-      .filter((item) => item.monthsToHit === i && (i > 0 || (i === 0 && positiveRollover > 0 && item.remainingOre > 0)))
+      .filter((item) => hitByGoalId.get(item.goal.id)?.months === i)
       .map((item) => ({ id: item.goal.id, name: item.goal.name }));
     trajectory.push({ yearMonth: ym, cumulativeSavedOre, milestones });
   }
@@ -548,8 +552,8 @@ export function buildMonthlyBudgetView(input: {
     { key: "fixed", label: "Fixed bills", amountOre: fixedBillsOre, pctOfIncome: pctOfIncome(fixedBillsOre, incomeOre), source: "Recurring bills & subscriptions" },
     { key: "debt", label: "Scheduled debts", amountOre: debtRepaymentsOre, pctOfIncome: pctOfIncome(debtRepaymentsOre, incomeOre), source: extraDebt !== 0 ? "Monthly debt plan + your adjustment" : "Monthly debt plan" },
     { key: "family", label: "Family repayments", amountOre: familyRepaymentsOre, pctOfIncome: pctOfIncome(familyRepaymentsOre, incomeOre), source: "Planned family loan repayments" },
-    { key: "everyday", label: "Everyday spending", amountOre: everydayBudgetOre, pctOfIncome: pctOfIncome(everydayBudgetOre, incomeOre), source: "Tracks live reviewed Spending" },
-    { key: "savings", label: "Savings", amountOre: plannedSavingsOre, pctOfIncome: pctOfIncome(plannedSavingsOre, incomeOre), source: extraSavings !== 0 ? "Feeds Savings Goals + your adjustment" : "Feeds Savings Goals & Forecast" },
+    { key: "everyday", label: "Everyday spending", amountOre: everydayBudgetOre, pctOfIncome: pctOfIncome(everydayBudgetOre, incomeOre), source: "Everyday spending only, excludes savings set aside · live reviewed Spending" },
+    { key: "savings", label: "Savings", amountOre: plannedSavingsOre, pctOfIncome: pctOfIncome(plannedSavingsOre, incomeOre), source: extraSavings !== 0 ? "Set aside; stays in your account · includes your adjustment" : "Set aside; stays in your account" },
   ];
 
   const catName = new Map(input.categories.map((c) => [c.key, c.name]));
@@ -628,4 +632,33 @@ export function buildMonthlyBudgetView(input: {
     note: budget?.note ?? null,
     rationale: budget?.rationale ?? null,
   };
+}
+
+/** One rolling projection shared by Home, both Forecast views and the CLI. */
+export function buildWorkspaceRollingBalance(
+  snapshot: FinanceSnapshot,
+  today: string,
+  extras?: WorkspaceExtras,
+  monthCount = 12,
+): Rolling12MonthBalance {
+  const currentMonth = today.slice(0, 7);
+  const judgements = workspaceJudgements(extras ?? { ...EMPTY_WORKSPACE_EXTRAS, plans: snapshot.workspacePlans ?? [] }, currentMonth);
+  const expectedVsActual = buildExpectedVsActual({
+    snapshot, judgements, currentMonth,
+    snapshots: snapshot.forecastMonthlySnapshots ?? [],
+    monthCount: 6,
+  });
+  const rollover = computeMonthlyRollover({
+    expectedVsActual, currentMonth,
+    activeGoals: snapshot.savingsGoals ?? [],
+    debts: snapshot.debts,
+  });
+  return buildRolling12MonthBalance({
+    startMonth: currentMonth,
+    startBalanceOre: planningBalance(snapshot, today)?.amount_ore ?? null,
+    plans: snapshot.forecastMonthlyPlans ?? [],
+    budgets: snapshot.monthlyBudgets ?? [],
+    rolloverOre: rollover.rolloverOre,
+    monthCount,
+  });
 }

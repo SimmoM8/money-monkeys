@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { buildOverview, buildOccurrences, upcomingOccurrences, transactionsForMonth,
-  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow, buildForecast, type ForecastMonth, buildDue, buildSafeToSpend, dueItemData, type DueSummary, type SafeToSpend, type CurrentBalance } from "@money-monkeys/core";
+  type FinanceRepository, type Bill, type Transaction, type BillOccurrence, type FinanceOverview, catalogDraft, parseCatalog, subscriptionTotals, debtTotals, type CatalogSection, type CatalogRow, buildForecast, buildWorkspaceRollingBalance, type Rolling12MonthBalance, type ForecastMonth, buildDue, buildSafeToSpend, dueItemData, type DueSummary, type SafeToSpend, type CurrentBalance } from "@money-monkeys/core";
 import type { Command } from "./args";
 
 type FinanceCommand = Exclude<Command, { kind: "help" | "login" | "logout" | "whoami" }>;
@@ -15,7 +15,7 @@ export type Result =
   | { kind: "balance-show" | "balance-set"; data: { balance: BalanceData } }
   | { kind: "catalog-list"; data: { section: CatalogSection; rows: CatalogRow[]; totals: ReturnType<typeof subscriptionTotals> | ReturnType<typeof debtTotals> | null } }
   | { kind: "catalog-add" | "catalog-update"; data: { id: string; section: CatalogSection } }
-  | { kind: "forecast"; data: { months: ForecastMonth[] } }
+  | { kind: "forecast"; data: { months: ForecastMonth[]; rolling?: Rolling12MonthBalance } }
   | { kind: "help"; data: { usage: string } }
   | { kind: "login" | "whoami"; data: { userId: string; email: string | null } }
   | { kind: "logout"; data: { signedOut: true } }
@@ -36,7 +36,12 @@ export async function executeFinance(command: FinanceCommand, repository: Financ
       const safe = buildSafeToSpend(await repository.load(), today);
       return { kind: command.kind, data: { ...safe, balance: balanceData(safe.balance), balanceSource:safe.balance?(safe.balance.balance_source??"manual"):null, items: safe.items.map(dueItemData) } };
     }
-    case "forecast": return { kind: command.kind, data: { months: buildForecast(await repository.load(), today, command.months) } };
+    case "forecast": {
+      const snapshot = await repository.load();
+      const months = buildForecast(snapshot, today, command.months);
+      const hasMonthlySource = (snapshot.monthlyBudgets?.length ?? 0) > 0 || (snapshot.forecastMonthlyPlans?.length ?? 0) > 0;
+      return { kind: command.kind, data: { months, ...(hasMonthlySource ? { rolling: buildWorkspaceRollingBalance(snapshot, today, undefined, Math.min(24, command.months)) } : {}) } };
+    }
     case "catalog-list": {
       const data = await repository.loadCatalog();
       return { kind: command.kind, data: { section: command.section, rows: data[command.section],

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.1 — 2027-01-01
+
+- Count the current month's savings in the current month when predicting goal dates.
+- Keep savings set aside in projected account balances across Home, Forecast and the 12-month view, and show them separately.
+- Use the same rolling projection in the app, mm forecast-plan list and mm forecast.
+
 ## 2.15.0 — 2027-01-01
 
 - **One unified budget everywhere:** Rent (separate from fixed bills), fixed bills, scheduled debts, family repayments, everyday categories, and savings now show both kr and % of monthly income with plain source lines, and drive Budget, Savings Goals, Home, and the rolling 12-month Forecast from the same figures.

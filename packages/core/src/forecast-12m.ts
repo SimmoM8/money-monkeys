@@ -11,6 +11,8 @@ export type RollingBalanceMonth = {
   expectedInOre: number | null;
   expectedOutOre: number | null;
   plannedSavingsOre: number;
+  cumulativeSavingsOre?: number;
+  endBalanceExcludingSavingsOre?: number | null;
   source: "budget" | "plan" | "missing";
   netOre: number | null;
   endBalanceOre: number | null;
@@ -36,8 +38,9 @@ export type Rolling12MonthBalance = {
 
 /**
  * Deterministic rolling 12-month balance model.
- * Uses only explicit accountant-recorded monthly plans; unrecorded months carry
- * the previous balance forward without inventing figures and are clearly flagged.
+ * Uses explicit monthly budgets first, then recorded forecast plans. Planned savings
+ * remain in the projected account balance and are reported separately as set aside.
+ * Unrecorded months carry the previous balance forward.
  */
 export function buildRolling12MonthBalance(input: {
   startMonth: string;
@@ -68,6 +71,7 @@ export function buildRolling12MonthBalance(input: {
   let recordedCount = 0;
   let totalInOre = 0;
   let totalOutOre = 0;
+  let cumulativeSavingsOre = 0;
   let lowestEndBalanceOre: number | null = null;
   let lowestMonth: string | null = null;
   const negativeMonths: string[] = [];
@@ -88,7 +92,7 @@ export function buildRolling12MonthBalance(input: {
       const expectedOutOre = useBudget && budget
         ? checkedAdd(
             checkedAdd(checkedAdd(budget.rent_ore ?? 0, budget.fixed_bills_ore), checkedAdd(budget.debt_repayments_ore, budget.family_repayments_ore ?? 0)),
-            checkedAdd(budget.everyday_budget_ore, budget.planned_savings_ore),
+            budget.everyday_budget_ore,
           )
         : plan!.expected_out_ore;
       const source: "budget" | "plan" = useBudget ? "budget" : "plan";
@@ -100,6 +104,7 @@ export function buildRolling12MonthBalance(input: {
       running = endBalanceOre;
       totalInOre = checkedAdd(totalInOre, expectedInOre);
       totalOutOre = checkedAdd(totalOutOre, expectedOutOre);
+      cumulativeSavingsOre = checkedAdd(cumulativeSavingsOre, plannedSavingsOre);
 
       if (endBalanceOre !== null) {
         if (lowestEndBalanceOre === null || endBalanceOre < lowestEndBalanceOre) {
@@ -116,6 +121,8 @@ export function buildRolling12MonthBalance(input: {
         expectedInOre,
         expectedOutOre,
         plannedSavingsOre,
+        cumulativeSavingsOre,
+        endBalanceExcludingSavingsOre: endBalanceOre === null ? null : checkedAdd(endBalanceOre, -cumulativeSavingsOre),
         source,
         netOre,
         endBalanceOre,
@@ -131,6 +138,8 @@ export function buildRolling12MonthBalance(input: {
         expectedInOre: null,
         expectedOutOre: null,
         plannedSavingsOre: 0,
+        cumulativeSavingsOre,
+        endBalanceExcludingSavingsOre: running === null ? null : checkedAdd(running, -cumulativeSavingsOre),
         source: "missing",
         netOre: null,
         endBalanceOre: running,
