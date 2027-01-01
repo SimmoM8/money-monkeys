@@ -1,5 +1,7 @@
 begin;
 
+insert into auth.users (id) values ('11111111-1111-4111-8111-111111111111') on conflict (id) do nothing;
+
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}', true);
 set local role authenticated;
 
